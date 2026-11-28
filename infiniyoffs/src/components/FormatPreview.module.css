@@ -1,19 +1,42 @@
-/* The settings page's bracket sketch: a glass card stuck to the bottom of
-   the viewport (above the mobile bottom nav) while the settings scroll
-   under it, settling at the end of the page. */
+/* The bracket sketch: a glass sheet fixed to the bottom of the screen -
+   flush with it, or just above the mobile bottom nav where there is one.
+   A spacer the sheet's height (see FormatPreview.tsx) keeps the page's
+   last content scrollable clear of it. */
 
 .dock {
-  position: sticky;
-  bottom: calc(58px + 7px + 8px + env(safe-area-inset-bottom));
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
   z-index: 150;
-  background: color-mix(in srgb, var(--mantine-color-body) 85%, transparent);
+  max-width: 720px;
+  margin-inline: auto;
+  padding-bottom: calc(10px + env(safe-area-inset-bottom));
+  border-bottom: 0;
+  border-radius: 16px 16px 0 0;
+  background: color-mix(in srgb, var(--mantine-color-body) 88%, transparent);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
 }
 
+/* Above the mobile bottom nav (58px tall, 7px off the bottom). */
+.aboveNav {
+  bottom: calc(58px + 7px + 6px + env(safe-area-inset-bottom));
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 16px;
+  left: 12px;
+  right: 12px;
+}
+
 @media (min-width: 48em) {
-  .dock {
-    bottom: 16px;
+  .aboveNav {
+    bottom: 0;
+    left: 0;
+    right: 0;
+    padding-bottom: calc(10px + env(safe-area-inset-bottom));
+    border-bottom: 0;
+    border-radius: 16px 16px 0 0;
   }
 }
 

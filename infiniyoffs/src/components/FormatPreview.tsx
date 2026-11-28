@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Badge, Stack, Text } from "@mantine/core";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import type { PlayoffFormat } from "@playoffRules/format";
@@ -24,13 +24,27 @@ export function FormatPreview({
   teamCount,
   unsaved,
   relativeWeeks = false,
+  aboveNav = false,
 }: {
   format: PlayoffFormat | null;
   teamCount: number;
   unsaved: boolean;
   // Number rounds instead of weeks, before the start week is chosen.
   relativeWeeks?: boolean;
+  // Sit above the mobile bottom nav (pages that have one).
+  aboveNav?: boolean;
 }) {
+  // The sheet is fixed; the page keeps a spacer its height so nothing ends
+  // up hidden underneath.
+  const dockRef = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState(0);
+  useLayoutEffect(() => {
+    const dock = dockRef.current;
+    if (!dock) return;
+    const observer = new ResizeObserver(() => setHeight(dock.offsetHeight));
+    observer.observe(dock);
+    return () => observer.disconnect();
+  }, []);
   const [open, setOpen] = useState(true);
   const stages = useMemo(
     () => (format ? previewFormat(format, teamCount) : []),
@@ -47,69 +61,75 @@ export function FormatPreview({
   }, [stages, relativeWeeks]);
 
   return (
-    <div className={`${glass.card} ${classes.dock}`}>
-      <button
-        type="button"
-        className={classes.toggle}
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
+    <>
+      <div aria-hidden style={{ height, flexShrink: 0 }} />
+      <div
+        ref={dockRef}
+        className={`${glass.card} ${classes.dock} ${aboveNav ? classes.aboveNav : ""}`}
       >
-        <span className={glass.sectionLabel}>Preview</span>
-        {unsaved && (
-          <Badge size="xs" color="yellow" variant="light">
-            Unsaved
-          </Badge>
-        )}
-        <Text size="xs" c="dimmed" style={{ flex: 1 }} truncate>
-          {!format
-            ? "No playoffs"
-            : rounds
-              ? "Rounds of the playoffs"
-              : `Regular season wk 1-${format.regularSeasonEndWeek}`}
-        </Text>
-        {open ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
-      </button>
-      {open && stages.length > 0 && (
-        <div className={classes.body}>
-          {stages.map((stage) => (
-            <Stack key={stage.id} gap={4}>
-              <span className={classes.stageName}>{stage.name}</span>
-              <div className={classes.columns}>
-                {stage.columns.map((column, i) => (
-                  <div key={i} className={classes.column}>
-                    <span className={classes.week}>{weekLabel(column.weeks, rounds)}</span>
-                    <span className={classes.round}>{column.name}</span>
-                    <div className={`${classes.games} ${stage.tree ? classes.tree : ""}`}>
-                      {column.games.map(({ sides: [a, b], bye }, g) => (
-                        <span key={g} className={classes.game}>
-                          <Seed label={a} />
-                          {bye ? (
-                            <span className={classes.bye}>bye</span>
-                          ) : (
-                            <>
-                              {(a !== null || b !== null) && (
-                                <span className={classes.vs}>vs</span>
-                              )}
-                              <Seed label={b} />
-                            </>
-                          )}
-                        </span>
-                      ))}
+        <button
+          type="button"
+          className={classes.toggle}
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          <span className={glass.sectionLabel}>Preview</span>
+          {unsaved && (
+            <Badge size="xs" color="yellow" variant="light">
+              Unsaved
+            </Badge>
+          )}
+          <Text size="xs" c="dimmed" style={{ flex: 1 }} truncate>
+            {!format
+              ? "No playoffs"
+              : rounds
+                ? "Rounds of the playoffs"
+                : `Regular season wk 1-${format.regularSeasonEndWeek}`}
+          </Text>
+          {open ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
+        </button>
+        {open && stages.length > 0 && (
+          <div className={classes.body}>
+            {stages.map((stage) => (
+              <Stack key={stage.id} gap={4}>
+                <span className={classes.stageName}>{stage.name}</span>
+                <div className={classes.columns}>
+                  {stage.columns.map((column, i) => (
+                    <div key={i} className={classes.column}>
+                      <span className={classes.week}>{weekLabel(column.weeks, rounds)}</span>
+                      <span className={classes.round}>{column.name}</span>
+                      <div className={`${classes.games} ${stage.tree ? classes.tree : ""}`}>
+                        {column.games.map(({ sides: [a, b], bye }, g) => (
+                          <span key={g} className={classes.game}>
+                            <Seed label={a} />
+                            {bye ? (
+                              <span className={classes.bye}>bye</span>
+                            ) : (
+                              <>
+                                {(a !== null || b !== null) && (
+                                  <span className={classes.vs}>vs</span>
+                                )}
+                                <Seed label={b} />
+                              </>
+                            )}
+                          </span>
+                        ))}
+                      </div>
+                      {column.note && <span className={classes.note}>{column.note}</span>}
                     </div>
-                    {column.note && <span className={classes.note}>{column.note}</span>}
-                  </div>
-                ))}
-              </div>
-              {stage.caption && (
-                <Text size="xs" c="dimmed">
-                  {stage.caption}
-                </Text>
-              )}
-            </Stack>
-          ))}
-        </div>
-      )}
-    </div>
+                  ))}
+                </div>
+                {stage.caption && (
+                  <Text size="xs" c="dimmed">
+                    {stage.caption}
+                  </Text>
+                )}
+              </Stack>
+            ))}
+          </div>
+        )}
+      </div>
+    </>
   );
 }
 

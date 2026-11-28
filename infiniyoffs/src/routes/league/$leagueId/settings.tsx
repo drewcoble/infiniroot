@@ -67,7 +67,7 @@ function SettingsPage() {
     return (
       <Stack gap="md">
         {summary}
-        <FormatPreview format={format} teamCount={data.teams.length} unsaved={false} />
+        <FormatPreview format={format} teamCount={data.teams.length} unsaved={false} aboveNav />
       </Stack>
     );
   }
@@ -167,7 +167,12 @@ function CommissionerSettings({
         ))}
       <LeagueInviteCard seasonId={seasonId} data={data} />
       <TakeOffCard seasonId={seasonId} />
-      <FormatPreview format={shown} teamCount={teamCount} unsaved={!sameFormat(shown, format)} />
+      <FormatPreview
+        format={shown}
+        teamCount={teamCount}
+        unsaved={!sameFormat(shown, format)}
+        aboveNav
+      />
     </Stack>
   );
 }

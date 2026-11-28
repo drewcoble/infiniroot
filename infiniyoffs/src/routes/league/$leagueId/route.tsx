@@ -95,7 +95,11 @@ function LeagueLayout() {
   }
 
   return (
-    <PageContainer pb={{ base: "calc(100px + env(safe-area-inset-bottom))", sm: "xl" }}>
+    // Setup has no bottom nav to keep clear of - its preview's spacer is
+    // the only room it needs at the bottom.
+    <PageContainer
+      pb={inSetup ? "md" : { base: "calc(100px + env(safe-area-inset-bottom))", sm: "xl" }}
+    >
       <Stack gap="md">
         <AppHeader />
         <Box visibleFrom="sm" hidden={inSetup}>
