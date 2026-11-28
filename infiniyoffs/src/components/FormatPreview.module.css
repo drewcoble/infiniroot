@@ -162,3 +162,37 @@
   color: rgba(248, 250, 252, 0.6);
   max-width: 120px;
 }
+
+/* Double elimination: a column per week, winners' and losers' rows, and
+   the Rumble and final spanning both. */
+.deGrid {
+  display: grid;
+  grid-template-rows: auto auto auto;
+  column-gap: 6px;
+  row-gap: 6px;
+  align-items: start;
+}
+
+.deSide {
+  align-self: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(248, 250, 252, 0.55);
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+}
+
+.deFinish {
+  grid-row: 2 / span 2;
+  align-self: center;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.rumble {
+  padding: 0 4px;
+  font-size: 11px;
+  line-height: 18px;
+  color: rgba(248, 250, 252, 0.75);
+}

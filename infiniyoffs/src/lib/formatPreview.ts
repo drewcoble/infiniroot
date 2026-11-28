@@ -28,6 +28,21 @@ export interface PreviewStage {
   // A single-elimination tree: each column half the last, so each game
   // sits level between the two it comes from.
   tree?: boolean;
+  // A double elimination, drawn as winners and losers rows instead of
+  // `columns` (which then only carry its weeks).
+  doubleElim?: DoubleElimPreview;
+}
+
+export interface DoubleElimPreview {
+  weeks: number[];
+  // Per bracket week, each side's games.
+  winners: PreviewGame[][];
+  losers: PreviewGame[][];
+  rumbleWeek: number;
+  // Teams left for the Rumble.
+  rumbleTeams: number;
+  finalWeek: number;
+  final: PreviewGame;
 }
 
 // How many teams a source brings, and their labels in stage-seed order.
@@ -117,47 +132,44 @@ function bracketColumns(
   return columns;
 }
 
-function doubleElimColumns(
+// Each week the unbeaten and the once-beaten each pair off best seed vs
+// worst, the best sitting out an odd field; only week 1's seeds are known.
+function doubleElimPreview(
   stage: Extract<Stage, { kind: "doubleElim" }>,
   labels: string[],
-): PreviewColumn[] {
-  const columns: PreviewColumn[] = [];
+): DoubleElimPreview {
+  const blanks = (teams: number): PreviewGame[] => [
+    ...(teams % 2 === 1 ? [{ sides: [null, null] as [null, null], bye: true }] : []),
+    ...Array.from({ length: Math.floor(teams / 2) }, (): PreviewGame => ({ sides: [null, null] })),
+  ];
+  const winners: PreviewGame[][] = [];
+  const losers: PreviewGame[][] = [];
   let unbeaten = labels.length;
   let onceBeaten = 0;
-  stage.weeks.forEach((week, i) => {
-    const games: PreviewGame[] = [];
-    let note: string | undefined;
+  stage.weeks.forEach((_, i) => {
     if (i === 0) {
-      // Best seed vs worst; the best sits out in an odd field.
       const field = [...labels];
+      const games: PreviewGame[] = [];
       if (field.length % 2 === 1) games.push({ sides: [field.shift()!, null], bye: true });
       while (field.length >= 2) games.push({ sides: [field.shift()!, field.pop()!] });
+      winners.push(games);
     } else {
-      const sides = [
-        [Math.floor(unbeaten / 2), "unbeaten"],
-        [Math.floor(onceBeaten / 2), "once-beaten"],
-      ] as const;
-      note = sides
-        .filter(([games]) => games > 0)
-        .map(([games, side]) => `${games} ${side}`)
-        .join(" · ");
+      winners.push(blanks(unbeaten));
     }
+    losers.push(onceBeaten > 0 ? blanks(onceBeaten) : []);
     const drops = Math.floor(unbeaten / 2);
     unbeaten = Math.ceil(unbeaten / 2);
     onceBeaten = Math.ceil(onceBeaten / 2) + drops;
-    columns.push({ weeks: [week], games, ...(note ? { note } : {}) });
   });
-  columns.push({
-    weeks: [stage.rumbleWeek],
-    games: [],
-    note: `Royal Rumble: ${unbeaten + onceBeaten} left, top score wins`,
-  });
-  columns.push({
-    weeks: [stage.finalWeek],
-    games: [{ sides: ["Rumble", "Unbeaten"] }],
-    note: "Final, if needed",
-  });
-  return columns;
+  return {
+    weeks: stage.weeks,
+    winners,
+    losers,
+    rumbleWeek: stage.rumbleWeek,
+    rumbleTeams: unbeaten + onceBeaten,
+    finalWeek: stage.finalWeek,
+    final: { sides: ["Rumble", "Unbeaten"], championship: true },
+  };
 }
 
 function groupColumns(
@@ -226,7 +238,15 @@ function stagePreviews(format: PlayoffFormat, teamCount: number): PreviewStage[]
           ...(legend ? { caption: legend } : {}),
         };
       case "doubleElim":
-        return { id: stage.id, name: stage.name, columns: doubleElimColumns(stage, labels) };
+        return {
+          id: stage.id,
+          name: stage.name,
+          columns: [...stage.weeks, stage.rumbleWeek, stage.finalWeek].map((week) => ({
+            weeks: [week],
+            games: [],
+          })),
+          doubleElim: doubleElimPreview(stage, labels),
+        };
       case "groups": {
         const { columns, caption } = groupColumns(stage, format);
         return { id: stage.id, name: stage.name, columns, caption };

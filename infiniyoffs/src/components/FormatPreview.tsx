@@ -1,10 +1,10 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Badge, Stack, Text } from "@mantine/core";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import type { PlayoffFormat } from "@playoffRules/format";
 import glass from "@shared/glass/GlassMatchupCard.module.css";
 import { rankPillStyle } from "@shared/glass/pills";
-import { previewFormat } from "../lib/formatPreview";
+import { previewFormat, type DoubleElimPreview, type PreviewGame } from "../lib/formatPreview";
 import classes from "./FormatPreview.module.css";
 
 // "Wk 13", or - before the start week is chosen - the column's place in
@@ -88,34 +88,23 @@ export function FormatPreview({
             {stages.map((stage) => (
               <Stack key={stage.id} gap={4}>
                 <span className={classes.stageName}>{stage.name}</span>
-                <div className={classes.columns}>
-                  {stage.columns.map((column, i) => (
-                    <div key={i} className={classes.column}>
-                      <span className={classes.week}>{weekLabel(column.weeks, rounds)}</span>
-                      <div className={`${classes.games} ${stage.tree ? classes.tree : ""}`}>
-                        {column.games.map(({ sides: [a, b], bye, championship }, g) => (
-                          <span
-                            key={g}
-                            className={championship ? `${classes.game} ${TITLE}` : classes.game}
-                          >
-                            <Seed label={a} />
-                            {bye ? (
-                              <span className={classes.bye}>bye</span>
-                            ) : (
-                              <>
-                                {(a !== null || b !== null) && (
-                                  <span className={classes.vs}>vs</span>
-                                )}
-                                <Seed label={b} />
-                              </>
-                            )}
-                          </span>
-                        ))}
+                {stage.doubleElim ? (
+                  <DoubleElimGrid preview={stage.doubleElim} rounds={rounds} />
+                ) : (
+                  <div className={classes.columns}>
+                    {stage.columns.map((column, i) => (
+                      <div key={i} className={classes.column}>
+                        <span className={classes.week}>{weekLabel(column.weeks, rounds)}</span>
+                        <div className={`${classes.games} ${stage.tree ? classes.tree : ""}`}>
+                          {column.games.map((game, g) => (
+                            <GameBox key={g} game={game} />
+                          ))}
+                        </div>
+                        {column.note && <span className={classes.note}>{column.note}</span>}
                       </div>
-                      {column.note && <span className={classes.note}>{column.note}</span>}
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                )}
                 {stage.caption && (
                   <Text size="xs" c="dimmed">
                     {stage.caption}
@@ -130,7 +119,77 @@ export function FormatPreview({
   );
 }
 
-const TITLE = classes.championship;
+// One game: the better seed's badge on the left, the other's on the right
+// ("bye" when the first sits out); gold for the title game.
+function GameBox({ game: { sides: [a, b], bye, championship } }: { game: PreviewGame }) {
+  return (
+    <span className={championship ? `${classes.game} ${classes.championship}` : classes.game}>
+      <Seed label={a} />
+      {bye ? (
+        <span className={classes.bye}>bye</span>
+      ) : (
+        <>
+          {(a !== null || b !== null) && <span className={classes.vs}>vs</span>}
+          <Seed label={b} />
+        </>
+      )}
+    </span>
+  );
+}
+
+// A double elimination as a grid: a column per week, the winners' and
+// losers' games in two rows, then the Rumble and the final across both.
+function DoubleElimGrid({
+  preview,
+  rounds,
+}: {
+  preview: DoubleElimPreview;
+  rounds: Map<number, number> | null;
+}) {
+  const weekCount = preview.weeks.length;
+  return (
+    <div className={classes.columns}>
+      <div
+        className={classes.deGrid}
+        style={{ gridTemplateColumns: `auto repeat(${weekCount + 2}, auto)` }}
+      >
+        <span />
+        {preview.weeks.map((week) => (
+          <span key={week} className={classes.week}>
+            {weekLabel([week], rounds)}
+          </span>
+        ))}
+        <span className={classes.week}>{weekLabel([preview.rumbleWeek], rounds)}</span>
+        <span className={classes.week}>{weekLabel([preview.finalWeek], rounds)}</span>
+
+        {(["winners", "losers"] as const).map((side, r) => (
+          <Fragment key={side}>
+            <span className={classes.deSide} style={{ gridRow: r + 2, gridColumn: 1 }}>
+              {side === "winners" ? "Winners" : "Losers"}
+            </span>
+            {preview[side].map((games, w) => (
+              <div key={w} className={classes.games} style={{ gridRow: r + 2, gridColumn: w + 2 }}>
+                {games.map((game, g) => (
+                  <GameBox key={g} game={game} />
+                ))}
+              </div>
+            ))}
+          </Fragment>
+        ))}
+        <div className={classes.deFinish} style={{ gridColumn: weekCount + 2 }}>
+          <span className={classes.game}>
+            <span className={classes.rumble}>{preview.rumbleTeams} teams</span>
+          </span>
+          <span className={classes.note}>Royal Rumble: top score wins</span>
+        </div>
+        <div className={classes.deFinish} style={{ gridColumn: weekCount + 3 }}>
+          <GameBox game={preview.final} />
+          <span className={classes.note}>If needed</span>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 // A side of a game: its seed in a glass badge, or a blank of the same size
 // for one that isn't known yet.
