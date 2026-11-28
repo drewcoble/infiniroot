@@ -60,6 +60,26 @@
   min-width: 72px;
 }
 
+.games {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* A bracket's columns stretch to the tallest (round 1); spreading each
+   column's games evenly puts every game level between its two feeders. */
+.tree {
+  flex: 1;
+  justify-content: space-around;
+  /* A gap would shift each column's pitch off by gap/n - margins on the
+     games themselves keep it exact. */
+  gap: 0;
+}
+
+.tree .game {
+  margin: 2px 0;
+}
+
 .week {
   font-family: var(--font-numeric);
   font-size: 12px;

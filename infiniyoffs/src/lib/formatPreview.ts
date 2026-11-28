@@ -22,6 +22,9 @@ export interface PreviewStage {
   columns: PreviewColumn[];
   // One line under the stage, e.g. what "G1" means.
   caption?: string;
+  // A single-elimination tree: each column half the last, so each game
+  // sits level between the two it comes from.
+  tree?: boolean;
 }
 
 // How many teams a source brings, and their labels in stage-seed order.
@@ -206,6 +209,7 @@ export function previewFormat(format: PlayoffFormat, teamCount: number): Preview
           id: stage.id,
           name: stage.name,
           columns: bracketColumns(stage, labels),
+          tree: true,
           ...(legend ? { caption: legend } : {}),
         };
       case "doubleElim":
