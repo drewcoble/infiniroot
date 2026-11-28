@@ -310,6 +310,11 @@ export function PresetCards({
       return (
         <>
           {card(
+            "Teams & seeding",
+            ["playoffTeams", "wildcards", "seeding", "reseed", "toiletBowl"],
+            <StandardTeams config={pending} onChange={set} teamCount={teamCount} />,
+          )}
+          {card(
             "Schedule",
             ["regularSeasonEndWeek", "weeksPerRound"],
             <>
@@ -320,11 +325,6 @@ export function PresetCards({
                 onChange={(event) => set({ weeksPerRound: event.currentTarget.checked ? 2 : 1 })}
               />
             </>,
-          )}
-          {card(
-            "Teams & seeding",
-            ["playoffTeams", "wildcards", "seeding", "reseed", "toiletBowl"],
-            <StandardTeams config={pending} onChange={set} teamCount={teamCount} />,
           )}
           {card(
             "Seed bonus by round",
@@ -351,6 +351,11 @@ export function PresetCards({
             />,
           )}
           {card(
+            "Teams & seeding",
+            ["playoffTeams", "seeding"],
+            <DoubleElimTeams config={pending} onChange={set} teamCount={teamCount} />,
+          )}
+          {card(
             "Schedule",
             ["regularSeasonEndWeek", "bracketWeeks"],
             grandFinal ? (
@@ -362,11 +367,6 @@ export function PresetCards({
               </Group>
             ),
           )}
-          {card(
-            "Teams & seeding",
-            ["playoffTeams", "seeding"],
-            <DoubleElimTeams config={pending} onChange={set} teamCount={teamCount} />,
-          )}
         </>
       );
     }
@@ -374,14 +374,14 @@ export function PresetCards({
       return (
         <>
           {card(
-            "Schedule",
-            ["regularSeasonEndWeek"],
-            <StartWeekInput config={pending} onChange={onPendingChange} />,
-          )}
-          {card(
             "Groups & knockout",
             ["groupCount", "groupSize", "groupDraft", "advancePerGroup", "wildcards"],
             <WorldCupGroups config={pending} onChange={onPendingChange} teamCount={teamCount} />,
+          )}
+          {card(
+            "Schedule",
+            ["regularSeasonEndWeek"],
+            <StartWeekInput config={pending} onChange={onPendingChange} />,
           )}
           {card(
             "Weekly tier bonus",

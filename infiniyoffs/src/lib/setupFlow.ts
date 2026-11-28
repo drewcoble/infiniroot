@@ -25,19 +25,21 @@ export interface SetupDraft {
   config: PresetConfig | null;
 }
 
-// Each type's steps: following the platform or keeping custom rules goes
-// straight to Review; double elimination picks its ending first and has
-// no bonuses step (the grand final's bonus is part of its style).
+// Each type's steps - teams before the schedule, since the field size sets
+// how many weeks the playoffs take. Following the platform or keeping
+// custom rules goes straight to Review; double elimination picks its
+// ending first and has no bonuses step (the grand final's bonus is part
+// of its style).
 export function stepsFor(kind: Kind): StepId[] {
   switch (kind) {
     case "platform":
     case "custom":
       return ["type", "review", "invite"];
     case "doubleElim":
-      return ["type", "style", "schedule", "teams", "review", "invite"];
+      return ["type", "style", "teams", "schedule", "review", "invite"];
     case "standard":
     case "worldCup":
-      return ["type", "schedule", "teams", "bonus", "review", "invite"];
+      return ["type", "teams", "schedule", "bonus", "review", "invite"];
   }
 }
 
