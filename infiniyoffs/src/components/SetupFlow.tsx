@@ -12,7 +12,14 @@ import glass from "@shared/glass/GlassMatchupCard.module.css";
 import { copyToClipboard } from "../lib/clipboard";
 import { describeFormat } from "../lib/describeFormat";
 import { platformFormat } from "../lib/platformFormat";
-import { PLAYOFF_TYPES, resetsBySaving, savedKind, typeAllowed } from "../lib/rulesConfig";
+import {
+  fitToSeason,
+  PLAYOFF_TYPES,
+  preferredEnd,
+  resetsBySaving,
+  savedKind,
+  typeAllowed,
+} from "../lib/rulesConfig";
 import type { PlayoffRules, SeasonData } from "../lib/seasonData";
 import {
   draftFormat,
@@ -90,6 +97,10 @@ export function SetupFlow({
     else onExit();
   };
   const setConfig = (config: PresetConfig) => setDraft({ ...draft, config });
+  // Field changes (teams, layout, style) refit the schedule, which comes
+  // after them.
+  const setField = (config: PresetConfig) =>
+    setConfig(fitToSeason(config, teamCount, preferredEnd(data, saved)));
 
   // Problems that stop Next: the format's own checks, on the steps that
   // shape it.
@@ -128,7 +139,7 @@ export function SetupFlow({
       {draft.step === "style" && draft.config?.kind === "doubleElim" && (
         <DoubleElimStyle
           config={draft.config}
-          onChange={(patch) => setConfig({ ...draft.config!, ...patch } as PresetConfig)}
+          onChange={(patch) => setField({ ...draft.config!, ...patch } as PresetConfig)}
           teamCount={teamCount}
           optionClassName={`${glass.card} ${classes.option}`}
           selectedClassName={classes.selected}
@@ -138,7 +149,7 @@ export function SetupFlow({
         <ScheduleStep config={draft.config} onChange={setConfig} format={format} data={data} />
       )}
       {draft.step === "teams" && draft.config && (
-        <TeamsStep config={draft.config} onChange={setConfig} format={format} data={data} />
+        <TeamsStep config={draft.config} onChange={setField} format={format} data={data} />
       )}
       {draft.step === "bonus" && draft.config && (
         <BonusStep config={draft.config} onChange={setConfig} />

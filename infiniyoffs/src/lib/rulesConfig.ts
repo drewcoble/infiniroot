@@ -1,5 +1,5 @@
 import { keepsDraft, keepsManualGroups } from "@playoffRules/carryOver";
-import type { PlayoffFormat, PresetConfig } from "@playoffRules/format";
+import { stageWeeks, type PlayoffFormat, type PresetConfig } from "@playoffRules/format";
 import {
   defaultDoubleElim,
   defaultStandard,
@@ -20,41 +20,49 @@ export function savedKind(saved: PlayoffFormat | null): Kind {
   return saved === null ? "platform" : (saved.preset?.kind ?? "custom");
 }
 
-// A fresh config for a newly picked type, keeping the saved playoff start
-// and team count where the type has them.
+// The league's usual last regular-season week: the saved rules', else the
+// platform's.
+export function preferredEnd(data: SeasonData, saved: PlayoffFormat | null): number {
+  return (
+    saved?.regularSeasonEndWeek ??
+    data.platformPlayoffs?.regularSeasonEndWeek ??
+    data.platformRegularSeasonEndWeek
+  );
+}
+
+// Starts the playoffs at the league's usual week, or as much earlier as it
+// takes to finish by week 18 - the field comes first, the schedule fits it.
+export function fitToSeason(
+  config: PresetConfig,
+  teamCount: number,
+  preferred: number,
+): PresetConfig {
+  const format = presetFormat({ ...config, regularSeasonEndWeek: preferred }, teamCount);
+  const last = Math.max(preferred, ...format.stages.flatMap(stageWeeks));
+  const end = Math.max(1, preferred - Math.max(0, last - LAST_WEEK));
+  return { ...config, regularSeasonEndWeek: end };
+}
+
+// A fresh config for a newly picked type, keeping the saved team count
+// where the type has one, its schedule fitted to it.
 export function defaultConfig(
   kind: PresetConfig["kind"],
   data: SeasonData,
   saved: PlayoffFormat | null,
 ): PresetConfig {
   const platform = data.platformPlayoffs;
-  const end =
-    saved?.regularSeasonEndWeek ??
-    platform?.regularSeasonEndWeek ??
-    data.platformRegularSeasonEndWeek;
+  const end = preferredEnd(data, saved);
   const teams =
     saved?.preset && "playoffTeams" in saved.preset
       ? saved.preset.playoffTeams
       : platform?.playoffTeamCount || Math.min(6, data.teams.length);
-  switch (kind) {
-    case "standard":
-      return defaultStandard(end, teams);
-    case "doubleElim": {
-      // Done by week 18: eight teams' grand final takes six weeks, four
-      // teams' four; the Rumble's bracket weeks leave two for it and the
-      // final.
-      const config = defaultDoubleElim(end, data.teams.length);
-      const tooLong = config.playoffTeams === 8 && end + 6 > LAST_WEEK;
-      const playoffTeams = tooLong ? 4 : config.playoffTeams;
-      return {
-        ...config,
-        playoffTeams,
-        bracketWeeks: Math.max(1, Math.min(4, LAST_WEEK - end - 2)),
-      };
-    }
-    case "infiniCup":
-      return defaultInfiniCup(end, data.teams.length);
-  }
+  const config =
+    kind === "standard"
+      ? defaultStandard(end, teams)
+      : kind === "doubleElim"
+        ? defaultDoubleElim(end, data.teams.length)
+        : defaultInfiniCup(end, data.teams.length);
+  return fitToSeason(config, data.teams.length, end);
 }
 
 // What saving `next` would throw away, e.g. "the hand-set groups" - null
