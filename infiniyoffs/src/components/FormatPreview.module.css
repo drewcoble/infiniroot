@@ -173,8 +173,18 @@
   align-items: start;
 }
 
+/* Stays at the left edge while the weeks scroll under it - so stretched
+   to its row, over the page color. */
 .deSide {
-  align-self: center;
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  background: var(--mantine-color-body);
   font-size: 11px;
   font-weight: 600;
   color: rgba(248, 250, 252, 0.55);
