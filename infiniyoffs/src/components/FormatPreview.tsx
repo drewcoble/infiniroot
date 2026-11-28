@@ -6,10 +6,15 @@ import glass from "@shared/glass/GlassMatchupCard.module.css";
 import { previewFormat } from "../lib/formatPreview";
 import classes from "./FormatPreview.module.css";
 
-function weekLabel(weeks: number[]): string {
+// "Wk 13", or counted from the playoffs' first week ("Week 1") when the
+// start week isn't picked yet.
+function weekLabel(weeks: number[], offset: number | null): string {
   const first = weeks[0];
   const last = weeks[weeks.length - 1];
   if (first === undefined || last === undefined) return "";
+  if (offset !== null) {
+    return first === last ? `Week ${first - offset}` : `Weeks ${first - offset}-${last - offset}`;
+  }
   return first === last ? `Wk ${first}` : `Wk ${first}-${last}`;
 }
 
@@ -19,12 +24,16 @@ export function FormatPreview({
   format,
   teamCount,
   unsaved,
+  relativeWeeks = false,
 }: {
   format: PlayoffFormat | null;
   teamCount: number;
   unsaved: boolean;
+  // Number weeks from the playoffs' start, before it's chosen.
+  relativeWeeks?: boolean;
 }) {
   const [open, setOpen] = useState(true);
+  const offset = relativeWeeks && format ? format.regularSeasonEndWeek : null;
   const stages = useMemo(
     () => (format ? previewFormat(format, teamCount) : []),
     [format, teamCount],
@@ -45,7 +54,11 @@ export function FormatPreview({
           </Badge>
         )}
         <Text size="xs" c="dimmed" style={{ flex: 1 }} truncate>
-          {format ? `Regular season wk 1-${format.regularSeasonEndWeek}` : "No playoffs"}
+          {!format
+            ? "No playoffs"
+            : offset !== null
+              ? "Weeks of the playoffs"
+              : `Regular season wk 1-${format.regularSeasonEndWeek}`}
         </Text>
         {open ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
       </button>
@@ -57,7 +70,7 @@ export function FormatPreview({
               <div className={classes.columns}>
                 {stage.columns.map((column, i) => (
                   <div key={i} className={classes.column}>
-                    <span className={classes.week}>{weekLabel(column.weeks)}</span>
+                    <span className={classes.week}>{weekLabel(column.weeks, offset)}</span>
                     <span className={classes.round}>{column.name}</span>
                     {column.games.map(({ sides: [a, b] }, g) => (
                       <span key={g} className={classes.game}>

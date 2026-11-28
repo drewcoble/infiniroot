@@ -190,6 +190,7 @@ export function SetupFlow({
           format={format ?? (draft.kind === "platform" ? platformFormat(data) : null)}
           teamCount={teamCount}
           unsaved={false}
+          relativeWeeks={draft.step === "type"}
         />
       )}
     </Stack>
