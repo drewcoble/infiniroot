@@ -3,6 +3,7 @@ import { Badge, Stack, Text } from "@mantine/core";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import type { PlayoffFormat } from "@playoffRules/format";
 import glass from "@shared/glass/GlassMatchupCard.module.css";
+import { rankPillStyle } from "@shared/glass/pills";
 import { previewFormat } from "../lib/formatPreview";
 import classes from "./FormatPreview.module.css";
 
@@ -79,15 +80,10 @@ export function FormatPreview({
                     <span className={classes.week}>{weekLabel(column.weeks, rounds)}</span>
                     <span className={classes.round}>{column.name}</span>
                     <div className={`${classes.games} ${stage.tree ? classes.tree : ""}`}>
-                      {column.games.map(({ sides: [a, b] }, g) => (
+                      {column.games.map(({ sides: [a, b], bye }, g) => (
                         <span key={g} className={classes.game}>
-                          {b === null ? (
-                            <>
-                              {a} <span className={classes.bye}>· bye</span>
-                            </>
-                          ) : (
-                            `${a} vs ${b}`
-                          )}
+                          <Seed label={a} />
+                          {bye ? <span className={classes.bye}>bye</span> : <Seed label={b} />}
                         </span>
                       ))}
                     </div>
@@ -105,5 +101,16 @@ export function FormatPreview({
         </div>
       )}
     </div>
+  );
+}
+
+// A side of a game: its seed in a glass badge, or a blank of the same size
+// for one that isn't known yet.
+function Seed({ label }: { label: string | null }) {
+  if (label === null) return <span className={classes.blank} />;
+  return (
+    <span className={`${glass.pill} ${classes.seed}`} style={rankPillStyle(false)}>
+      {label}
+    </span>
   );
 }

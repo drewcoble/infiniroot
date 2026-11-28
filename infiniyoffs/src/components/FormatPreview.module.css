@@ -76,33 +76,33 @@
   gap: 0;
 }
 
-.tree .game {
-  margin: 2px 0;
-}
-
-.week {
-  font-family: var(--font-numeric);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.round {
-  font-size: 10px;
-  color: rgba(248, 250, 252, 0.55);
-  white-space: nowrap;
-}
-
+.tree /* One game: the better seed's badge on the left, the other on the right. */
 .game {
-  padding: 2px 6px;
-  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 72px;
+  padding: 3px 4px;
+  border-radius: 9px;
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.1);
-  font-family: var(--font-numeric);
-  font-size: 12px;
   white-space: nowrap;
+}
+
+.seed {
+  height: 18px;
+  padding: 0 6px;
+}
+
+/* A side still to be decided - holds the badge's place, shows nothing. */
+.blank {
+  height: 18px;
 }
 
 .bye {
+  padding-right: 4px;
+  font-size: 11px;
   color: rgba(248, 250, 252, 0.5);
 }
 

@@ -5,8 +5,10 @@ import type { PlayoffFormat, Stage, TeamSource } from "@playoffRules/format";
 // weeks as columns of games ("1 vs 8", "2 · bye"), no teams or scores.
 
 export interface PreviewGame {
-  // Null is a bye.
-  sides: [string, string | null];
+  // A seed label, or null for a side not known yet (a game's winner).
+  sides: [string | null, string | null];
+  // The first side sits out this round.
+  bye?: boolean;
 }
 
 export interface PreviewColumn {
@@ -81,28 +83,28 @@ function bracketColumns(
   labels: string[],
 ): PreviewColumn[] {
   const roundCount = stage.roundWeeks.length;
-  // A slot is a team label, a game's winner ("4/5", or "TBD" past that),
-  // or a bye (null).
-  let slots: (string | null)[] = seedSlotOrder(2 ** roundCount).map(
-    (seed) => labels[seed - 1] ?? null,
-  );
+  // A slot is a seed, a game's winner still to come (label null), or a bye.
+  type Slot = { bye: true } | { bye: false; label: string | null };
+  let slots: Slot[] = seedSlotOrder(2 ** roundCount).map((seed) => {
+    const label = labels[seed - 1];
+    return label === undefined ? { bye: true } : { bye: false, label };
+  });
   const columns: PreviewColumn[] = [];
   for (let round = 1; round <= roundCount; round++) {
     const reseeded = stage.reseed && round > 1;
     const games: PreviewGame[] = [];
-    const next: (string | null)[] = [];
+    const next: Slot[] = [];
     for (let i = 0; i < slots.length; i += 2) {
-      const a = slots[i] ?? null;
-      const b = slots[i + 1] ?? null;
-      if (a === null || b === null) {
-        const team = a ?? b;
-        if (team !== null && round === 1) games.push({ sides: [team, null] });
+      const a = slots[i] ?? { bye: true };
+      const b = slots[i + 1] ?? { bye: true };
+      if (a.bye || b.bye) {
+        const team = a.bye ? b : a;
+        if (!team.bye && round === 1) games.push({ sides: [team.label, null], bye: true });
         next.push(team);
         continue;
       }
-      games.push({ sides: reseeded ? ["TBD", "TBD"] : [a, b] });
-      const simple = !a.includes("/") && a !== "TBD" && !b.includes("/") && b !== "TBD";
-      next.push(simple && !reseeded ? `${a}/${b}` : "TBD");
+      games.push({ sides: reseeded ? [null, null] : [a.label, b.label] });
+      next.push({ bye: false, label: null });
     }
     columns.push({
       weeks: stage.roundWeeks[round - 1] ?? [],
@@ -128,7 +130,7 @@ function doubleElimColumns(
     if (i === 0) {
       // Best seed vs worst; the best sits out in an odd field.
       const field = [...labels];
-      if (field.length % 2 === 1) games.push({ sides: [field.shift()!, null] });
+      if (field.length % 2 === 1) games.push({ sides: [field.shift()!, null], bye: true });
       while (field.length >= 2) games.push({ sides: [field.shift()!, field.pop()!] });
     } else {
       const sides = [
