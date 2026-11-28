@@ -6,15 +6,13 @@ import glass from "@shared/glass/GlassMatchupCard.module.css";
 import { previewFormat } from "../lib/formatPreview";
 import classes from "./FormatPreview.module.css";
 
-// "Wk 13", or counted from the playoffs' first week ("Week 1") when the
-// start week isn't picked yet.
-function weekLabel(weeks: number[], offset: number | null): string {
+// "Wk 13", or - before the start week is chosen - the column's place in
+// the playoffs ("Round 1"), from `rounds` (first week -> round number).
+function weekLabel(weeks: number[], rounds: Map<number, number> | null): string {
   const first = weeks[0];
   const last = weeks[weeks.length - 1];
   if (first === undefined || last === undefined) return "";
-  if (offset !== null) {
-    return first === last ? `Week ${first - offset}` : `Weeks ${first - offset}-${last - offset}`;
-  }
+  if (rounds) return `Round ${rounds.get(first) ?? ""}`;
   return first === last ? `Wk ${first}` : `Wk ${first}-${last}`;
 }
 
@@ -29,15 +27,23 @@ export function FormatPreview({
   format: PlayoffFormat | null;
   teamCount: number;
   unsaved: boolean;
-  // Number weeks from the playoffs' start, before it's chosen.
+  // Number rounds instead of weeks, before the start week is chosen.
   relativeWeeks?: boolean;
 }) {
   const [open, setOpen] = useState(true);
-  const offset = relativeWeeks && format ? format.regularSeasonEndWeek : null;
   const stages = useMemo(
     () => (format ? previewFormat(format, teamCount) : []),
     [format, teamCount],
   );
+  // Every column's first week in order, numbered - stages playing the same
+  // weeks (a toilet bowl) share round numbers.
+  const rounds = useMemo(() => {
+    if (!relativeWeeks) return null;
+    const starts = [...new Set(stages.flatMap((stage) => stage.columns.map((c) => c.weeks[0])))]
+      .filter((week): week is number => week !== undefined)
+      .sort((a, b) => a - b);
+    return new Map(starts.map((week, i) => [week, i + 1]));
+  }, [stages, relativeWeeks]);
 
   return (
     <div className={`${glass.card} ${classes.dock}`}>
@@ -56,8 +62,8 @@ export function FormatPreview({
         <Text size="xs" c="dimmed" style={{ flex: 1 }} truncate>
           {!format
             ? "No playoffs"
-            : offset !== null
-              ? "Weeks of the playoffs"
+            : rounds
+              ? "Rounds of the playoffs"
               : `Regular season wk 1-${format.regularSeasonEndWeek}`}
         </Text>
         {open ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
@@ -70,7 +76,7 @@ export function FormatPreview({
               <div className={classes.columns}>
                 {stage.columns.map((column, i) => (
                   <div key={i} className={classes.column}>
-                    <span className={classes.week}>{weekLabel(column.weeks, offset)}</span>
+                    <span className={classes.week}>{weekLabel(column.weeks, rounds)}</span>
                     <span className={classes.round}>{column.name}</span>
                     {column.games.map(({ sides: [a, b] }, g) => (
                       <span key={g} className={classes.game}>
