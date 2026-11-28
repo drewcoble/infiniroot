@@ -93,8 +93,11 @@ export function FormatPreview({
                     <div key={i} className={classes.column}>
                       <span className={classes.week}>{weekLabel(column.weeks, rounds)}</span>
                       <div className={`${classes.games} ${stage.tree ? classes.tree : ""}`}>
-                        {column.games.map(({ sides: [a, b], bye }, g) => (
-                          <span key={g} className={classes.game}>
+                        {column.games.map(({ sides: [a, b], bye, championship }, g) => (
+                          <span
+                            key={g}
+                            className={championship ? `${classes.game} ${TITLE}` : classes.game}
+                          >
                             <Seed label={a} />
                             {bye ? (
                               <span className={classes.bye}>bye</span>
@@ -126,6 +129,8 @@ export function FormatPreview({
     </>
   );
 }
+
+const TITLE = classes.championship;
 
 // A side of a game: its seed in a glass badge, or a blank of the same size
 // for one that isn't known yet.

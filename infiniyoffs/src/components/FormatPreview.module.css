@@ -126,6 +126,19 @@
   white-space: nowrap;
 }
 
+/* The title game, in gold. */
+.championship {
+  background: linear-gradient(
+    150deg,
+    rgba(250, 204, 21, 0.28) 0%,
+    rgba(234, 179, 8, 0.12) 100%
+  );
+  border-color: rgba(250, 204, 21, 0.6);
+  box-shadow:
+    0 0 10px rgba(250, 204, 21, 0.25),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+
 .seed {
   height: 18px;
   padding: 0 6px;

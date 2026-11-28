@@ -9,6 +9,8 @@ export interface PreviewGame {
   sides: [string | null, string | null];
   // The first side sits out this round.
   bye?: boolean;
+  // The game that crowns the league champion.
+  championship?: boolean;
 }
 
 export interface PreviewColumn {
@@ -189,7 +191,22 @@ function groupColumns(
   };
 }
 
+// Marks the championship stage's last game - the title game.
+function markChampionship(stages: PreviewStage[], championshipStageId: string): PreviewStage[] {
+  return stages.map((stage) => {
+    const last = stage.columns[stage.columns.length - 1];
+    if (stage.id !== championshipStageId || !last || last.games.length !== 1) return stage;
+    const columns = stage.columns.slice(0, -1);
+    const games = last.games.map((game) => ({ ...game, championship: true }));
+    return { ...stage, columns: [...columns, { ...last, games }] };
+  });
+}
+
 export function previewFormat(format: PlayoffFormat, teamCount: number): PreviewStage[] {
+  return markChampionship(stagePreviews(format, teamCount), format.championshipStageId);
+}
+
+function stagePreviews(format: PlayoffFormat, teamCount: number): PreviewStage[] {
   const sizes = new Map<string, number>();
   return format.stages.map((stage) => {
     const sources = stage.entrants.map((source) =>
