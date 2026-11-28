@@ -97,7 +97,6 @@ export function FormatPreview({
                   {stage.columns.map((column, i) => (
                     <div key={i} className={classes.column}>
                       <span className={classes.week}>{weekLabel(column.weeks, rounds)}</span>
-                      <span className={classes.round}>{column.name}</span>
                       <div className={`${classes.games} ${stage.tree ? classes.tree : ""}`}>
                         {column.games.map(({ sides: [a, b], bye }, g) => (
                           <span key={g} className={classes.game}>

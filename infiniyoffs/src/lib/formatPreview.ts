@@ -1,4 +1,4 @@
-import { roundName, seedSlotOrder } from "@playoffRules/evaluate";
+import { seedSlotOrder } from "@playoffRules/evaluate";
 import type { PlayoffFormat, Stage, TeamSource } from "@playoffRules/format";
 
 // A format as a seeds-only sketch for the settings preview: each stage's
@@ -13,7 +13,6 @@ export interface PreviewGame {
 
 export interface PreviewColumn {
   weeks: number[];
-  name: string;
   games: PreviewGame[];
   note?: string;
 }
@@ -108,7 +107,6 @@ function bracketColumns(
     }
     columns.push({
       weeks: stage.roundWeeks[round - 1] ?? [],
-      name: roundName(round, roundCount),
       games,
       ...(reseeded && round === 2 ? { note: "Reseeded" } : {}),
     });
@@ -145,19 +143,17 @@ function doubleElimColumns(
     const drops = Math.floor(unbeaten / 2);
     unbeaten = Math.ceil(unbeaten / 2);
     onceBeaten = Math.ceil(onceBeaten / 2) + drops;
-    columns.push({ weeks: [week], name: `Round ${i + 1}`, games, ...(note ? { note } : {}) });
+    columns.push({ weeks: [week], games, ...(note ? { note } : {}) });
   });
   columns.push({
     weeks: [stage.rumbleWeek],
-    name: "Royal Rumble",
     games: [],
-    note: `${unbeaten + onceBeaten} left, top score wins`,
+    note: `Royal Rumble: ${unbeaten + onceBeaten} left, top score wins`,
   });
   columns.push({
     weeks: [stage.finalWeek],
-    name: "Final",
     games: [{ sides: ["Rumble", "Unbeaten"] }],
-    note: "If needed",
+    note: "Final, if needed",
   });
   return columns;
 }
@@ -172,7 +168,6 @@ function groupColumns(
     return {
       columns: stage.weeks.map((week) => ({
         weeks: [week],
-        name: "Groups",
         games: [],
         note: "Round robin",
       })),
@@ -181,15 +176,14 @@ function groupColumns(
   }
   const tier = format.tiers.find((t) => t.name === formation.drafterTier);
   const heads = letters.map((_, g) => `${(tier?.firstSeed ?? 1) + g}`);
-  const column = (week: number, name: string, rival: string): PreviewColumn => ({
+  const column = (week: number, rival: string): PreviewColumn => ({
     weeks: [week],
-    name,
     games: heads.map((head) => ({ sides: [head, rival] })),
   });
   return {
     columns: [
-      ...formation.draftWeeks.map((week) => column(week, "Drafted", "pick")),
-      ...formation.rematchWeeks.map((week) => column(week, "Rematch", "pick")),
+      ...formation.draftWeeks.map((week) => column(week, "pick")),
+      ...formation.rematchWeeks.map((week) => column(week, "rematch")),
     ],
     caption: `${formation.drafterTier} teams draft their group's opponents and weeks`,
   };
@@ -227,7 +221,6 @@ export function previewFormat(format: PlayoffFormat, teamCount: number): Preview
           columns: [
             {
               weeks: stage.weeks,
-              name: "Points race",
               games: [],
               note: `Top ${stage.advance} of ${labels.length} advance`,
             },
