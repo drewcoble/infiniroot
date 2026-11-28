@@ -166,9 +166,11 @@ function DoubleElimGrid({
         )}
         <span className={classes.week}>{weekLabel([preview.finalWeek], rounds)}</span>
 
+        {/* Rows: labels, winners, a divider, losers. */}
+        <div className={classes.deDivider} style={{ gridColumn: `1 / ${weekCount + 2}` }} />
         {(["winners", "losers"] as const).map((side, r) => (
           <Fragment key={side}>
-            <span className={classes.deSide} style={{ gridRow: r + 2, gridColumn: 1 }}>
+            <span className={classes.deSide} style={{ gridRow: r * 2 + 2, gridColumn: 1 }}>
               {side === "winners" ? "Winners" : "Losers"}
             </span>
             {preview[side].map((games, w) => (
@@ -177,7 +179,7 @@ function DoubleElimGrid({
                 // The winners' side halves each week like a bracket - spread
                 // the same way, each game level between the two before it.
                 className={side === "winners" ? `${classes.games} ${classes.tree}` : classes.games}
-                style={{ gridRow: r + 2, gridColumn: w + 2, alignSelf: "stretch" }}
+                style={{ gridRow: r * 2 + 2, gridColumn: w + 2, alignSelf: "stretch" }}
               >
                 {games.map((game, g) => (
                   <GameBox key={g} game={game} />

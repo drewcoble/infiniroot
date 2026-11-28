@@ -167,7 +167,7 @@
    the Rumble and final spanning both. */
 .deGrid {
   display: grid;
-  grid-template-rows: auto auto auto;
+  grid-template-rows: auto auto auto auto;
   column-gap: 6px;
   row-gap: 6px;
   align-items: start;
@@ -182,8 +182,15 @@
   transform: rotate(180deg);
 }
 
+/* Between the winners' and losers' rows, under the bracket weeks only. */
+.deDivider {
+  grid-row: 3;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
 .deFinish {
-  grid-row: 2 / span 2;
+  grid-row: 2 / span 3;
   align-self: center;
   display: flex;
   flex-direction: column;
