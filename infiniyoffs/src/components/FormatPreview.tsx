@@ -168,7 +168,13 @@ function DoubleElimGrid({
               {side === "winners" ? "Winners" : "Losers"}
             </span>
             {preview[side].map((games, w) => (
-              <div key={w} className={classes.games} style={{ gridRow: r + 2, gridColumn: w + 2 }}>
+              <div
+                key={w}
+                // The winners' side halves each week like a bracket - spread
+                // the same way, each game level between the two before it.
+                className={side === "winners" ? `${classes.games} ${classes.tree}` : classes.games}
+                style={{ gridRow: r + 2, gridColumn: w + 2, alignSelf: "stretch" }}
+              >
                 {games.map((game, g) => (
                   <GameBox key={g} game={game} />
                 ))}
