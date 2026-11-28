@@ -188,11 +188,11 @@ export type PresetConfig =
       seeding: "record" | "points";
     }
   | {
-      kind: "worldCup";
+      kind: "infiniCup";
       regularSeasonEndWeek: number;
       // Weekly group-stage bonus per tier, top tier first.
       tierBonus: number[];
-      // The group layout (see presets.ts's worldCupLayouts) - absent on
+      // The group layout (see presets.ts's infiniCupLayouts) - absent on
       // formats saved before they were options: 3 groups of 4.
       groupCount?: number;
       groupSize?: number;
@@ -247,4 +247,12 @@ export function stageWeeks(stage: Stage): number[] {
     default:
       return stage.weeks;
   }
+}
+
+// The InfiniCup preset was saved with kind "worldCup" before its rename -
+// formats from then read as the InfiniCup.
+export function withCurrentPresetKind(format: PlayoffFormat): PlayoffFormat {
+  const preset = format.preset as { kind: string } | undefined;
+  if (preset?.kind !== "worldCup") return format;
+  return { ...format, preset: { ...preset, kind: "infiniCup" } as PresetConfig };
 }

@@ -4,7 +4,7 @@ import type { FunctionReturnType } from "convex/server";
 import type { GenericId as Id } from "convex/values";
 import { api } from "@infinidata/api";
 import { getErrorMessage } from "@shared/errors";
-import type { PlayoffFormat } from "@playoffRules/format";
+import { withCurrentPresetKind, type PlayoffFormat } from "@playoffRules/format";
 import { platformFormat } from "./platformFormat";
 
 export type SeasonData = FunctionReturnType<typeof api.infiniyoffs.season.getSeasonData>;
@@ -77,7 +77,8 @@ export function SeasonDataProvider({
     };
   }, [seasonId, isAuthenticated, getSeasonData, refreshIfStale]);
 
-  const custom = (rules?.format ?? null) as PlayoffFormat | null;
+  const saved = (rules?.format ?? null) as PlayoffFormat | null;
+  const custom = saved && withCurrentPresetKind(saved);
   const format =
     rules === undefined || data === undefined ? undefined : (custom ?? platformFormat(data));
 

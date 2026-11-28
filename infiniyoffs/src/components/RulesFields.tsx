@@ -5,9 +5,9 @@ import type { PresetConfig } from "@playoffRules/format";
 import {
   grandFinalFieldSizes,
   maxWildcards,
-  worldCupLayouts,
-  worldCupShape,
-  type WorldCupLayout,
+  infiniCupLayouts,
+  infiniCupShape,
+  type InfiniCupLayout,
 } from "@playoffRules/presets";
 import { LAST_WEEK } from "../lib/rulesConfig";
 
@@ -15,7 +15,7 @@ import { LAST_WEEK } from "../lib/rulesConfig";
 // and the setup flow's steps.
 
 type StandardConfig = Extract<PresetConfig, { kind: "standard" }>;
-type WorldCupConfig = Extract<PresetConfig, { kind: "worldCup" }>;
+type InfiniCupConfig = Extract<PresetConfig, { kind: "infiniCup" }>;
 type DoubleElimConfig = Extract<PresetConfig, { kind: "doubleElim" }>;
 
 const TIER_NAMES = ["S", "A", "B", "C", "D", "E"];
@@ -187,10 +187,10 @@ export function TierBonus({
   config,
   onChange,
 }: {
-  config: WorldCupConfig;
-  onChange: (config: WorldCupConfig) => void;
+  config: InfiniCupConfig;
+  onChange: (config: InfiniCupConfig) => void;
 }) {
-  const tiers = TIER_NAMES.slice(0, worldCupShape(config).groupSize);
+  const tiers = TIER_NAMES.slice(0, infiniCupShape(config).groupSize);
   return (
     <SimpleGrid cols={Math.min(tiers.length, 4)} spacing="xs">
       {tiers.map((tier, i) => (
@@ -210,29 +210,29 @@ export function TierBonus({
   );
 }
 
-const layoutKey = (layout: WorldCupLayout) => `${layout.groupCount}x${layout.groupSize}`;
+const layoutKey = (layout: InfiniCupLayout) => `${layout.groupCount}x${layout.groupSize}`;
 
-// The World Cup's groups and knockout: a layout this league's size can
+// The InfiniCup's groups and knockout: a layout this league's size can
 // play, how groups of four form, and who goes through.
-export function WorldCupGroups({
+export function InfiniCupGroups({
   config,
   onChange,
   teamCount,
 }: {
-  config: WorldCupConfig;
-  onChange: (config: WorldCupConfig) => void;
+  config: InfiniCupConfig;
+  onChange: (config: InfiniCupConfig) => void;
   teamCount: number;
 }) {
-  const shape = worldCupShape(config);
-  const layouts = worldCupLayouts(teamCount);
+  const shape = infiniCupShape(config);
+  const layouts = infiniCupLayouts(teamCount);
   const maxWc = maxWildcards(shape.groupCount, shape.groupSize, shape.advancePerGroup);
-  const set = (patch: Partial<WorldCupConfig>) => {
+  const set = (patch: Partial<InfiniCupConfig>) => {
     const next = { ...config, ...patch };
-    const nextShape = worldCupShape(next);
+    const nextShape = infiniCupShape(next);
     const cap = maxWildcards(nextShape.groupCount, nextShape.groupSize, nextShape.advancePerGroup);
     onChange({ ...next, wildcards: Math.min(nextShape.wildcards, cap) });
   };
-  const layoutLabel = ({ groupCount, groupSize }: WorldCupLayout) => {
+  const layoutLabel = ({ groupCount, groupSize }: InfiniCupLayout) => {
     const out = teamCount - groupCount * groupSize;
     return `${groupCount} groups of ${groupSize}` + (out > 0 ? ` · ${out} teams out` : "");
   };

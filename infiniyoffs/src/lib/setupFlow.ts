@@ -38,7 +38,7 @@ export function stepsFor(kind: Kind): StepId[] {
     case "doubleElim":
       return ["type", "style", "teams", "schedule", "review", "invite"];
     case "standard":
-    case "worldCup":
+    case "infiniCup":
       return ["type", "teams", "schedule", "bonus", "review", "invite"];
   }
 }
@@ -52,8 +52,15 @@ export function initialDraft(saved: PlayoffFormat | null): SetupDraft {
 // A draft read back from the server, if it still makes sense.
 export function parseDraft(value: unknown): SetupDraft | null {
   if (!value || typeof value !== "object") return null;
-  const draft = value as Partial<SetupDraft>;
-  const kinds: Kind[] = ["platform", "standard", "doubleElim", "worldCup", "custom"];
+  const raw = value as Partial<Omit<SetupDraft, "kind">> & { kind?: string };
+  // Drafts from before the InfiniCup's rename.
+  const renamed = (kind: string | undefined) => (kind === "worldCup" ? "infiniCup" : kind);
+  const draft = {
+    ...raw,
+    kind: renamed(raw.kind),
+    config: raw.config && { ...raw.config, kind: renamed(raw.config.kind) },
+  } as Partial<SetupDraft>;
+  const kinds: Kind[] = ["platform", "standard", "doubleElim", "infiniCup", "custom"];
   if (!draft.kind || !kinds.includes(draft.kind)) return null;
   if (!draft.step || !stepsFor(draft.kind).includes(draft.step)) return null;
   const presetKind = draft.kind === "platform" || draft.kind === "custom" ? null : draft.kind;

@@ -37,7 +37,7 @@ import {
   StandardTeams,
   StartWeekInput,
   TierBonus,
-  WorldCupGroups,
+  InfiniCupGroups,
 } from "./RulesFields";
 
 type StandardConfig = Extract<PresetConfig, { kind: "standard" }>;
@@ -370,13 +370,13 @@ export function PresetCards({
         </>
       );
     }
-    case "worldCup":
+    case "infiniCup":
       return (
         <>
           {card(
             "Groups & knockout",
             ["groupCount", "groupSize", "groupDraft", "advancePerGroup", "wildcards"],
-            <WorldCupGroups config={pending} onChange={onPendingChange} teamCount={teamCount} />,
+            <InfiniCupGroups config={pending} onChange={onPendingChange} teamCount={teamCount} />,
           )}
           {card(
             "Schedule",

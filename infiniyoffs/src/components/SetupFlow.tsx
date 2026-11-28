@@ -32,7 +32,7 @@ import {
   StandardTeams,
   StartWeekInput,
   TierBonus,
-  WorldCupGroups,
+  InfiniCupGroups,
 } from "./RulesFields";
 import classes from "./SetupFlow.module.css";
 import { TierPill } from "./TierPill";
@@ -337,9 +337,9 @@ function TeamsStep({
             teamCount={teamCount}
           />
         )}
-        {config.kind === "worldCup" && format && (
+        {config.kind === "infiniCup" && format && (
           <>
-            <WorldCupGroups config={config} onChange={onChange} teamCount={teamCount} />
+            <InfiniCupGroups config={config} onChange={onChange} teamCount={teamCount} />
             <Text size="sm" c="dimmed">
               Tiers by final seed, seeded by record:
             </Text>
@@ -379,7 +379,7 @@ function BonusStep({
             />
           </>
         )}
-        {config.kind === "worldCup" && (
+        {config.kind === "infiniCup" && (
           <>
             <Text size="sm" c="dimmed">
               Points added to each tier's score every group week.

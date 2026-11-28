@@ -113,19 +113,19 @@ export function standardBracket(opts: {
   return format;
 }
 
-type WorldCupConfig = Extract<PresetConfig, { kind: "worldCup" }>;
+type InfiniCupConfig = Extract<PresetConfig, { kind: "infiniCup" }>;
 
 const TIER_NAMES = ["S", "A", "B", "C", "D", "E"];
 
-export interface WorldCupLayout {
+export interface InfiniCupLayout {
   groupCount: number;
   groupSize: number;
 }
 
 // The group layouts a league of `teamCount` can play: 2-4 groups of 3-6,
 // the top seeds filling them and at most four teams left out.
-export function worldCupLayouts(teamCount: number): WorldCupLayout[] {
-  const layouts: WorldCupLayout[] = [];
+export function infiniCupLayouts(teamCount: number): InfiniCupLayout[] {
+  const layouts: InfiniCupLayout[] = [];
   for (let groupCount = 2; groupCount <= 4; groupCount++) {
     for (let groupSize = 3; groupSize <= 6; groupSize++) {
       const qualifiers = groupCount * groupSize;
@@ -138,7 +138,7 @@ export function worldCupLayouts(teamCount: number): WorldCupLayout[] {
 }
 
 // A config's layout and knockout, defaults filled in.
-export function worldCupShape(config: WorldCupConfig) {
+export function infiniCupShape(config: InfiniCupConfig) {
   const groupCount = config.groupCount ?? 3;
   const groupSize = config.groupSize ?? 4;
   return {
@@ -159,17 +159,17 @@ export function maxWildcards(groupCount: number, groupSize: number, advance: num
 }
 
 // 3 groups of 4 with the matchup draft in a 12-team league (the original
-// World Cup), else the most groups of four that fit, else the first layout
+// InfiniCup), else the most groups of four that fit, else the first layout
 // that does. Group winners, with wildcards filling the knockout out to a
 // power of two.
-export function defaultWorldCup(regularSeasonEndWeek = 11, teamCount = 12): WorldCupConfig {
-  const layouts = worldCupLayouts(teamCount);
+export function defaultInfiniCup(regularSeasonEndWeek = 11, teamCount = 12): InfiniCupConfig {
+  const layouts = infiniCupLayouts(teamCount);
   const layout =
     [...layouts].reverse().find((l) => l.groupSize === 4) ??
     layouts[0] ?? { groupCount: 3, groupSize: 4 };
   const fill = 2 ** Math.ceil(Math.log2(layout.groupCount)) - layout.groupCount;
   return {
-    kind: "worldCup",
+    kind: "infiniCup",
     regularSeasonEndWeek,
     tierBonus: layout.groupSize === 4 ? [15, 10, 5, 0] : Array<number>(layout.groupSize).fill(0),
     groupCount: layout.groupCount,
@@ -185,12 +185,12 @@ export function defaultWorldCup(regularSeasonEndWeek = 11, teamCount = 12): Worl
 // for week 4; otherwise groups are dealt out by seed and play a round
 // robin. Then the top of each group, plus any points wildcards, play a
 // knockout.
-export function worldCupFormat(
-  config: WorldCupConfig = defaultWorldCup(),
+export function infiniCupFormat(
+  config: InfiniCupConfig = defaultInfiniCup(),
   teamCount = 12,
 ): PlayoffFormat {
   const end = config.regularSeasonEndWeek;
-  const shape = worldCupShape(config);
+  const shape = infiniCupShape(config);
   const { groupCount, groupSize, advancePerGroup, wildcards } = shape;
   const qualifiers = Math.min(groupCount * groupSize, teamCount);
   const tiers = Array.from({ length: groupSize }, (_, i) => ({
@@ -328,7 +328,7 @@ export function presetFormat(config: PresetConfig, teamCount: number): PlayoffFo
       return standardFormat(config, teamCount);
     case "doubleElim":
       return doubleElimFormat(config);
-    case "worldCup":
-      return worldCupFormat(config, teamCount);
+    case "infiniCup":
+      return infiniCupFormat(config, teamCount);
   }
 }
