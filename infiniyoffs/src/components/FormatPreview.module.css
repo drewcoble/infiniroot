@@ -100,10 +100,14 @@
   height: 18px;
 }
 
-.bye {
-  padding-right: 4px;
+.bye,
+.vs {
   font-size: 11px;
   color: rgba(248, 250, 252, 0.5);
+}
+
+.bye {
+  padding-right: 4px;
 }
 
 .note {

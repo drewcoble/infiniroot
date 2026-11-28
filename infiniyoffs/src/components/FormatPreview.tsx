@@ -83,7 +83,16 @@ export function FormatPreview({
                       {column.games.map(({ sides: [a, b], bye }, g) => (
                         <span key={g} className={classes.game}>
                           <Seed label={a} />
-                          {bye ? <span className={classes.bye}>bye</span> : <Seed label={b} />}
+                          {bye ? (
+                            <span className={classes.bye}>bye</span>
+                          ) : (
+                            <>
+                              {(a !== null || b !== null) && (
+                                <span className={classes.vs}>vs</span>
+                              )}
+                              <Seed label={b} />
+                            </>
+                          )}
                         </span>
                       ))}
                     </div>
