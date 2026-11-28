@@ -19,6 +19,7 @@ import { presetFormat } from "@playoffRules/presets";
 import { formatProblem } from "@playoffRules/validate";
 import { getErrorMessage } from "@shared/errors";
 import glass from "@shared/glass/GlassMatchupCard.module.css";
+import styleClasses from "./SetupFlow.module.css";
 import {
   PLAYOFF_TYPES,
   resetsBySaving,
@@ -30,6 +31,7 @@ import {
 import type { PlayoffRules, SeasonData } from "../lib/seasonData";
 import {
   BracketWeeksInput,
+  DoubleElimStyle,
   DoubleElimTeams,
   SeedBonusGrid,
   StandardTeams,
@@ -334,15 +336,31 @@ export function PresetCards({
     }
     case "doubleElim": {
       const set = (patch: Partial<DoubleElimConfig>) => onPendingChange({ ...pending, ...patch });
+      const grandFinal = pending.ending === "grandFinal";
       return (
         <>
           {card(
+            "Style",
+            ["ending", "finalBonus", "playoffTeams"],
+            <DoubleElimStyle
+              config={pending}
+              onChange={set}
+              teamCount={teamCount}
+              optionClassName={`${glass.card} ${styleClasses.option}`}
+              selectedClassName={styleClasses.selected}
+            />,
+          )}
+          {card(
             "Schedule",
             ["regularSeasonEndWeek", "bracketWeeks"],
-            <Group grow align="flex-start">
+            grandFinal ? (
               <StartWeekInput config={pending} onChange={onPendingChange} />
-              <BracketWeeksInput config={pending} onChange={set} />
-            </Group>,
+            ) : (
+              <Group grow align="flex-start">
+                <StartWeekInput config={pending} onChange={onPendingChange} />
+                <BracketWeeksInput config={pending} onChange={set} />
+              </Group>
+            ),
           )}
           {card(
             "Teams & seeding",

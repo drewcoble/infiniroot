@@ -26,6 +26,7 @@ import { FormatPreview } from "./FormatPreview";
 import modal from "./GlassModal.module.css";
 import {
   BracketWeeksInput,
+  DoubleElimStyle,
   DoubleElimTeams,
   SeedBonusGrid,
   StandardTeams,
@@ -122,6 +123,15 @@ export function SetupFlow({
           current={savedKind(saved)}
           kind={draft.kind}
           onPick={(kind) => setDraft(withKind(draft, kind, data, saved))}
+        />
+      )}
+      {draft.step === "style" && draft.config?.kind === "doubleElim" && (
+        <DoubleElimStyle
+          config={draft.config}
+          onChange={(patch) => setConfig({ ...draft.config!, ...patch } as PresetConfig)}
+          teamCount={teamCount}
+          optionClassName={`${glass.card} ${classes.option}`}
+          selectedClassName={classes.selected}
         />
       )}
       {draft.step === "schedule" && draft.config && (
@@ -267,7 +277,7 @@ function ScheduleStep({
   return (
     <div className={glass.card}>
       <Stack gap="sm" p={4}>
-        {config.kind === "doubleElim" ? (
+        {config.kind === "doubleElim" && config.ending !== "grandFinal" ? (
           <Group grow align="flex-start">
             <StartWeekInput config={config} onChange={onChange} />
             <BracketWeeksInput

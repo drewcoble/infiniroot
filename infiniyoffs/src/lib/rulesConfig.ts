@@ -40,9 +40,17 @@ export function defaultConfig(
     case "standard":
       return defaultStandard(end, teams);
     case "doubleElim": {
-      // Bracket weeks, then the Rumble and the final, by week 18.
+      // Done by week 18: eight teams' grand final takes six weeks, four
+      // teams' four; the Rumble's bracket weeks leave two for it and the
+      // final.
       const config = defaultDoubleElim(end, data.teams.length);
-      return { ...config, bracketWeeks: Math.max(1, Math.min(4, LAST_WEEK - end - 2)) };
+      const tooLong = config.playoffTeams === 8 && end + 6 > LAST_WEEK;
+      const playoffTeams = tooLong ? 4 : config.playoffTeams;
+      return {
+        ...config,
+        playoffTeams,
+        bracketWeeks: Math.max(1, Math.min(4, LAST_WEEK - end - 2)),
+      };
     }
     case "worldCup":
       return defaultWorldCup(end, data.teams.length);
@@ -100,7 +108,7 @@ export const PLAYOFF_TYPES: {
   {
     kind: "doubleElim",
     label: () => "Double elimination",
-    about: () => "Two losses and you're out, then a Royal Rumble for everyone left.",
+    about: () => "Two losses and you're out.",
   },
   {
     kind: "worldCup",

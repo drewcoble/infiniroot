@@ -1,4 +1,5 @@
 import { bracketRoundCount } from "./bracketMath";
+import { grandFinalBracketWeeks } from "./doubleElim";
 import type { PlayoffFormat, PresetConfig, TeamSource, Tiebreaker } from "./format";
 
 // The commissioner's rules form: each preset's settings (PresetConfig)
@@ -262,6 +263,8 @@ export function worldCupFormat(
 
 type DoubleElimConfig = Extract<PresetConfig, { kind: "doubleElim" }>;
 
+// The grand-final version by default: the biggest power-of-two field of
+// eight or fewer, the winners bracket champion +10 in the final.
 export function defaultDoubleElim(
   regularSeasonEndWeek: number,
   teamCount: number,
@@ -269,19 +272,30 @@ export function defaultDoubleElim(
   return {
     kind: "doubleElim",
     regularSeasonEndWeek,
-    playoffTeams: Math.min(8, teamCount),
+    playoffTeams: teamCount >= 8 ? 8 : 4,
+    ending: "grandFinal",
     bracketWeeks: 4,
+    finalBonus: 10,
     seeding: "record",
   };
 }
 
+// Field sizes the grand-final version takes: 4, 8 or 16, up to the league.
+export function grandFinalFieldSizes(teamCount: number): number[] {
+  return [4, 8, 16].filter((size) => size <= teamCount);
+}
+
 // The top seeds in a double elimination (see format.ts's DoubleElimStage):
-// weekly brackets, then the Royal Rumble the week after, then a final if
-// a once-beaten team wins it.
+// a fixed bracket and a grand final, or weekly brackets, then the Royal
+// Rumble the week after, then a final if a once-beaten team wins it.
 export function doubleElimFormat(config: DoubleElimConfig): PlayoffFormat {
   const end = config.regularSeasonEndWeek;
-  const weeks = Array.from({ length: config.bracketWeeks }, (_, i) => end + 1 + i);
-  const rumbleWeek = end + config.bracketWeeks + 1;
+  const grandFinal = config.ending === "grandFinal";
+  const bracketWeeks = grandFinal
+    ? grandFinalBracketWeeks(config.playoffTeams)
+    : config.bracketWeeks;
+  const weeks = Array.from({ length: bracketWeeks }, (_, i) => end + 1 + i);
+  const afterBracket = end + bracketWeeks + 1;
   return {
     preset: config,
     regularSeasonEndWeek: end,
@@ -294,8 +308,14 @@ export function doubleElimFormat(config: DoubleElimConfig): PlayoffFormat {
         name: "Double Elimination",
         entrants: [{ from: "seeds", firstSeed: 1, lastSeed: config.playoffTeams }],
         weeks,
-        rumbleWeek,
-        finalWeek: rumbleWeek + 1,
+        ...(grandFinal
+          ? {
+              ending: "grandFinal" as const,
+              rumbleWeek: afterBracket,
+              finalWeek: afterBracket,
+              finalBonus: config.finalBonus ?? 0,
+            }
+          : { rumbleWeek: afterBracket, finalWeek: afterBracket + 1 }),
       },
     ],
     championshipStageId: "doubleElim",

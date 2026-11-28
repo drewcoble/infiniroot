@@ -1,5 +1,6 @@
 import { seedSlotOrder } from "@playoffRules/evaluate";
-import type { PlayoffFormat, Stage, TeamSource } from "@playoffRules/format";
+import { grandFinalWeekCounts } from "@playoffRules/doubleElim";
+import { stageWeeks, type PlayoffFormat, type Stage, type TeamSource } from "@playoffRules/format";
 
 // A format as a seeds-only sketch for the settings preview: each stage's
 // weeks as columns of games ("1 vs 8", "2 · bye"), no teams or scores.
@@ -38,11 +39,12 @@ export interface DoubleElimPreview {
   // Per bracket week, each side's games.
   winners: PreviewGame[][];
   losers: PreviewGame[][];
-  rumbleWeek: number;
-  // Teams left for the Rumble.
-  rumbleTeams: number;
+  // The Royal Rumble - null when it ends in a grand final.
+  rumble: { week: number; teams: number } | null;
   finalWeek: number;
   final: PreviewGame;
+  // Under the final, e.g. "If needed".
+  finalNote: string;
 }
 
 // How many teams a source brings, and their labels in stage-seed order.
@@ -134,10 +136,40 @@ function bracketColumns(
 
 // Each week the unbeaten and the once-beaten each pair off best seed vs
 // worst, the best sitting out an odd field; only week 1's seeds are known.
+// The grand-final version: a seeded winners bracket (round 1's seeds, then
+// blanks), the losers bracket's games week by week, then the final.
+function grandFinalPreview(
+  stage: Extract<Stage, { kind: "doubleElim" }>,
+  labels: string[],
+): DoubleElimPreview {
+  const size = labels.length;
+  const blank = (count: number): PreviewGame[] =>
+    Array.from({ length: count }, (): PreviewGame => ({ sides: [null, null] }));
+  const order = seedSlotOrder(size);
+  const counts = grandFinalWeekCounts(size);
+  const winners = stage.weeks.map((_, i): PreviewGame[] => {
+    if (i > 0) return blank(counts[i]?.winners ?? 0);
+    return Array.from({ length: size / 2 }, (_, g) => ({
+      sides: [labels[order[2 * g]! - 1] ?? null, labels[order[2 * g + 1]! - 1] ?? null],
+    }));
+  });
+  const bonus = stage.finalBonus ?? 0;
+  return {
+    weeks: stage.weeks,
+    winners,
+    losers: stage.weeks.map((_, i) => blank(counts[i]?.losers ?? 0)),
+    rumble: null,
+    finalWeek: stage.finalWeek,
+    final: { sides: ["Winners", "Losers"], championship: true },
+    finalNote: bonus ? `Winners champ +${bonus}` : "Bracket champions",
+  };
+}
+
 function doubleElimPreview(
   stage: Extract<Stage, { kind: "doubleElim" }>,
   labels: string[],
 ): DoubleElimPreview {
+  if (stage.ending === "grandFinal") return grandFinalPreview(stage, labels);
   const blanks = (teams: number): PreviewGame[] => [
     ...(teams % 2 === 1 ? [{ sides: [null, null] as [null, null], bye: true }] : []),
     ...Array.from({ length: Math.floor(teams / 2) }, (): PreviewGame => ({ sides: [null, null] })),
@@ -165,10 +197,10 @@ function doubleElimPreview(
     weeks: stage.weeks,
     winners,
     losers,
-    rumbleWeek: stage.rumbleWeek,
-    rumbleTeams: unbeaten + onceBeaten,
+    rumble: { week: stage.rumbleWeek, teams: unbeaten + onceBeaten },
     finalWeek: stage.finalWeek,
     final: { sides: ["Rumble", "Unbeaten"], championship: true },
+    finalNote: "If needed",
   };
 }
 
@@ -241,7 +273,7 @@ function stagePreviews(format: PlayoffFormat, teamCount: number): PreviewStage[]
         return {
           id: stage.id,
           name: stage.name,
-          columns: [...stage.weeks, stage.rumbleWeek, stage.finalWeek].map((week) => ({
+          columns: stageWeeks(stage).map((week) => ({
             weeks: [week],
             games: [],
           })),

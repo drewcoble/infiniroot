@@ -1,8 +1,9 @@
-import { Group, NumberInput, Select, SimpleGrid, Switch, Text } from "@mantine/core";
+import { Group, NumberInput, Select, SimpleGrid, Stack, Switch, Text } from "@mantine/core";
 import { bracketRoundCount } from "@playoffRules/bracketMath";
 import { roundName } from "@playoffRules/evaluate";
 import type { PresetConfig } from "@playoffRules/format";
 import {
+  grandFinalFieldSizes,
   maxWildcards,
   worldCupLayouts,
   worldCupShape,
@@ -311,15 +312,109 @@ export function DoubleElimTeams({
 }) {
   return (
     <Group grow align="flex-start">
-      <NumberInput
-        label="Playoff teams"
-        value={config.playoffTeams}
-        min={3}
-        max={teamCount}
-        allowDecimal={false}
-        onChange={(next) => typeof next === "number" && onChange({ playoffTeams: next })}
-      />
+      {config.ending === "grandFinal" ? (
+        <Select
+          label="Playoff teams"
+          value={String(config.playoffTeams)}
+          allowDeselect={false}
+          data={grandFinalFieldSizes(teamCount).map((size) => String(size))}
+          onChange={(next) => next && onChange({ playoffTeams: Number(next) })}
+        />
+      ) : (
+        <NumberInput
+          label="Playoff teams"
+          value={config.playoffTeams}
+          min={3}
+          max={teamCount}
+          allowDecimal={false}
+          onChange={(next) => typeof next === "number" && onChange({ playoffTeams: next })}
+        />
+      )}
       <SeedingSelect value={config.seeding} onChange={(seeding) => onChange({ seeding })} />
     </Group>
+  );
+}
+
+const DOUBLE_ELIM_STYLES = [
+  {
+    ending: "grandFinal",
+    label: "Grand final",
+    about: "Winners and losers brackets; the two champions meet in the final.",
+  },
+  {
+    ending: "rumble",
+    label: "Royal Rumble",
+    about: "Weekly brackets, then everyone left plays one week. Top score wins.",
+  },
+] as const;
+
+// How a double elimination ends - each style a selectable glass card - and
+// the grand final's head start for the winners bracket champion. Picking
+// the grand final snaps the field to a size its bracket takes.
+export function DoubleElimStyle({
+  config,
+  onChange,
+  teamCount,
+  optionClassName,
+  selectedClassName,
+}: {
+  config: DoubleElimConfig;
+  onChange: (patch: Partial<DoubleElimConfig>) => void;
+  teamCount: number;
+  optionClassName: string;
+  selectedClassName: string | undefined;
+}) {
+  const ending = config.ending ?? "rumble";
+  const pick = (next: "rumble" | "grandFinal") => {
+    if (next === ending) return;
+    if (next === "rumble") return onChange({ ending: next });
+    const sizes = grandFinalFieldSizes(teamCount);
+    const fits = sizes.includes(config.playoffTeams);
+    const nearest = [...sizes].reverse().find((size) => size <= config.playoffTeams) ?? sizes[0];
+    onChange({
+      ending: next,
+      finalBonus: config.finalBonus ?? 10,
+      ...(fits || nearest === undefined ? {} : { playoffTeams: nearest }),
+    });
+  };
+  return (
+    <Stack gap="sm" role="radiogroup" aria-label="Double elimination style">
+      {DOUBLE_ELIM_STYLES.map((style) => {
+        const selected = style.ending === ending;
+        return (
+          <div
+            key={style.ending}
+            role="radio"
+            aria-checked={selected}
+            tabIndex={0}
+            className={`${optionClassName} ${selected ? (selectedClassName ?? "") : ""}`}
+            onClick={() => pick(style.ending)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                pick(style.ending);
+              }
+            }}
+          >
+            <Stack gap={6} px={4}>
+              <Text fw={600}>{style.label}</Text>
+              <Text size="sm" c="dimmed">
+                {style.about}
+              </Text>
+              {selected && style.ending === "grandFinal" && (
+                <NumberInput
+                  label="Winners bracket champ's bonus in the final"
+                  value={config.finalBonus ?? 0}
+                  min={0}
+                  allowDecimal={false}
+                  onClick={(event) => event.stopPropagation()}
+                  onChange={(next) => onChange({ finalBonus: typeof next === "number" ? next : 0 })}
+                />
+              )}
+            </Stack>
+          </div>
+        );
+      })}
+    </Stack>
   );
 }

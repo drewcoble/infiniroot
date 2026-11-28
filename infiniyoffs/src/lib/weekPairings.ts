@@ -96,7 +96,8 @@ export function rumbleField(
   week: number,
 ): string[] | null {
   for (const stage of format.stages) {
-    if (stage.kind !== "doubleElim" || stage.rumbleWeek !== week) continue;
+    if (stage.kind !== "doubleElim" || stage.ending === "grandFinal") continue;
+    if (stage.rumbleWeek !== week) continue;
     const rumble = state.stages[stage.id]?.doubleElim?.rumble;
     return rumble ? rumble.entries.map((entry) => entry.teamId) : null;
   }
@@ -105,7 +106,10 @@ export function rumbleField(
 
 // Whether `week` is a Royal Rumble week, field set or not.
 export function isRumbleWeek(format: PlayoffFormat, week: number): boolean {
-  return format.stages.some((stage) => stage.kind === "doubleElim" && stage.rumbleWeek === week);
+  return format.stages.some(
+    (stage) =>
+      stage.kind === "doubleElim" && stage.ending !== "grandFinal" && stage.rumbleWeek === week,
+  );
 }
 
 // The matchup header's standings line, from the league's own standings

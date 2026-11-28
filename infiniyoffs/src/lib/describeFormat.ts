@@ -96,6 +96,16 @@ function stageText(stage: Stage, format: PlayoffFormat, names: Map<string, strin
     case "points":
       return `${stage.name} (${when}): ${from}; top ${stage.advance} in points advance.${bonus}`;
     case "doubleElim":
+      if (stage.ending === "grandFinal") {
+        const bonusText = stage.finalBonus
+          ? `, the winners bracket champion +${stage.finalBonus}`
+          : "";
+        return (
+          `${stage.name} (${weekRange(stage.weeks)}): ${from}. Two losses and you're out; ` +
+          `winners and losers brackets, then the two champions meet in week ` +
+          `${stage.finalWeek}${bonusText}.${bonus}`
+        );
+      }
       return (
         `${stage.name} (${weekRange(stage.weeks)}): ${from}. Two losses and you're out; ` +
         "each week, best seed plays worst. " +

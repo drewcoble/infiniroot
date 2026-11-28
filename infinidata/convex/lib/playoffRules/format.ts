@@ -124,23 +124,35 @@ export interface PointsStage {
   advance: number;
 }
 
-// Double elimination, played as weekly brackets: every week the unbeaten
-// teams and the once-beaten teams each pair off best seed vs worst (the
-// best seed takes the bye in an odd field). A first loss drops a team to
-// the losers' side the next week; a second ends its season. Then a Royal
-// Rumble: everyone left plays one week and only the top score wins - the
-// last unbeaten team is champion if it's them; otherwise the Rumble winner
-// plays that team in a final. Ties go to the better seed.
+// Double elimination, ending one of two ways.
+//
+// "rumble" (absent = this): played as weekly brackets - every week the
+// unbeaten teams and the once-beaten teams each pair off best seed vs
+// worst (the best seed takes the bye in an odd field). A first loss drops
+// a team to the losers' side the next week; a second ends its season.
+// Then a Royal Rumble: everyone left plays one week and only the top score
+// wins - the last unbeaten team is champion if it's them; otherwise the
+// Rumble winner plays that team in a final.
+//
+// "grandFinal": a fixed winners and losers bracket (see doubleElim.ts) for
+// a power-of-two field, then the two brackets' champions meet in the
+// final, the winners bracket's champion getting `finalBonus` points. No
+// rematch if the losers' champion wins.
+//
+// Ties go to the better seed (in the grand final, the winners' champion).
 export interface DoubleElimStage {
   kind: "doubleElim";
   id: string;
   name: string;
   entrants: TeamSource[];
-  // The weekly bracket weeks, before the Rumble.
+  ending?: "rumble" | "grandFinal";
+  // The bracket weeks, before the Rumble or the grand final.
   weeks: number[];
+  // The Rumble's week - unused with a grand final (set to finalWeek).
   rumbleWeek: number;
-  // Only played if a once-beaten team wins the Rumble.
+  // The final: with the Rumble, only played if a once-beaten team wins it.
   finalWeek: number;
+  finalBonus?: number;
   bonus?: Bonus;
 }
 
@@ -166,8 +178,13 @@ export type PresetConfig =
       kind: "doubleElim";
       regularSeasonEndWeek: number;
       playoffTeams: number;
-      // Weekly bracket weeks before the Rumble.
+      // Absent = the Royal Rumble (formats saved before the grand final).
+      ending?: "rumble" | "grandFinal";
+      // Rumble only: weekly bracket weeks before it. A grand final's weeks
+      // follow from the field size.
       bracketWeeks: number;
+      // Grand final only: the winners bracket champion's head start.
+      finalBonus?: number;
       seeding: "record" | "points";
     }
   | {
@@ -224,7 +241,9 @@ export function stageWeeks(stage: Stage): number[] {
     case "bracket":
       return stage.roundWeeks.flat();
     case "doubleElim":
-      return [...stage.weeks, stage.rumbleWeek, stage.finalWeek];
+      return stage.ending === "grandFinal"
+        ? [...stage.weeks, stage.finalWeek]
+        : [...stage.weeks, stage.rumbleWeek, stage.finalWeek];
     default:
       return stage.weeks;
   }

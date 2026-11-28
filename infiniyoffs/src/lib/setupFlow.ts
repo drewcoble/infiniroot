@@ -6,10 +6,11 @@ import type { SeasonData } from "./seasonData";
 // The setup flow's steps and the choices made so far - kept as a draft on
 // the server (convex/infiniyoffs/setup.ts) until Review saves them.
 
-export type StepId = "type" | "schedule" | "teams" | "bonus" | "review" | "invite";
+export type StepId = "type" | "style" | "schedule" | "teams" | "bonus" | "review" | "invite";
 
 export const STEP_LABELS: Record<StepId, string> = {
   type: "Playoff type",
+  style: "Double elimination style",
   schedule: "Schedule",
   teams: "Teams & seeding",
   bonus: "Bonuses",
@@ -25,14 +26,15 @@ export interface SetupDraft {
 }
 
 // Each type's steps: following the platform or keeping custom rules goes
-// straight to Review; double elimination has no bonuses.
+// straight to Review; double elimination picks its ending first and has
+// no bonuses step (the grand final's bonus is part of its style).
 export function stepsFor(kind: Kind): StepId[] {
   switch (kind) {
     case "platform":
     case "custom":
       return ["type", "review", "invite"];
     case "doubleElim":
-      return ["type", "schedule", "teams", "review", "invite"];
+      return ["type", "style", "schedule", "teams", "review", "invite"];
     case "standard":
     case "worldCup":
       return ["type", "schedule", "teams", "bonus", "review", "invite"];

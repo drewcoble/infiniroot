@@ -147,11 +147,13 @@ function DoubleElimGrid({
   rounds: Map<number, number> | null;
 }) {
   const weekCount = preview.weeks.length;
+  // After the bracket weeks: the Rumble (if any), then the final.
+  const finalColumn = weekCount + (preview.rumble ? 3 : 2);
   return (
     <div className={classes.columns}>
       <div
         className={classes.deGrid}
-        style={{ gridTemplateColumns: `auto repeat(${weekCount + 2}, auto)` }}
+        style={{ gridTemplateColumns: `auto repeat(${finalColumn - 1}, auto)` }}
       >
         <span />
         {preview.weeks.map((week) => (
@@ -159,7 +161,9 @@ function DoubleElimGrid({
             {weekLabel([week], rounds)}
           </span>
         ))}
-        <span className={classes.week}>{weekLabel([preview.rumbleWeek], rounds)}</span>
+        {preview.rumble && (
+          <span className={classes.week}>{weekLabel([preview.rumble.week], rounds)}</span>
+        )}
         <span className={classes.week}>{weekLabel([preview.finalWeek], rounds)}</span>
 
         {(["winners", "losers"] as const).map((side, r) => (
@@ -182,15 +186,17 @@ function DoubleElimGrid({
             ))}
           </Fragment>
         ))}
-        <div className={classes.deFinish} style={{ gridColumn: weekCount + 2 }}>
-          <span className={classes.game}>
-            <span className={classes.rumble}>{preview.rumbleTeams} teams</span>
-          </span>
-          <span className={classes.note}>Royal Rumble: top score wins</span>
-        </div>
-        <div className={classes.deFinish} style={{ gridColumn: weekCount + 3 }}>
+        {preview.rumble && (
+          <div className={classes.deFinish} style={{ gridColumn: weekCount + 2 }}>
+            <span className={classes.game}>
+              <span className={classes.rumble}>{preview.rumble.teams} teams</span>
+            </span>
+            <span className={classes.note}>Royal Rumble: top score wins</span>
+          </div>
+        )}
+        <div className={classes.deFinish} style={{ gridColumn: finalColumn }}>
           <GameBox game={preview.final} />
-          <span className={classes.note}>If needed</span>
+          <span className={classes.note}>{preview.finalNote}</span>
         </div>
       </div>
     </div>

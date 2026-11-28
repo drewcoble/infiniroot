@@ -1,3 +1,5 @@
+import { bracketRoundCount } from "./bracketMath";
+import { isPowerOfTwo, losersRounds } from "./doubleElim";
 import type {
   BracketStage,
   Bonus,
@@ -902,6 +904,98 @@ function evaluateDoubleElim(ctx: Ctx, stage: DoubleElimStage): StageResult {
   };
 }
 
+
+// The grand-final double elimination (see doubleElim.ts): a seeded winners
+// bracket, the losers bracket a week behind it, then the two champions -
+// the winners' with finalBonus and the tiebreak.
+function evaluateGrandFinalDoubleElim(ctx: Ctx, stage: DoubleElimStage): StageResult {
+  const entrants = resolveEntrants(ctx, stage.entrants, true);
+  const seeds = Object.fromEntries((entrants ?? []).map((teamId, i) => [teamId, i + 1]));
+  if (!entrants || !isPowerOfTwo(entrants.length)) return unsettled(stage.id, seeds);
+  const seedOf = (teamId: string) => seeds[teamId] ?? Infinity;
+  const better = (a: string, b: string) => (seedOf(a) <= seedOf(b) ? a : b);
+  const bonus = (teamId: string) => bonusFor(ctx, stage.bonus, teamId, seedOf(teamId), 1);
+  const loserOf = (game: GameResult) =>
+    game.winnerId === game.teamIds[0] ? game.teamIds[1]! : game.teamIds[0]!;
+  const play = (id: string, week: number, a: string, b: string) =>
+    playGame(ctx.input, id, [week], [a, b], [bonus(a), bonus(b)], better(a, b));
+
+  const size = entrants.length;
+  const winnersRounds = bracketRoundCount(size);
+  const rounds = losersRounds(size);
+  // Bracket order, so the top seeds can only meet late.
+  let winners = seedSlotOrder(size).map((seed) => entrants[seed - 1]!);
+  let losers: string[] = [];
+  // Winners round -> its losers, in game order.
+  const drops = new Map<number, string[]>();
+  const weeks: DoubleElimWeek[] = [];
+  let decided = true;
+
+  for (const [i, week] of stage.weeks.entries()) {
+    const winnersGames: GameResult[] = [];
+    if (i < winnersRounds) {
+      for (let g = 0; g < winners.length; g += 2) {
+        const id = `${stage.id}Ww${week}g${g / 2 + 1}`;
+        winnersGames.push(play(id, week, winners[g]!, winners[g + 1]!));
+      }
+    }
+    const losersGames: GameResult[] = [];
+    const round = i > 0 ? rounds[i - 1] : undefined;
+    if (round?.kind === "minor") {
+      const field = i === 1 ? (drops.get(1) ?? []) : losers;
+      for (let g = 0; g + 1 < field.length; g += 2) {
+        losersGames.push(play(`${stage.id}Lw${week}g${g / 2 + 1}`, week, field[g]!, field[g + 1]!));
+      }
+    } else if (round?.kind === "major") {
+      // Crossed, so a dropped team doesn't meet who it just beat's side.
+      const dropped = [...(drops.get(round.winnersRound) ?? [])].reverse();
+      losers.forEach((teamId, g) => {
+        const other = dropped[g];
+        if (other) losersGames.push(play(`${stage.id}Lw${week}g${g + 1}`, week, teamId, other));
+      });
+    }
+    weeks.push({
+      week,
+      winners: winnersGames,
+      losers: losersGames,
+      byes: { winners: [], losers: [] },
+    });
+    if ([...winnersGames, ...losersGames].some((game) => !game.final)) {
+      decided = false;
+      break;
+    }
+    if (winnersGames.length) {
+      drops.set(i + 1, winnersGames.map(loserOf));
+      winners = winnersGames.map((game) => game.winnerId!);
+    }
+    if (losersGames.length) losers = losersGames.map((game) => game.winnerId!);
+  }
+
+  let final: GameResult | null = null;
+  let championId: string | null = null;
+  const winnersChamp = winners.length === 1 ? winners[0]! : null;
+  const losersChamp = losers.length === 1 ? losers[0]! : null;
+  if (decided && winnersChamp && losersChamp) {
+    final = playGame(
+      ctx.input,
+      `${stage.id}final`,
+      [stage.finalWeek],
+      [winnersChamp, losersChamp],
+      [bonus(winnersChamp) + (stage.finalBonus ?? 0), bonus(losersChamp)],
+      winnersChamp,
+    );
+    championId = final.final ? final.winnerId : null;
+  }
+
+  return {
+    stageId: stage.id,
+    entrants,
+    advancers: championId ? [championId] : null,
+    eliminated: championId ? entrants.filter((teamId) => teamId !== championId) : null,
+    seeds,
+    doubleElim: { weeks, unbeaten: winners, onceBeaten: losers, rumble: null, final },
+  };
+}
 // ---------------------------------------------------------------- points
 
 function evaluatePoints(ctx: Ctx, stage: PointsStage): StageResult {
@@ -951,6 +1045,8 @@ function evaluateStage(ctx: Ctx, stage: Stage): StageResult {
     case "points":
       return evaluatePoints(ctx, stage);
     case "doubleElim":
-      return evaluateDoubleElim(ctx, stage);
+      return stage.ending === "grandFinal"
+        ? evaluateGrandFinalDoubleElim(ctx, stage)
+        : evaluateDoubleElim(ctx, stage);
   }
 }
