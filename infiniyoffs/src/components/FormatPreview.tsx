@@ -73,19 +73,14 @@ export function FormatPreview({
           aria-expanded={open}
           onClick={() => setOpen(!open)}
         >
-          <span className={glass.sectionLabel}>Preview</span>
+          <span className={glass.sectionLabel} style={{ flex: 1 }}>
+            Playoff preview
+          </span>
           {unsaved && (
             <Badge size="xs" color="yellow" variant="light">
               Unsaved
             </Badge>
           )}
-          <Text size="xs" c="dimmed" style={{ flex: 1 }} truncate>
-            {!format
-              ? "No playoffs"
-              : rounds
-                ? "Rounds of the playoffs"
-                : `Regular season wk 1-${format.regularSeasonEndWeek}`}
-          </Text>
           {open ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
         </button>
         {open && stages.length > 0 && (
