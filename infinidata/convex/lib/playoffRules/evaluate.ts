@@ -389,8 +389,14 @@ function resolveSource(ctx: Ctx, source: TeamSource): string[] | null {
         .filter((row) => row.seed >= source.firstSeed && row.seed <= source.lastSeed)
         .map((row) => row.teamId);
     case "advancers": {
-      const advancers = ctx.stages[source.stageId]?.advancers ?? null;
-      return advancers && bySeed(advancers);
+      const stage = ctx.stages[source.stageId];
+      const advancers = stage?.advancers ?? null;
+      if (!advancers || source.place === undefined) return advancers && bySeed(advancers);
+      const placed = (stage?.groups ?? []).flatMap((group) => {
+        const row = group.table[source.place! - 1];
+        return row && advancers.includes(row.teamId) ? [row.teamId] : [];
+      });
+      return bySeed(placed);
     }
     case "eliminated": {
       const eliminated = ctx.stages[source.stageId]?.eliminated ?? null;

@@ -114,60 +114,145 @@ export function standardBracket(opts: {
 
 type WorldCupConfig = Extract<PresetConfig, { kind: "worldCup" }>;
 
-export const WORLD_CUP_TEAMS = 12;
+const TIER_NAMES = ["S", "A", "B", "C", "D", "E"];
 
-export function defaultWorldCup(): WorldCupConfig {
-  return { kind: "worldCup", regularSeasonEndWeek: 11, tierBonus: [15, 10, 5, 0] };
+export interface WorldCupLayout {
+  groupCount: number;
+  groupSize: number;
 }
 
-// Tiers by seed (S/A/B/C, three each), a matchup-draft group stage with
-// tier bonuses - S teams draft weeks 1-3 of it, then pick a rematch for
-// week 4 - and the group winners plus a points wildcard in a two-round
-// knockout. Twelve teams.
-export function worldCupFormat(config: WorldCupConfig = defaultWorldCup()): PlayoffFormat {
+// The group layouts a league of `teamCount` can play: 2-4 groups of 3-6,
+// the top seeds filling them and at most four teams left out.
+export function worldCupLayouts(teamCount: number): WorldCupLayout[] {
+  const layouts: WorldCupLayout[] = [];
+  for (let groupCount = 2; groupCount <= 4; groupCount++) {
+    for (let groupSize = 3; groupSize <= 6; groupSize++) {
+      const qualifiers = groupCount * groupSize;
+      if (qualifiers <= teamCount && teamCount - qualifiers <= 4) {
+        layouts.push({ groupCount, groupSize });
+      }
+    }
+  }
+  return layouts;
+}
+
+// A config's layout and knockout, defaults filled in.
+export function worldCupShape(config: WorldCupConfig) {
+  const groupCount = config.groupCount ?? 3;
+  const groupSize = config.groupSize ?? 4;
+  return {
+    groupCount,
+    groupSize,
+    // Only groups of four can be drafted: three picks, then a rematch.
+    groupDraft: groupSize === 4 && (config.groupDraft ?? true),
+    advancePerGroup: config.advancePerGroup ?? 1,
+    wildcards: config.wildcards ?? 1,
+  };
+}
+
+// Points wildcards that can join a layout's knockout: up to three, from
+// group teams that didn't advance, keeping the knockout at eight or fewer.
+export function maxWildcards(groupCount: number, groupSize: number, advance: number): number {
+  const advancers = groupCount * advance;
+  return Math.max(0, Math.min(3, groupCount * groupSize - advancers, 8 - advancers));
+}
+
+// 3 groups of 4 with the matchup draft in a 12-team league (the original
+// World Cup), else the most groups of four that fit, else the first layout
+// that does. Group winners, with wildcards filling the knockout out to a
+// power of two.
+export function defaultWorldCup(regularSeasonEndWeek = 11, teamCount = 12): WorldCupConfig {
+  const layouts = worldCupLayouts(teamCount);
+  const layout =
+    [...layouts].reverse().find((l) => l.groupSize === 4) ??
+    layouts[0] ?? { groupCount: 3, groupSize: 4 };
+  const fill = 2 ** Math.ceil(Math.log2(layout.groupCount)) - layout.groupCount;
+  return {
+    kind: "worldCup",
+    regularSeasonEndWeek,
+    tierBonus: layout.groupSize === 4 ? [15, 10, 5, 0] : Array<number>(layout.groupSize).fill(0),
+    groupCount: layout.groupCount,
+    groupSize: layout.groupSize,
+    advancePerGroup: 1,
+    wildcards: Math.min(fill, maxWildcards(layout.groupCount, layout.groupSize, 1)),
+  };
+}
+
+// Tiers by seed - one per group position, each as many seeds as there are
+// groups (S/A/B/C, three each, for 3 groups of 4). Groups of four can be
+// drafted: the S teams draft weeks 1-3 of the stage, then pick a rematch
+// for week 4; otherwise groups are dealt out by seed and play a round
+// robin. Then the top of each group, plus any points wildcards, play a
+// knockout.
+export function worldCupFormat(
+  config: WorldCupConfig = defaultWorldCup(),
+  teamCount = 12,
+): PlayoffFormat {
   const end = config.regularSeasonEndWeek;
-  const [s, a, b, c] = config.tierBonus;
-  const groupWeeks = [end + 1, end + 2, end + 3, end + 4];
-  const pointsThroughGroups = { fromWeek: 1, toWeek: end + 4 };
+  const shape = worldCupShape(config);
+  const { groupCount, groupSize, advancePerGroup, wildcards } = shape;
+  const qualifiers = Math.min(groupCount * groupSize, teamCount);
+  const tiers = Array.from({ length: groupSize }, (_, i) => ({
+    name: TIER_NAMES[i] ?? `T${i + 1}`,
+    firstSeed: i * groupCount + 1,
+    lastSeed: (i + 1) * groupCount,
+  }));
+  // A round robin: everyone once, with a bye each week in an odd group.
+  const groupWeekCount = shape.groupDraft ? 4 : groupSize % 2 === 0 ? groupSize - 1 : groupSize;
+  const groupWeeks = Array.from({ length: groupWeekCount }, (_, i) => end + 1 + i);
+  const lastGroupWeek = end + groupWeekCount;
+  const pointsThroughGroups = { fromWeek: 1, toWeek: lastGroupWeek };
+  const byTier = Object.fromEntries(tiers.map((tier, i) => [tier.name, config.tierBonus[i] ?? 0]));
+  const entrants: TeamSource[] =
+    advancePerGroup === 1
+      ? [{ from: "advancers", stageId: "groups" }]
+      : Array.from({ length: advancePerGroup }, (_, i) => ({
+          from: "advancers" as const,
+          stageId: "groups",
+          place: i + 1,
+        }));
+  if (wildcards > 0) {
+    entrants.push({
+      from: "wildcards",
+      stageIds: ["groups"],
+      count: wildcards,
+      ...pointsThroughGroups,
+    });
+  }
+  const knockoutTeams = groupCount * advancePerGroup + wildcards;
   return {
     preset: config,
     regularSeasonEndWeek: end,
     seeding: seedingRules("record", end),
-    tiers: [
-      { name: "S", firstSeed: 1, lastSeed: 3 },
-      { name: "A", firstSeed: 4, lastSeed: 6 },
-      { name: "B", firstSeed: 7, lastSeed: 9 },
-      { name: "C", firstSeed: 10, lastSeed: 12 },
-    ],
+    tiers,
     stages: [
       {
         kind: "groups",
         id: "groups",
         name: "Group Stage",
-        entrants: [{ from: "seeds", firstSeed: 1, lastSeed: WORLD_CUP_TEAMS }],
-        groupCount: 3,
-        formation: {
-          kind: "matchupDraft",
-          drafterTier: "S",
-          draftWeeks: groupWeeks.slice(0, 3),
-          rematchWeeks: groupWeeks.slice(3),
-          snake: true,
-        },
+        entrants: [{ from: "seeds", firstSeed: 1, lastSeed: qualifiers }],
+        groupCount,
+        formation: shape.groupDraft
+          ? {
+              kind: "matchupDraft",
+              drafterTier: "S",
+              draftWeeks: groupWeeks.slice(0, 3),
+              rematchWeeks: groupWeeks.slice(3),
+              snake: true,
+            }
+          : { kind: "serpentine" },
         weeks: groupWeeks,
-        bonus: { byTier: { S: s, A: a, B: b, C: c } },
+        ...(Object.values(byTier).some((b) => b !== 0) ? { bonus: { byTier } } : {}),
         ranking: [{ kind: "winPct" }, { kind: "pointsFor", ...pointsThroughGroups }],
-        advancePerGroup: 1,
+        advancePerGroup,
       },
       {
         kind: "bracket",
         id: "knockout",
         name: "Knockout",
-        entrants: [
-          { from: "advancers", stageId: "groups" },
-          { from: "wildcards", stageIds: ["groups"], count: 1, ...pointsThroughGroups },
-        ],
+        entrants,
         seeding: "sourceOrder",
-        roundWeeks: [[end + 5], [end + 6]],
+        roundWeeks: consecutiveRounds(lastGroupWeek + 1, bracketRoundCount(knockoutTeams)),
         reseed: false,
       },
     ],
@@ -224,6 +309,6 @@ export function presetFormat(config: PresetConfig, teamCount: number): PlayoffFo
     case "doubleElim":
       return doubleElimFormat(config);
     case "worldCup":
-      return worldCupFormat(config);
+      return worldCupFormat(config, teamCount);
   }
 }

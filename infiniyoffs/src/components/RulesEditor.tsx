@@ -35,6 +35,7 @@ import {
   StandardTeams,
   StartWeekInput,
   TierBonus,
+  WorldCupGroups,
 } from "./RulesFields";
 
 type StandardConfig = Extract<PresetConfig, { kind: "standard" }>;
@@ -358,6 +359,11 @@ export function PresetCards({
             "Schedule",
             ["regularSeasonEndWeek"],
             <StartWeekInput config={pending} onChange={onPendingChange} />,
+          )}
+          {card(
+            "Groups & knockout",
+            ["groupCount", "groupSize", "groupDraft", "advancePerGroup", "wildcards"],
+            <WorldCupGroups config={pending} onChange={onPendingChange} teamCount={teamCount} />,
           )}
           {card(
             "Weekly tier bonus",

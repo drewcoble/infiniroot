@@ -26,8 +26,9 @@ export interface Tier {
 export type TeamSource =
   | { from: "seeds"; firstSeed: number; lastSeed: number }
   // The teams that advance out of an earlier stage (group winners, a
-  // bracket's champion).
-  | { from: "advancers"; stageId: string }
+  // bracket's champion) - with `place`, only the group stage's teams that
+  // finished there in their group (1 = winners, 2 = runners-up).
+  | { from: "advancers"; stageId: string; place?: number }
   // Everyone an earlier stage started with but didn't advance.
   | { from: "eliminated"; stageId: string }
   // Every team that isn't one of an earlier stage's entrants (a toilet
@@ -172,7 +173,18 @@ export type PresetConfig =
   | {
       kind: "worldCup";
       regularSeasonEndWeek: number;
-      tierBonus: [number, number, number, number];
+      // Weekly group-stage bonus per tier, top tier first.
+      tierBonus: number[];
+      // The group layout (see presets.ts's worldCupLayouts) - absent on
+      // formats saved before they were options: 3 groups of 4.
+      groupCount?: number;
+      groupSize?: number;
+      // Groups of four only: the top tier drafts its group (else seeded).
+      groupDraft?: boolean;
+      // Into the knockout: the top this many of each group, plus points
+      // wildcards from everyone else in the groups. Absent: 1 and 1.
+      advancePerGroup?: number;
+      wildcards?: number;
     };
 
 export interface PlayoffFormat {

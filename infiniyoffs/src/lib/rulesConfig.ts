@@ -5,7 +5,7 @@ import {
   defaultStandard,
   defaultWorldCup,
   presetFormat,
-  WORLD_CUP_TEAMS,
+  worldCupLayouts,
 } from "@playoffRules/presets";
 import type { PlayoffRules, SeasonData } from "./seasonData";
 
@@ -45,7 +45,7 @@ export function defaultConfig(
       return { ...config, bracketWeeks: Math.max(1, Math.min(4, LAST_WEEK - end - 2)) };
     }
     case "worldCup":
-      return { ...defaultWorldCup(), regularSeasonEndWeek: end };
+      return defaultWorldCup(end, data.teams.length);
   }
 }
 
@@ -105,16 +105,15 @@ export const PLAYOFF_TYPES: {
   {
     kind: "worldCup",
     label: () => "World Cup",
-    about: () =>
-      "Top seeds draft groups of four; group winners and a wildcard play a knockout. " +
-      "12 teams only.",
+    about: () => "A group stage by seed, then the group leaders play a knockout.",
   },
   { kind: "custom", label: () => "Custom", about: () => "Rules set up by hand." },
 ];
 
-// Whether a type can be picked: World Cup needs twelve teams; custom only
-// stays as an option for rules already set up by hand.
+// Whether a type can be picked: World Cup needs a group layout that fits
+// (six teams or more); custom only stays as an option for rules already
+// set up by hand.
 export function typeAllowed(kind: Kind, teamCount: number, current: Kind): boolean {
   if (kind === "custom") return current === "custom";
-  return kind !== "worldCup" || teamCount === WORLD_CUP_TEAMS;
+  return kind !== "worldCup" || worldCupLayouts(teamCount).length > 0;
 }

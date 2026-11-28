@@ -37,7 +37,9 @@ function sourceText(source: TeamSource, names: Map<string, string>): string {
     case "seeds":
       return seedRange(source.firstSeed, source.lastSeed);
     case "advancers":
-      return `${stage(source.stageId)} winners`;
+      return source.place === undefined
+        ? `${stage(source.stageId)} winners`
+        : `${stage(source.stageId)} ${source.place === 1 ? "winners" : "runners-up"}`;
     case "eliminated":
       return `everyone out of the ${stage(source.stageId)}`;
     case "nonEntrants":

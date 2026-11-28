@@ -1,7 +1,13 @@
-import { Group, NumberInput, Select, Switch, Text } from "@mantine/core";
+import { Group, NumberInput, Select, SimpleGrid, Switch, Text } from "@mantine/core";
 import { bracketRoundCount } from "@playoffRules/bracketMath";
 import { roundName } from "@playoffRules/evaluate";
 import type { PresetConfig } from "@playoffRules/format";
+import {
+  maxWildcards,
+  worldCupLayouts,
+  worldCupShape,
+  type WorldCupLayout,
+} from "@playoffRules/presets";
 import { LAST_WEEK } from "../lib/rulesConfig";
 
 // The rules form's inputs, shared by the Settings cards (RulesEditor.tsx)
@@ -11,7 +17,7 @@ type StandardConfig = Extract<PresetConfig, { kind: "standard" }>;
 type WorldCupConfig = Extract<PresetConfig, { kind: "worldCup" }>;
 type DoubleElimConfig = Extract<PresetConfig, { kind: "doubleElim" }>;
 
-const TIERS = ["S", "A", "B", "C"] as const;
+const TIER_NAMES = ["S", "A", "B", "C", "D", "E"];
 
 // The week the playoffs start - the regular season's last week plus one.
 export function StartWeekInput({
@@ -183,22 +189,94 @@ export function TierBonus({
   config: WorldCupConfig;
   onChange: (config: WorldCupConfig) => void;
 }) {
+  const tiers = TIER_NAMES.slice(0, worldCupShape(config).groupSize);
   return (
-    <Group grow>
-      {TIERS.map((tier, i) => (
+    <SimpleGrid cols={Math.min(tiers.length, 4)} spacing="xs">
+      {tiers.map((tier, i) => (
         <NumberInput
           key={tier}
           label={tier}
           hideControls
           value={config.tierBonus[i] ?? 0}
           onChange={(next) => {
-            const tierBonus = [...config.tierBonus] as WorldCupConfig["tierBonus"];
+            const tierBonus = tiers.map((_, t) => config.tierBonus[t] ?? 0);
             tierBonus[i] = typeof next === "number" ? next : 0;
             onChange({ ...config, tierBonus });
           }}
         />
       ))}
-    </Group>
+    </SimpleGrid>
+  );
+}
+
+const layoutKey = (layout: WorldCupLayout) => `${layout.groupCount}x${layout.groupSize}`;
+
+// The World Cup's groups and knockout: a layout this league's size can
+// play, how groups of four form, and who goes through.
+export function WorldCupGroups({
+  config,
+  onChange,
+  teamCount,
+}: {
+  config: WorldCupConfig;
+  onChange: (config: WorldCupConfig) => void;
+  teamCount: number;
+}) {
+  const shape = worldCupShape(config);
+  const layouts = worldCupLayouts(teamCount);
+  const maxWc = maxWildcards(shape.groupCount, shape.groupSize, shape.advancePerGroup);
+  const set = (patch: Partial<WorldCupConfig>) => {
+    const next = { ...config, ...patch };
+    const nextShape = worldCupShape(next);
+    const cap = maxWildcards(nextShape.groupCount, nextShape.groupSize, nextShape.advancePerGroup);
+    onChange({ ...next, wildcards: Math.min(nextShape.wildcards, cap) });
+  };
+  const layoutLabel = ({ groupCount, groupSize }: WorldCupLayout) => {
+    const out = teamCount - groupCount * groupSize;
+    return `${groupCount} groups of ${groupSize}` + (out > 0 ? ` · ${out} teams out` : "");
+  };
+
+  return (
+    <>
+      <Select
+        label="Groups"
+        value={layoutKey(shape)}
+        allowDeselect={false}
+        data={layouts.map((layout) => ({ value: layoutKey(layout), label: layoutLabel(layout) }))}
+        onChange={(value) => {
+          const layout = layouts.find((l) => layoutKey(l) === value);
+          if (!layout) return;
+          set({ groupCount: layout.groupCount, groupSize: layout.groupSize });
+        }}
+      />
+      {shape.groupSize === 4 && (
+        <Switch
+          label="Top seeds draft their groups"
+          checked={shape.groupDraft}
+          onChange={(event) => set({ groupDraft: event.currentTarget.checked })}
+        />
+      )}
+      <Group grow align="flex-start">
+        <Select
+          label="Advance"
+          value={String(shape.advancePerGroup)}
+          allowDeselect={false}
+          data={[
+            { value: "1", label: "Group winners" },
+            { value: "2", label: "Top 2 per group" },
+          ]}
+          onChange={(value) => value && set({ advancePerGroup: Number(value) })}
+        />
+        <NumberInput
+          label="Wildcards on points"
+          value={shape.wildcards}
+          min={0}
+          max={maxWc}
+          allowDecimal={false}
+          onChange={(next) => typeof next === "number" && set({ wildcards: next })}
+        />
+      </Group>
+    </>
   );
 }
 

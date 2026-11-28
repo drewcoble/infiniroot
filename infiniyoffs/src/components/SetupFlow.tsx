@@ -31,6 +31,7 @@ import {
   StandardTeams,
   StartWeekInput,
   TierBonus,
+  WorldCupGroups,
 } from "./RulesFields";
 import classes from "./SetupFlow.module.css";
 import { TierPill } from "./TierPill";
@@ -327,6 +328,7 @@ function TeamsStep({
         )}
         {config.kind === "worldCup" && format && (
           <>
+            <WorldCupGroups config={config} onChange={onChange} teamCount={teamCount} />
             <Text size="sm" c="dimmed">
               Tiers by final seed, seeded by record:
             </Text>

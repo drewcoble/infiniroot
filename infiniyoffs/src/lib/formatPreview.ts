@@ -46,6 +46,14 @@ function sourceLabels(
       return { labels: numbered("WC", source.count), legend: "WC = points wildcard" };
     case "advancers": {
       const from = format.stages.find((s) => s.id === source.stageId);
+      if (from?.kind === "groups" && source.place !== undefined) {
+        const prefix = source.place === 1 ? "W" : "R";
+        const noun = source.place === 1 ? "group winner" : "runner-up";
+        return {
+          labels: numbered(prefix, from.groupCount),
+          legend: `${prefix} = ${noun}, by seed`,
+        };
+      }
       const count =
         from?.kind === "groups"
           ? from.groupCount * from.advancePerGroup
