@@ -1,5 +1,6 @@
 import { bracketRoundCount } from "./bracketMath";
 import { grandFinalBracketWeeks } from "./doubleElim";
+import { roundRobinWeeks } from "./serpentine";
 import type { PlayoffFormat, PresetConfig, TeamSource, Tiebreaker } from "./format";
 
 // The commissioner's rules form: each preset's settings (PresetConfig)
@@ -158,10 +159,9 @@ export function maxWildcards(groupCount: number, groupSize: number, advance: num
   return Math.max(0, Math.min(3, groupCount * groupSize - advancers, 8 - advancers));
 }
 
-// 3 groups of 4 with the matchup draft in a 12-team league (the original
-// InfiniCup), else the most groups of four that fit, else the first layout
-// that does. Group winners, with wildcards filling the knockout out to a
-// power of two.
+// The most groups of four that fit (3 in a 12-team league), else the
+// first layout that does - seeded, group winners, with wildcards filling
+// the knockout out to a power of two.
 export function defaultInfiniCup(regularSeasonEndWeek = 11, teamCount = 12): InfiniCupConfig {
   const layouts = infiniCupLayouts(teamCount);
   const layout =
@@ -174,17 +174,20 @@ export function defaultInfiniCup(regularSeasonEndWeek = 11, teamCount = 12): Inf
     tierBonus: layout.groupSize === 4 ? [15, 10, 5, 0] : Array<number>(layout.groupSize).fill(0),
     groupCount: layout.groupCount,
     groupSize: layout.groupSize,
+    // Seeded, not drafted - simpler to set up.
+    groupDraft: false,
     advancePerGroup: 1,
     wildcards: Math.min(fill, maxWildcards(layout.groupCount, layout.groupSize, 1)),
   };
 }
 
 // Tiers by seed - one per group position, each as many seeds as there are
-// groups (S/A/B/C, three each, for 3 groups of 4). Groups of four can be
-// drafted: the S teams draft weeks 1-3 of the stage, then pick a rematch
-// for week 4; otherwise groups are dealt out by seed and play a round
-// robin. Then the top of each group, plus any points wildcards, play a
-// knockout.
+// groups (S/A/B/C, three each, for 3 groups of 4). Groups are dealt out by
+// seed and play a round robin (see serpentine.ts) - groups of four then a
+// seeded rematch week. Formats saved before that was the default can
+// still have the S teams draft groups of four instead (weeks 1-3, then
+// pick a rematch). Then the top of each group, plus any points wildcards,
+// play a knockout.
 export function infiniCupFormat(
   config: InfiniCupConfig = defaultInfiniCup(),
   teamCount = 12,
@@ -198,8 +201,10 @@ export function infiniCupFormat(
     firstSeed: i * groupCount + 1,
     lastSeed: (i + 1) * groupCount,
   }));
-  // A round robin: everyone once, with a bye each week in an odd group.
-  const groupWeekCount = shape.groupDraft ? 4 : groupSize % 2 === 0 ? groupSize - 1 : groupSize;
+  // Drafted groups of four: three drafted weeks and a rematch. Seeded: a
+  // round robin (byes in an odd group) - groups of four adding a seeded
+  // rematch week, best seed vs worst again.
+  const groupWeekCount = shape.groupDraft || groupSize === 4 ? 4 : roundRobinWeeks(groupSize);
   const groupWeeks = Array.from({ length: groupWeekCount }, (_, i) => end + 1 + i);
   const lastGroupWeek = end + groupWeekCount;
   const pointsThroughGroups = { fromWeek: 1, toWeek: lastGroupWeek };

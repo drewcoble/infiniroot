@@ -1,5 +1,6 @@
 import { seedSlotOrder } from "@playoffRules/evaluate";
 import { grandFinalWeekCounts } from "@playoffRules/doubleElim";
+import { roundRobinWeeks, serpentineSchedule } from "@playoffRules/serpentine";
 import { stageWeeks, type PlayoffFormat, type Stage, type TeamSource } from "@playoffRules/format";
 
 // A format as a seeds-only sketch for the settings preview: each stage's
@@ -207,17 +208,30 @@ function doubleElimPreview(
 function groupColumns(
   stage: Extract<Stage, { kind: "groups" }>,
   format: PlayoffFormat,
+  entrantCount: number,
 ): { columns: PreviewColumn[]; caption: string } {
   const formation = stage.formation;
   const letters = Array.from({ length: stage.groupCount }, (_, g) => String.fromCharCode(65 + g));
   if (formation.kind === "serpentine") {
+    // The real seeded groups and games (the engine's own schedule, on the
+    // seed labels): each week's games group by group.
+    const seeds = Array.from({ length: entrantCount }, (_, i) => `${i + 1}`);
+    const groups = serpentineSchedule(stage.groupCount, seeds, stage.weeks);
+    const fullRound = roundRobinWeeks(Math.max(...groups.map((g) => g.teamIds.length), 0));
     return {
-      columns: stage.weeks.map((week) => ({
+      columns: stage.weeks.map((week, w) => ({
         weeks: [week],
-        games: [],
-        note: "Round robin",
+        games: groups.flatMap((group) =>
+          // Better seed on the left.
+          (group.pairs.get(week) ?? []).map(
+            ([a, b]): PreviewGame => ({ sides: Number(a) < Number(b) ? [a, b] : [b, a] }),
+          ),
+        ),
+        ...(w >= fullRound ? { note: "Rematch" } : {}),
       })),
-      caption: `${stage.groupCount} groups dealt out by seed`,
+      caption: groups
+        .map((group, g) => `Group ${letters[g]}: ${group.teamIds.join(", ")}`)
+        .join(" · "),
     };
   }
   const tier = format.tiers.find((t) => t.name === formation.drafterTier);
@@ -280,7 +294,7 @@ function stagePreviews(format: PlayoffFormat, teamCount: number): PreviewStage[]
           doubleElim: doubleElimPreview(stage, labels),
         };
       case "groups": {
-        const { columns, caption } = groupColumns(stage, format);
+        const { columns, caption } = groupColumns(stage, format, labels.length);
         return { id: stage.id, name: stage.name, columns, caption };
       }
       case "points":

@@ -1,5 +1,6 @@
 import { bracketRoundCount } from "./bracketMath";
 import { isPowerOfTwo, losersRounds } from "./doubleElim";
+import { serpentineSchedule } from "./serpentine";
 import type {
   BracketStage,
   Bonus,
@@ -569,41 +570,13 @@ function matchupDraftGroups(
   };
 }
 
-// Serpentine groups, each a circle-method round robin over the weeks.
+// Serpentine groups (see serpentine.ts), each headed by its top seed.
 function serpentineGroups(stage: GroupStage, entrants: string[]): FormedGroup[] {
-  const groups: FormedGroup[] = Array.from({ length: stage.groupCount }, () => ({
-    headId: null,
-    teamIds: [],
-    pairs: new Map(),
+  return serpentineSchedule(stage.groupCount, entrants, stage.weeks).map((group) => ({
+    headId: group.teamIds[0] ?? null,
+    teamIds: group.teamIds,
+    pairs: group.pairs,
   }));
-  entrants.forEach((teamId, i) => {
-    const lap = Math.floor(i / stage.groupCount);
-    const pos = i % stage.groupCount;
-    groups[lap % 2 === 0 ? pos : stage.groupCount - 1 - pos]!.teamIds.push(teamId);
-  });
-  for (const group of groups) {
-    group.headId = group.teamIds[0] ?? null;
-    const ring: (string | null)[] = [...group.teamIds];
-    if (ring.length % 2 === 1) ring.push(null);
-    stage.weeks.forEach((week, w) => {
-      const pairs: [string, string][] = [];
-      const turn = w % Math.max(ring.length - 1, 1);
-      const rotated = [ring[0]!, ...rotate(ring.slice(1), turn)];
-      for (let i = 0; i < rotated.length / 2; i++) {
-        const a = rotated[i];
-        const b = rotated[rotated.length - 1 - i];
-        if (a && b) pairs.push([a, b]);
-      }
-      group.pairs.set(week, pairs);
-    });
-  }
-  return groups;
-}
-
-function rotate<T>(values: T[], by: number): T[] {
-  if (values.length === 0) return values;
-  const k = by % values.length;
-  return [...values.slice(values.length - k), ...values.slice(0, values.length - k)];
 }
 
 // The commissioner's groups as formed groups.

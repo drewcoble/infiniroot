@@ -1,4 +1,5 @@
 import type { PlayoffFormat, Stage, TeamSource, Tiebreaker } from "@playoffRules/format";
+import { roundRobinWeeks } from "@playoffRules/serpentine";
 import { stageWeeks } from "./bracketView";
 
 // A format in plain lines for the Rules page - one per part: regular
@@ -52,6 +53,15 @@ function sourceText(source: TeamSource, names: Map<string, string>): string {
   }
 }
 
+// Teams a stage takes straight from the seeds - enough to size its groups.
+function stageEntrantCount(stage: Stage): number {
+  return stage.entrants.reduce(
+    (count, source) =>
+      count + (source.from === "seeds" ? source.lastSeed - source.firstSeed + 1 : 0),
+    0,
+  );
+}
+
 function stageText(stage: Stage, format: PlayoffFormat, names: Map<string, string>): string {
   const when = weekRange(stageWeeks(stage));
   const from = stage.entrants.map((source) => sourceText(source, names)).join(" + ");
@@ -64,7 +74,13 @@ function stageText(stage: Stage, format: PlayoffFormat, names: Map<string, strin
   switch (stage.kind) {
     case "groups": {
       const formation = stage.formation;
-      let formed = "groups dealt out by seed";
+      // Seeded: a round robin, best seed vs worst first; weeks past it
+      // replay it from the top (a group of four's seeded rematch).
+      const size = Math.ceil(stageEntrantCount(stage) / stage.groupCount);
+      const fullRound = roundRobinWeeks(size);
+      const rematch = stage.weeks.slice(fullRound);
+      let formed = "seeded by regular-season finish, round robin";
+      if (rematch.length) formed += `, then a ${weekRange(rematch)} rematch`;
       if (formation.kind === "matchupDraft") {
         formed = `${formation.drafterTier} teams draft their groups`;
         formed += ` (${weekRange(formation.draftWeeks)})`;

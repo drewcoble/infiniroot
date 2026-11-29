@@ -266,7 +266,9 @@ export function InfiniCupGroups({
           }}
         />
       )}
-      {shape.groupSize === 4 && (
+      {/* Rules saved with the matchup draft can turn it off; it isn't
+          offered otherwise. */}
+      {shape.groupDraft && (
         <Switch
           label="Top seeds draft their groups"
           checked={shape.groupDraft}
