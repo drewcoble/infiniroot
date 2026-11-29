@@ -1,6 +1,6 @@
 import { seedSlotOrder } from "@playoffRules/evaluate";
 import { grandFinalWeekCounts } from "@playoffRules/doubleElim";
-import { roundRobinWeeks, serpentineSchedule } from "@playoffRules/serpentine";
+import { serpentineSchedule } from "@playoffRules/serpentine";
 import { stageWeeks, type PlayoffFormat, type Stage, type TeamSource } from "@playoffRules/format";
 
 // A format as a seeds-only sketch for the settings preview: each stage's
@@ -212,7 +212,7 @@ function groupColumns(
   stage: Extract<Stage, { kind: "groups" }>,
   format: PlayoffFormat,
   entrantCount: number,
-): { columns: PreviewColumn[]; caption: string } {
+): { columns: PreviewColumn[]; caption?: string } {
   const formation = stage.formation;
   const letters = Array.from({ length: stage.groupCount }, (_, g) => String.fromCharCode(65 + g));
   if (formation.kind === "serpentine") {
@@ -220,7 +220,6 @@ function groupColumns(
     // in one column across the stage's weeks.
     const seeds = Array.from({ length: entrantCount }, (_, i) => `${i + 1}`);
     const groups = serpentineSchedule(stage.groupCount, seeds, stage.weeks);
-    const fullRound = roundRobinWeeks(Math.max(...groups.map((g) => g.teamIds.length), 0));
     return {
       columns: [
         {
@@ -230,10 +229,8 @@ function groupColumns(
             name: letters[g] ?? "",
             seeds: group.teamIds,
           })),
-          note: stage.weeks.length > fullRound ? "Round robin + rematch" : "Round robin",
         },
       ],
-      caption: "Groups by regular-season finish",
     };
   }
   const tier = format.tiers.find((t) => t.name === formation.drafterTier);
@@ -297,7 +294,7 @@ function stagePreviews(format: PlayoffFormat, teamCount: number): PreviewStage[]
         };
       case "groups": {
         const { columns, caption } = groupColumns(stage, format, labels.length);
-        return { id: stage.id, name: stage.name, columns, caption };
+        return { id: stage.id, name: stage.name, columns, ...(caption ? { caption } : {}) };
       }
       case "points":
         return {

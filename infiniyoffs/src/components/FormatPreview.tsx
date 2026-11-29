@@ -102,7 +102,11 @@ export function FormatPreview({
                   <div className={classes.columns}>
                     {stage.columns.map((column, i) => (
                       <div key={i} className={classes.column}>
-                        <span className={classes.week}>{weekLabel(column.weeks, rounds)}</span>
+                        <span className={classes.week}>
+                          {column.groups && rounds
+                            ? `${column.weeks.length}-Week Round Robin`
+                            : weekLabel(column.weeks, rounds)}
+                        </span>
                         <div className={`${classes.games} ${stage.tree ? classes.tree : ""}`}>
                           {column.games.map((game, g) => (
                             <GameBox key={g} game={game} />
