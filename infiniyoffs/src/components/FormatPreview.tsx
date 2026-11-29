@@ -109,7 +109,7 @@ export function FormatPreview({
                           ))}
                           {column.groups?.map((group) => (
                             <span key={group.name} className={`${classes.game} ${classes.group}`}>
-                              <span className={classes.groupName}>{group.name}</span>
+                              <span className={classes.groupName}>Group {group.name}</span>
                               {group.seeds.map((seed) => (
                                 <Seed key={seed} label={seed} />
                               ))}
