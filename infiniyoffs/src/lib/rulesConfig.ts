@@ -194,8 +194,8 @@ export interface KnockoutOption {
   wildcards: number;
 }
 
-// Knockout sizes a layout can feed, each by group winners or the top 2 of
-// each group plus points wildcards - the fewest wildcards that get there.
+// Knockout sizes a layout can feed - even ones - each by group winners or
+// the top 2 of each group plus points wildcards, the fewest that get there.
 export function knockoutOptions(groupCount: number, groupSize: number): KnockoutOption[] {
   const byTeams = new Map<number, KnockoutOption>();
   for (const advancePerGroup of [1, 2]) {
@@ -204,8 +204,9 @@ export function knockoutOptions(groupCount: number, groupSize: number): Knockout
     for (let wildcards = 0; wildcards <= most; wildcards++) {
       const teams = groupCount * advancePerGroup + wildcards;
       const known = byTeams.get(teams);
-      // At least one group team goes out - else group play decides nothing.
-      const real = teams >= 2 && teams < groupCount * groupSize;
+      // Even, so the knockout bracket has no byes; and at least one group
+      // team goes out - else group play decides nothing.
+      const real = teams >= 2 && teams % 2 === 0 && teams < groupCount * groupSize;
       if (real && (!known || wildcards < known.wildcards)) {
         byTeams.set(teams, { teams, advancePerGroup, wildcards });
       }

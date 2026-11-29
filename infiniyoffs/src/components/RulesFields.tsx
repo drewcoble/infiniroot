@@ -483,8 +483,12 @@ function InfiniCupToggles({
   const shape = infiniCupShape(config);
   const qualifiers = shape.groupCount * shape.groupSize;
   const layouts = layoutsFor(qualifiers, teamCount);
-  const knockout = knockoutOptions(shape.groupCount, shape.groupSize);
   const knockoutTeams = shape.groupCount * shape.advancePerGroup + shape.wildcards;
+  const evens = knockoutOptions(shape.groupCount, shape.groupSize);
+  // An odd size saved before only evens were offered still shows as picked.
+  const knockout = evens.some((o) => o.teams === knockoutTeams)
+    ? evens
+    : [...evens, { teams: knockoutTeams, ...shape }].sort((a, b) => a.teams - b.teams);
   const out = teamCount - qualifiers;
   const how =
     (shape.advancePerGroup === 1 ? "Group winners" : "Top 2 per group") +
