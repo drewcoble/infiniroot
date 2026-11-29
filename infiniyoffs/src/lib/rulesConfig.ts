@@ -33,16 +33,16 @@ export function preferredEnd(data: SeasonData, saved: PlayoffFormat | null): num
   );
 }
 
-// Starts the playoffs at the league's usual week, or as much earlier as it
-// takes to finish by week 18 - the field comes first, the schedule fits it.
-export function fitToSeason(
-  config: PresetConfig,
-  teamCount: number,
-  preferred: number,
-): PresetConfig {
-  const format = presetFormat({ ...config, regularSeasonEndWeek: preferred }, teamCount);
-  const last = Math.max(preferred, ...format.stages.flatMap(stageWeeks));
-  const end = Math.max(1, preferred - Math.max(0, last - LAST_WEEK));
+// The week the final lands in by default - the "if needed" final too.
+export const DEFAULT_FINAL_WEEK = 17;
+
+// Starts the playoffs whichever week puts the last game in week 17 - the
+// field comes first, the schedule fits it. `base` is any start to measure
+// the format's length from (the league's usual one).
+export function fitToSeason(config: PresetConfig, teamCount: number, base: number): PresetConfig {
+  const format = presetFormat({ ...config, regularSeasonEndWeek: base }, teamCount);
+  const last = Math.max(base, ...format.stages.flatMap(stageWeeks));
+  const end = Math.max(1, base - (last - DEFAULT_FINAL_WEEK));
   return { ...config, regularSeasonEndWeek: end };
 }
 
