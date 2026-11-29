@@ -141,9 +141,24 @@ export function FormatPreview({
 
 // One game: the better seed's badge on the left, the other's on the right
 // ("bye" when the first sits out); gold for the title game.
-function GameBox({ game: { sides: [a, b], bye, championship } }: { game: PreviewGame }) {
+function GameBox({
+  game: { sides: [a, b], bye, championship },
+  tint,
+}: {
+  game: PreviewGame;
+  // A double elimination's side.
+  tint?: "winners" | "losers" | undefined;
+}) {
+  const className = [
+    classes.game,
+    championship && classes.championship,
+    tint === "winners" && classes.winnersSide,
+    tint === "losers" && classes.losersSide,
+  ]
+    .filter(Boolean)
+    .join(" ");
   return (
-    <span className={championship ? `${classes.game} ${classes.championship}` : classes.game}>
+    <span className={className}>
       <Seed label={a} />
       {bye ? (
         <span className={classes.bye}>bye</span>
@@ -202,7 +217,13 @@ function DoubleElimGrid({
                 style={{ gridRow: r * 2 + 2, gridColumn: w + 2, alignSelf: "stretch" }}
               >
                 {games.map((game, g) => (
-                  <GameBox key={g} game={game} />
+                  <GameBox
+                    key={g}
+                    game={game}
+                    // Blue for the winners' side after its seeded first
+                    // round, red for the losers' side.
+                    tint={side === "losers" ? "losers" : w > 0 ? "winners" : undefined}
+                  />
                 ))}
               </div>
             ))}

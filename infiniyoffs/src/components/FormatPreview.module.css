@@ -139,6 +139,17 @@
   color: rgba(248, 250, 252, 0.6);
 }
 
+/* A double elimination's sides: winners' games blue, losers' red. */
+.winnersSide {
+  background: linear-gradient(150deg, rgba(96, 165, 250, 0.2) 0%, rgba(59, 130, 246, 0.08) 100%);
+  border-color: rgba(96, 165, 250, 0.35);
+}
+
+.losersSide {
+  background: linear-gradient(150deg, rgba(248, 113, 113, 0.2) 0%, rgba(239, 68, 68, 0.08) 100%);
+  border-color: rgba(248, 113, 113, 0.35);
+}
+
 /* The title game, in gold. */
 .championship {
   background: linear-gradient(
