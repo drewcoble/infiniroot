@@ -218,7 +218,7 @@ function DoubleElimGrid({
         )}
         <div className={classes.deFinish} style={{ gridColumn: finalColumn }}>
           <GameBox game={preview.final} />
-          <span className={classes.note}>{preview.finalNote}</span>
+          {preview.finalNote && <span className={classes.note}>{preview.finalNote}</span>}
         </div>
       </div>
     </div>

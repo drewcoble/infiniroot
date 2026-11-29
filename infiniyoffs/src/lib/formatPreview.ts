@@ -48,7 +48,7 @@ export interface DoubleElimPreview {
   finalWeek: number;
   final: PreviewGame;
   // Under the final, e.g. "If needed".
-  finalNote: string;
+  finalNote?: string;
 }
 
 // How many teams a source brings, and their labels in stage-seed order.
@@ -157,7 +157,6 @@ function grandFinalPreview(
       sides: [labels[order[2 * g]! - 1] ?? null, labels[order[2 * g + 1]! - 1] ?? null],
     }));
   });
-  const bonus = stage.finalBonus ?? 0;
   return {
     weeks: stage.weeks,
     winners,
@@ -165,7 +164,6 @@ function grandFinalPreview(
     rumble: null,
     finalWeek: stage.finalWeek,
     final: { sides: ["Winners", "Losers"], championship: true },
-    finalNote: bonus ? `Winners champ +${bonus}` : "Bracket champions",
   };
 }
 
