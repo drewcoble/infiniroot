@@ -142,7 +142,7 @@ export function FormatPreview({
 // One game: the better seed's badge on the left, the other's on the right
 // ("bye" when the first sits out); gold for the title game.
 function GameBox({
-  game: { sides: [a, b], bye, championship },
+  game: { sides: [a, b], bye, championship, label },
   tint,
 }: {
   game: PreviewGame;
@@ -160,6 +160,26 @@ function GameBox({
     .join(" ");
   return (
     <span className={className}>
+      {label && a === null && b === null ? (
+        <span className={classes.gameLabel}>{label}</span>
+      ) : (
+        <GameSides a={a} b={b} bye={bye} />
+      )}
+    </span>
+  );
+}
+
+function GameSides({
+  a,
+  b,
+  bye,
+}: {
+  a: string | null;
+  b: string | null;
+  bye?: boolean | undefined;
+}) {
+  return (
+    <>
       <Seed label={a} />
       {bye ? (
         <span className={classes.bye}>bye</span>
@@ -169,7 +189,7 @@ function GameBox({
           <Seed label={b} />
         </>
       )}
-    </span>
+    </>
   );
 }
 

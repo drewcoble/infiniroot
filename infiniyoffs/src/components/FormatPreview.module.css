@@ -150,6 +150,18 @@
   border-color: rgba(248, 113, 113, 0.35);
 }
 
+/* Text in a game box whose teams aren't known - the grand final's "Final". */
+.gameLabel {
+  flex: 1;
+  line-height: 18px;
+  text-align: center;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #fde68a;
+}
+
 /* The title game, in gold. */
 .championship {
   background: linear-gradient(

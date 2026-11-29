@@ -13,6 +13,8 @@ export interface PreviewGame {
   bye?: boolean;
   // The game that crowns the league champion.
   championship?: boolean;
+  // Shown inside a game whose sides aren't known, e.g. "Final".
+  label?: string;
 }
 
 export interface PreviewColumn {
@@ -163,7 +165,7 @@ function grandFinalPreview(
     losers: stage.weeks.map((_, i) => blank(counts[i]?.losers ?? 0)),
     rumble: null,
     finalWeek: stage.finalWeek,
-    final: { sides: [null, null], championship: true },
+    final: { sides: [null, null], championship: true, label: "Final" },
   };
 }
 
