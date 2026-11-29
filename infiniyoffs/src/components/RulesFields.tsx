@@ -17,6 +17,7 @@ import {
   infiniCupLayouts,
   infiniCupShape,
   maxWildcards,
+  rumbleBracketWeeks,
   type InfiniCupLayout,
 } from "@playoffRules/presets";
 import {
@@ -349,7 +350,10 @@ export function DoubleElimTeams({
           min={3}
           max={teamCount}
           allowDecimal={false}
-          onChange={(next) => typeof next === "number" && onChange({ playoffTeams: next })}
+          onChange={(next) =>
+            typeof next === "number" &&
+            onChange({ playoffTeams: next, bracketWeeks: rumbleBracketWeeks(next) })
+          }
         />
       ) : (
         !pickedOnType && (
@@ -399,7 +403,9 @@ export function DoubleElimStyle({
   const ending = config.ending ?? "rumble";
   const pick = (next: "rumble" | "grandFinal") => {
     if (next === ending) return;
-    if (next === "rumble") return onChange({ ending: next });
+    if (next === "rumble") {
+      return onChange({ ending: next, bracketWeeks: rumbleBracketWeeks(config.playoffTeams) });
+    }
     const sizes = grandFinalFieldSizes(teamCount);
     const fits = sizes.includes(config.playoffTeams);
     const nearest = [...sizes].reverse().find((size) => size <= config.playoffTeams) ?? sizes[0];

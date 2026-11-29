@@ -279,10 +279,26 @@ export function defaultDoubleElim(
     regularSeasonEndWeek,
     playoffTeams: teamCount >= 8 ? 8 : 4,
     ending: "grandFinal",
-    bracketWeeks: 4,
+    // Used if it's switched to the InfiniRumble.
+    bracketWeeks: rumbleBracketWeeks(teamCount >= 8 ? 8 : 4),
     finalBonus: 10,
     seeding: "record",
   };
+}
+
+// The InfiniRumble's bracket weeks by default: every week until one would
+// leave a team sitting out (an odd field on either side) - that week is the
+// Rumble instead. Eight teams: three weeks, then four in the Rumble.
+export function rumbleBracketWeeks(playoffTeams: number): number {
+  let unbeaten = playoffTeams;
+  let onceBeaten = 0;
+  let weeks = 0;
+  while (unbeaten > 1 && unbeaten % 2 === 0 && onceBeaten % 2 === 0) {
+    weeks++;
+    onceBeaten = onceBeaten / 2 + unbeaten / 2;
+    unbeaten /= 2;
+  }
+  return Math.max(1, weeks);
 }
 
 // Field sizes the grand-final version takes: 4, 8 or 16, up to the league.

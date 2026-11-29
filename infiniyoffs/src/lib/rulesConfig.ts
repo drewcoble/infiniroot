@@ -9,6 +9,7 @@ import {
   infiniCupLayouts,
   infiniCupShape,
   maxWildcards,
+  rumbleBracketWeeks,
 } from "@playoffRules/presets";
 import type { PlayoffRules, SeasonData } from "./seasonData";
 
@@ -172,7 +173,10 @@ export function withField(config: Bracketed, value: string): Bracketed {
   if (config.kind === "standard") {
     return { ...config, playoffTeams, wildcards: Math.min(config.wildcards, playoffTeams - 1) };
   }
-  return { ...config, playoffTeams };
+  // The InfiniRumble's bracket weeks follow its field.
+  return config.ending === "grandFinal"
+    ? { ...config, playoffTeams }
+    : { ...config, playoffTeams, bracketWeeks: rumbleBracketWeeks(playoffTeams) };
 }
 
 // ---------------------------------------------------------------- InfiniCup toggles
