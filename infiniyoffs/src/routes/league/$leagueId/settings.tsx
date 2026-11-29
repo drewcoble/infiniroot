@@ -15,7 +15,13 @@ import { LeagueInviteCard } from "../../../components/LeagueInviteCard";
 import { useMyViewer } from "../../../hooks/useMyViewer";
 import { describeFormat } from "../../../lib/describeFormat";
 import { platformFormat } from "../../../lib/platformFormat";
-import { savedKind, typeFormat } from "../../../lib/rulesConfig";
+import {
+  fitToSeason,
+  preferredEnd,
+  savedKind,
+  typeFormat,
+  type Kind,
+} from "../../../lib/rulesConfig";
 import { useSeasonData, type PlayoffRules, type SeasonData } from "../../../lib/seasonData";
 
 export const Route = createFileRoute("/league/$leagueId/settings")({
@@ -104,18 +110,28 @@ function CommissionerSettings({
   // The picked type and the preset's edits, unsaved until their card saves.
   const [kind, setKind] = useState(current);
   const [pending, setPending] = useState<PresetConfig | null>(saved?.preset ?? null);
+  // A newly picked type's settings - its field toggled on the type card.
+  const [typeConfig, setTypeConfig] = useState<PresetConfig | null>(null);
   // A saved type change starts the settings cards over from it.
   const [syncedKind, setSyncedKind] = useState(current);
   if (syncedKind !== current) {
     setSyncedKind(current);
     setKind(current);
     setPending(saved?.preset ?? null);
+    setTypeConfig(null);
   }
+  const pickKind = (next: Kind) => {
+    setKind(next);
+    const format = next === current ? null : typeFormat(next, data, saved);
+    setTypeConfig(format?.preset ?? null);
+  };
 
   const teamCount = data.teams.length;
   const shown =
     kind !== current
-      ? (typeFormat(kind, data, saved) ?? platformFormat(data))
+      ? typeConfig
+        ? presetFormat(typeConfig, teamCount)
+        : (typeFormat(kind, data, saved) ?? platformFormat(data))
       : pending
         ? presetFormat(pending, teamCount)
         : format;
@@ -142,7 +158,11 @@ function CommissionerSettings({
         rules={rules}
         saved={saved}
         kind={kind}
-        onKindChange={setKind}
+        onKindChange={pickKind}
+        typeConfig={kind !== current ? typeConfig : null}
+        onTypeConfigChange={(config) =>
+          setTypeConfig(fitToSeason(config, teamCount, preferredEnd(data, saved)))
+        }
       />
       {saved?.preset && pending && pending.kind === saved.preset.kind && (
         <PresetCards

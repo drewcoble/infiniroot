@@ -5,7 +5,10 @@ import {
   defaultStandard,
   defaultInfiniCup,
   presetFormat,
+  grandFinalFieldSizes,
   infiniCupLayouts,
+  infiniCupShape,
+  maxWildcards,
 } from "@playoffRules/presets";
 import type { PlayoffRules, SeasonData } from "./seasonData";
 
@@ -132,4 +135,54 @@ export const PLAYOFF_TYPES: {
 export function typeAllowed(kind: Kind, teamCount: number, current: Kind): boolean {
   if (kind === "custom") return current === "custom";
   return kind !== "infiniCup" || infiniCupLayouts(teamCount).length > 0;
+}
+
+export interface FieldOption {
+  value: string;
+  label: string;
+}
+
+const STANDARD_FIELDS = [4, 6, 8, 10, 12];
+
+// A preset's field as a toggle value: its playoff teams, or the InfiniCup's
+// group layout ("2x4").
+export function fieldValue(config: PresetConfig): string {
+  if (config.kind !== "infiniCup") return String(config.playoffTeams);
+  const { groupCount, groupSize } = infiniCupShape(config);
+  return `${groupCount}x${groupSize}`;
+}
+
+// The fields a preset can take in a league of `teamCount`, for the type
+// cards' toggle - the current one always among them (a single elimination
+// of 5, a Royal Rumble of 6).
+export function fieldOptions(config: PresetConfig, teamCount: number): FieldOption[] {
+  if (config.kind === "infiniCup") {
+    return infiniCupLayouts(teamCount).map(({ groupCount, groupSize }) => ({
+      value: `${groupCount}x${groupSize}`,
+      label: `${groupCount}×${groupSize}`,
+    }));
+  }
+  const sizes =
+    config.kind === "doubleElim" && config.ending === "grandFinal"
+      ? grandFinalFieldSizes(teamCount)
+      : STANDARD_FIELDS.filter((size) => size <= teamCount);
+  const all = sizes.includes(config.playoffTeams) ? sizes : [...sizes, config.playoffTeams];
+  return [...all]
+    .sort((a, b) => a - b)
+    .map((size) => ({ value: String(size), label: String(size) }));
+}
+
+// A preset with the field picked on its toggle.
+export function withField(config: PresetConfig, value: string): PresetConfig {
+  if (config.kind === "infiniCup") {
+    const [groupCount, groupSize] = value.split("x").map(Number) as [number, number];
+    const shape = infiniCupShape({ ...config, groupCount, groupSize });
+    const cap = maxWildcards(groupCount, groupSize, shape.advancePerGroup);
+    return { ...config, groupCount, groupSize, wildcards: Math.min(shape.wildcards, cap) };
+  }
+  const playoffTeams = Number(value);
+  if (config.kind === "standard") {
+    return { ...config, playoffTeams, wildcards: Math.min(config.wildcards, playoffTeams - 1) };
+  }
+  return { ...config, playoffTeams };
 }

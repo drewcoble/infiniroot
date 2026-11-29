@@ -33,6 +33,7 @@ import {
   BracketWeeksInput,
   DoubleElimStyle,
   DoubleElimTeams,
+  FieldToggle,
   SeedBonusGrid,
   StandardTeams,
   StartWeekInput,
@@ -113,6 +114,8 @@ export function PlayoffTypeCard({
   saved,
   kind,
   onKindChange,
+  typeConfig,
+  onTypeConfigChange,
 }: {
   seasonId: Id<"seasons">;
   data: SeasonData;
@@ -121,13 +124,18 @@ export function PlayoffTypeCard({
   // The picked type - the page's, so the preview can show it.
   kind: Kind;
   onKindChange: (kind: Kind) => void;
+  // A newly picked preset type's settings, its field set by the toggle.
+  typeConfig: PresetConfig | null;
+  onTypeConfigChange: (config: PresetConfig) => void;
 }) {
   const current = savedKind(saved);
   const [open, setOpen] = useState<string | null>(kind);
   const { save, saving, error, dialog } = useSaveFormat(seasonId, rules);
   const allowed = (k: Kind) => typeAllowed(k, data.teams.length, current);
   const types = PLAYOFF_TYPES.filter((type) => type.kind !== "custom" || current === "custom");
-  const next = typeFormat(kind, data, saved);
+  const next = typeConfig
+    ? presetFormat(typeConfig, data.teams.length)
+    : typeFormat(kind, data, saved);
   const problem = next ? formatProblem(next, data.teams.length) : null;
 
   return (
@@ -182,6 +190,13 @@ export function PlayoffTypeCard({
             Save type
           </Button>
         </Group>
+        {typeConfig && (
+          <FieldToggle
+            config={typeConfig}
+            teamCount={data.teams.length}
+            onChange={onTypeConfigChange}
+          />
+        )}
         {problem && kind !== current && (
           <Text size="sm" c="red">
             {problem}

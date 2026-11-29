@@ -28,7 +28,8 @@
   cursor: pointer;
 }
 
-.option:disabled {
+.option:disabled,
+.disabled {
   cursor: default;
   opacity: 0.45;
 }

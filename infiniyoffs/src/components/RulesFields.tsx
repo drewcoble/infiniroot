@@ -1,15 +1,16 @@
 import { Group, NumberInput, Select, SimpleGrid, Stack, Switch, Text } from "@mantine/core";
+import { GlassSegmented } from "@shared/glass/GlassSegmented";
 import { bracketRoundCount } from "@playoffRules/bracketMath";
 import { roundName } from "@playoffRules/evaluate";
 import type { PresetConfig } from "@playoffRules/format";
 import {
   grandFinalFieldSizes,
-  maxWildcards,
   infiniCupLayouts,
   infiniCupShape,
+  maxWildcards,
   type InfiniCupLayout,
 } from "@playoffRules/presets";
-import { LAST_WEEK } from "../lib/rulesConfig";
+import { fieldOptions, fieldValue, LAST_WEEK, withField } from "../lib/rulesConfig";
 
 // The rules form's inputs, shared by the Settings cards (RulesEditor.tsx)
 // and the setup flow's steps.
@@ -218,10 +219,13 @@ export function InfiniCupGroups({
   config,
   onChange,
   teamCount,
+  pickedOnType = false,
 }: {
   config: InfiniCupConfig;
   onChange: (config: InfiniCupConfig) => void;
   teamCount: number;
+  // Setup: the layout was already picked on the type card.
+  pickedOnType?: boolean;
 }) {
   const shape = infiniCupShape(config);
   const layouts = infiniCupLayouts(teamCount);
@@ -239,17 +243,19 @@ export function InfiniCupGroups({
 
   return (
     <>
-      <Select
-        label="Groups"
-        value={layoutKey(shape)}
-        allowDeselect={false}
-        data={layouts.map((layout) => ({ value: layoutKey(layout), label: layoutLabel(layout) }))}
-        onChange={(value) => {
-          const layout = layouts.find((l) => layoutKey(l) === value);
-          if (!layout) return;
-          set({ groupCount: layout.groupCount, groupSize: layout.groupSize });
-        }}
-      />
+      {!pickedOnType && (
+        <Select
+          label="Groups"
+          value={layoutKey(shape)}
+          allowDeselect={false}
+          data={layouts.map((l) => ({ value: layoutKey(l), label: layoutLabel(l) }))}
+          onChange={(value) => {
+            const layout = layouts.find((l) => layoutKey(l) === value);
+            if (!layout) return;
+            set({ groupCount: layout.groupCount, groupSize: layout.groupSize });
+          }}
+        />
+      )}
       {shape.groupSize === 4 && (
         <Switch
           label="Top seeds draft their groups"
@@ -305,22 +311,17 @@ export function DoubleElimTeams({
   config,
   onChange,
   teamCount,
+  pickedOnType = false,
 }: {
   config: DoubleElimConfig;
   onChange: (patch: Partial<DoubleElimConfig>) => void;
   teamCount: number;
+  // Setup: a grand final's field was already picked on the type card.
+  pickedOnType?: boolean;
 }) {
   return (
     <Group grow align="flex-start">
-      {config.ending === "grandFinal" ? (
-        <Select
-          label="Playoff teams"
-          value={String(config.playoffTeams)}
-          allowDeselect={false}
-          data={grandFinalFieldSizes(teamCount).map((size) => String(size))}
-          onChange={(next) => next && onChange({ playoffTeams: Number(next) })}
-        />
-      ) : (
+      {config.ending !== "grandFinal" ? (
         <NumberInput
           label="Playoff teams"
           value={config.playoffTeams}
@@ -329,6 +330,16 @@ export function DoubleElimTeams({
           allowDecimal={false}
           onChange={(next) => typeof next === "number" && onChange({ playoffTeams: next })}
         />
+      ) : (
+        !pickedOnType && (
+          <Select
+            label="Playoff teams"
+            value={String(config.playoffTeams)}
+            allowDeselect={false}
+            data={grandFinalFieldSizes(teamCount).map((size) => String(size))}
+            onChange={(next) => next && onChange({ playoffTeams: Number(next) })}
+          />
+        )
       )}
       <SeedingSelect value={config.seeding} onChange={(seeding) => onChange({ seeding })} />
     </Group>
@@ -415,6 +426,40 @@ export function DoubleElimStyle({
           </div>
         );
       })}
+    </Stack>
+  );
+}
+
+// The picked type's field: playoff teams, or the InfiniCup's groups (with
+// how many teams that takes).
+export function FieldToggle({
+  config,
+  teamCount,
+  onChange,
+}: {
+  config: PresetConfig;
+  teamCount: number;
+  onChange: (config: PresetConfig) => void;
+}) {
+  const options = fieldOptions(config, teamCount);
+  const shape = config.kind === "infiniCup" ? infiniCupShape(config) : null;
+  const inGroups = shape ? shape.groupCount * shape.groupSize : 0;
+  return (
+    // Taps here pick a field, not the card.
+    <Stack gap={4} onClick={(event) => event.stopPropagation()}>
+      <Text size="xs" c="dimmed">
+        {shape
+          ? `${inGroups} teams in ${shape.groupCount} groups of ${shape.groupSize}` +
+            (teamCount > inGroups ? ` · ${teamCount - inGroups} out` : "")
+          : "Playoff teams"}
+      </Text>
+      <GlassSegmented
+        compact
+        label={shape ? "Groups" : "Playoff teams"}
+        value={fieldValue(config)}
+        options={options}
+        onChange={(value) => onChange(withField(config, value))}
+      />
     </Stack>
   );
 }

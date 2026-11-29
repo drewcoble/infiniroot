@@ -35,11 +35,12 @@ import {
   BracketWeeksInput,
   DoubleElimStyle,
   DoubleElimTeams,
+  FieldToggle,
+  InfiniCupGroups,
   SeedBonusGrid,
   StandardTeams,
   StartWeekInput,
   TierBonus,
-  InfiniCupGroups,
 } from "./RulesFields";
 import classes from "./SetupFlow.module.css";
 import { TierPill } from "./TierPill";
@@ -133,7 +134,9 @@ export function SetupFlow({
           data={data}
           current={savedKind(saved)}
           kind={draft.kind}
+          config={draft.config}
           onPick={(kind) => setDraft(withKind(draft, kind, data, saved))}
+          onField={setField}
         />
       )}
       {draft.step === "style" && draft.config?.kind === "doubleElim" && (
@@ -218,48 +221,72 @@ export function SetupFlow({
   );
 }
 
+// Each type as a selectable glass card; the picked one also toggles its
+// field (playoff teams, or the InfiniCup's groups) so formats and sizes can
+// be compared in the preview before going on.
 function TypeStep({
   data,
   current,
   kind,
+  config,
   onPick,
+  onField,
 }: {
   data: SeasonData;
   current: ReturnType<typeof savedKind>;
   kind: SetupDraft["kind"];
+  config: PresetConfig | null;
   onPick: (kind: SetupDraft["kind"]) => void;
+  onField: (config: PresetConfig) => void;
 }) {
+  const teamCount = data.teams.length;
   const types = PLAYOFF_TYPES.filter((type) => type.kind !== "custom" || current === "custom");
   return (
     <Stack gap="sm" role="radiogroup" aria-label="Playoff type">
       {types.map((type) => {
-        const allowed = typeAllowed(type.kind, data.teams.length, current);
+        const allowed = typeAllowed(type.kind, teamCount, current);
         const selected = type.kind === kind;
+        const pick = () => allowed && onPick(type.kind);
         return (
-          <button
+          <div
             key={type.kind}
-            type="button"
             role="radio"
             aria-checked={selected}
-            disabled={!allowed}
-            className={`${glass.card} ${classes.option} ${selected ? classes.selected : ""}`}
-            onClick={() => onPick(type.kind)}
+            aria-disabled={!allowed}
+            tabIndex={allowed ? 0 : -1}
+            className={`${glass.card} ${classes.option} ${selected ? classes.selected : ""} ${
+              allowed ? "" : classes.disabled
+            }`}
+            onClick={pick}
+            onKeyDown={(event) => {
+              if (event.target !== event.currentTarget) return;
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                pick();
+              }
+            }}
           >
-            <Group justify="space-between" wrap="nowrap" px={4}>
-              <Stack gap={2}>
-                <Text fw={600}>{type.label(data)}</Text>
-                <Text size="sm" c="dimmed">
-                  {type.about(data)}
-                </Text>
-              </Stack>
-              {selected && <Check size={18} />}
-            </Group>
-          </button>
+            <Stack gap={8} px={4}>
+              <Group justify="space-between" wrap="nowrap">
+                <Stack gap={2}>
+                  <Text fw={600}>{type.label(data)}</Text>
+                  <Text size="sm" c="dimmed">
+                    {type.about(data)}
+                  </Text>
+                </Stack>
+                {selected && <Check size={18} />}
+              </Group>
+              {selected && config && (
+                <FieldToggle config={config} teamCount={teamCount} onChange={onField} />
+              )}
+            </Stack>
+          </div>
         );
       })}
     </Stack>
   );
 }
+
 
 // "Regular season weeks 1-11 · Playoffs weeks 12-17".
 function Timeline({ format }: { format: PlayoffFormat }) {
@@ -346,11 +373,17 @@ function TeamsStep({
             config={config}
             onChange={(patch) => onChange({ ...config, ...patch })}
             teamCount={teamCount}
+            pickedOnType
           />
         )}
         {config.kind === "infiniCup" && format && (
           <>
-            <InfiniCupGroups config={config} onChange={onChange} teamCount={teamCount} />
+            <InfiniCupGroups
+              config={config}
+              onChange={onChange}
+              teamCount={teamCount}
+              pickedOnType
+            />
             <Text size="sm" c="dimmed">
               Tiers by final seed, seeded by record:
             </Text>
