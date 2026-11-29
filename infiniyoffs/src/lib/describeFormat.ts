@@ -125,7 +125,7 @@ function stageText(stage: Stage, format: PlayoffFormat, names: Map<string, strin
       return (
         `${stage.name} (${weekRange(stage.weeks)}): ${from}. Two losses and you're out; ` +
         "each week, best seed plays worst. " +
-        `Royal Rumble week ${stage.rumbleWeek}: everyone left plays, top score wins - ` +
+        `InfiniRumble week ${stage.rumbleWeek}: everyone left plays, top score wins - ` +
         "the last unbeaten team is champion if it's them, otherwise the Rumble winner " +
         `plays them in week ${stage.finalWeek}.${bonus}`
       );

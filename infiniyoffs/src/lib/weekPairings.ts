@@ -88,7 +88,7 @@ export function weekPairings(
   return pairings.length ? pairings : null;
 }
 
-// A double elimination's Royal Rumble field, if `week` is its Rumble and
+// A double elimination's InfiniRumble field, if `week` is its Rumble and
 // the field is set - every team plays everyone, so there are no pairings.
 export function rumbleField(
   format: PlayoffFormat,
@@ -104,7 +104,7 @@ export function rumbleField(
   return null;
 }
 
-// Whether `week` is a Royal Rumble week, field set or not.
+// Whether `week` is an InfiniRumble week, field set or not.
 export function isRumbleWeek(format: PlayoffFormat, week: number): boolean {
   return format.stages.some(
     (stage) =>

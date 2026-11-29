@@ -45,7 +45,7 @@ export interface DoubleElimPreview {
   // Per bracket week, each side's games.
   winners: PreviewGame[][];
   losers: PreviewGame[][];
-  // The Royal Rumble - null when it ends in a grand final.
+  // The InfiniRumble - null when it ends in a grand final.
   rumble: { week: number; teams: number } | null;
   finalWeek: number;
   final: PreviewGame;

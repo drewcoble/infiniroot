@@ -375,7 +375,7 @@ const DOUBLE_ELIM_STYLES = [
   },
   {
     ending: "rumble",
-    label: "Royal Rumble",
+    label: "InfiniRumble",
     about: "Weekly brackets, then everyone left plays one week. Top score wins.",
   },
 ] as const;

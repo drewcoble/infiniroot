@@ -43,7 +43,7 @@ export interface BracketTournament {
 }
 
 // A column after the bracket's rounds, outside the bracket's game tree -
-// a double elimination's Royal Rumble (any number of teams in one game)
+// a double elimination's InfiniRumble (any number of teams in one game)
 // and final. No connector lines into it.
 export interface BracketExtraColumn {
   key: string;

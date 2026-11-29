@@ -130,7 +130,7 @@ export interface PointsStage {
 // unbeaten teams and the once-beaten teams each pair off best seed vs
 // worst (the best seed takes the bye in an odd field). A first loss drops
 // a team to the losers' side the next week; a second ends its season.
-// Then a Royal Rumble: everyone left plays one week and only the top score
+// Then an InfiniRumble: everyone left plays one week and only the top score
 // wins - the last unbeaten team is champion if it's them; otherwise the
 // Rumble winner plays that team in a final.
 //
@@ -178,7 +178,7 @@ export type PresetConfig =
       kind: "doubleElim";
       regularSeasonEndWeek: number;
       playoffTeams: number;
-      // Absent = the Royal Rumble (formats saved before the grand final).
+      // Absent = the InfiniRumble (formats saved before the grand final).
       ending?: "rumble" | "grandFinal";
       // Rumble only: weekly bracket weeks before it. A grand final's weeks
       // follow from the field size.

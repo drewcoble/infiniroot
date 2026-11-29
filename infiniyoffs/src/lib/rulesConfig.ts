@@ -153,7 +153,7 @@ export function fieldValue(config: Bracketed): string {
 
 // The playoff teams a bracket preset can take in a league of `teamCount`,
 // for the type cards' toggle - the current one always among them (a single
-// elimination of 5, a Royal Rumble of 6). The InfiniCup has its own
+// elimination of 5, an InfiniRumble of 6). The InfiniCup has its own
 // toggles (below).
 export function fieldOptions(config: Bracketed, teamCount: number): FieldOption[] {
   const sizes =

@@ -255,7 +255,7 @@ function DoubleElimGrid({
             <span className={classes.game}>
               <span className={classes.rumble}>{preview.rumble.teams} teams</span>
             </span>
-            <span className={classes.note}>Royal Rumble: top score wins</span>
+            <span className={classes.note}>InfiniRumble: top score wins</span>
           </div>
         )}
         <div className={classes.deFinish} style={{ gridColumn: finalColumn }}>

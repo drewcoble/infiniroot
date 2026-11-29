@@ -22,7 +22,7 @@ function Logo({ teamId, name, size }: { teamId: string; name: string; size: numb
 
 // A double elimination: the champion, then the winners and losers
 // brackets, each swipeable round to round like the Knockout's and running
-// on into the Royal Rumble (and, for the winners, the final).
+// on into the InfiniRumble (and, for the winners, the final).
 export function DoubleElimView({
   stage,
   result,

@@ -108,7 +108,7 @@ export function doubleElimBrackets(
     });
     return { rounds, championTeamId: null };
   };
-  // The Royal Rumble's field size once the bracket weeks are played.
+  // The InfiniRumble's field size once the bracket weeks are played.
   const rumbleSize = unbeaten + onceBeaten;
   const rumbleEntries = de?.rumble
     ? de.rumble.entries.map(({ teamId, points }) => ({
@@ -120,7 +120,7 @@ export function doubleElimBrackets(
     : Array.from({ length: rumbleSize }, () => tbd(null));
   const rumble: BracketExtraColumn = {
     key: "rumble",
-    name: "Royal Rumble",
+    name: "InfiniRumble",
     weeks: [stage.rumbleWeek],
     games: [{ id: "rumble", entrants: rumbleEntries, winnerTeamId: de?.rumble?.winnerId ?? null }],
     caption: "Top score wins",
@@ -191,7 +191,7 @@ export function doubleElimBrackets(
     };
   }
   const losersExtra: BracketExtraColumn[] = [
-    { ...rumble, games: [], caption: "Survivors join the Royal Rumble above" },
+    { ...rumble, games: [], caption: "Survivors join the InfiniRumble above" },
     { ...final, games: [], caption: undefined },
   ];
   return {
