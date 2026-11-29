@@ -163,7 +163,7 @@ function grandFinalPreview(
     losers: stage.weeks.map((_, i) => blank(counts[i]?.losers ?? 0)),
     rumble: null,
     finalWeek: stage.finalWeek,
-    final: { sides: ["Winners", "Losers"], championship: true },
+    final: { sides: [null, null], championship: true },
   };
 }
 
