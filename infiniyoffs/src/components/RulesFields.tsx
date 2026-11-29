@@ -540,7 +540,8 @@ function InfiniCupToggles({
         onChange={(value) => {
           const pick = knockout.find((o) => o.teams === Number(value));
           if (pick) {
-            onChange({ ...config, advancePerGroup: pick.advancePerGroup, wildcards: pick.wildcards });
+            const { advancePerGroup, wildcards } = pick;
+            onChange({ ...config, advancePerGroup, wildcards });
           }
         }}
       />
