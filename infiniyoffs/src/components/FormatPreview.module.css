@@ -233,6 +233,10 @@
   justify-content: center;
   padding: 0 4px;
   background: var(--mantine-color-body);
+  /* A few pixels of the same color all round, so no sliver of the games
+     scrolling under shows past its edge (the label's rotated, so a
+     one-sided shadow would land on the wrong side). */
+  box-shadow: 0 0 0 3px var(--mantine-color-body);
   font-size: 11px;
   font-weight: 600;
   color: rgba(248, 250, 252, 0.55);
