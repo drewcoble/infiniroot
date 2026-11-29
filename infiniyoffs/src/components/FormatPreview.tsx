@@ -7,13 +7,18 @@ import { rankPillStyle } from "@shared/glass/pills";
 import { previewFormat, type DoubleElimPreview, type PreviewGame } from "../lib/formatPreview";
 import classes from "./FormatPreview.module.css";
 
-// "Wk 13", or - before the start week is chosen - the column's place in
-// the playoffs ("Round 1"), from `rounds` (first week -> round number).
+// "Wk 13" / "Wk 12-15", or - before the start week is chosen - the
+// column's place in the playoffs ("Round 1", "Rounds 1-4"), from `rounds`
+// (week -> round number).
 function weekLabel(weeks: number[], rounds: Map<number, number> | null): string {
   const first = weeks[0];
   const last = weeks[weeks.length - 1];
   if (first === undefined || last === undefined) return "";
-  if (rounds) return `Round ${rounds.get(first) ?? ""}`;
+  if (rounds) {
+    const from = rounds.get(first);
+    const to = rounds.get(last);
+    return to !== undefined && to !== from ? `Rounds ${from}-${to}` : `Round ${from ?? ""}`;
+  }
   return first === last ? `Wk ${first}` : `Wk ${first}-${last}`;
 }
 
@@ -54,10 +59,13 @@ export function FormatPreview({
   // weeks (a toilet bowl) share round numbers.
   const rounds = useMemo(() => {
     if (!relativeWeeks) return null;
-    const starts = [...new Set(stages.flatMap((stage) => stage.columns.map((c) => c.weeks[0])))]
-      .filter((week): week is number => week !== undefined)
-      .sort((a, b) => a - b);
-    return new Map(starts.map((week, i) => [week, i + 1]));
+    // A group stage's weeks are each a round; a bracket round is one round
+    // however many weeks it sums.
+    const starts = stages.flatMap((stage) =>
+      stage.columns.flatMap((c) => (c.groups ? c.weeks : c.weeks.slice(0, 1))),
+    );
+    const ordered = [...new Set(starts)].sort((a, b) => a - b);
+    return new Map(ordered.map((week, i) => [week, i + 1]));
   }, [stages, relativeWeeks]);
 
   return (
@@ -98,6 +106,14 @@ export function FormatPreview({
                         <div className={`${classes.games} ${stage.tree ? classes.tree : ""}`}>
                           {column.games.map((game, g) => (
                             <GameBox key={g} game={game} />
+                          ))}
+                          {column.groups?.map((group) => (
+                            <span key={group.name} className={`${classes.game} ${classes.group}`}>
+                              <span className={classes.groupName}>{group.name}</span>
+                              {group.seeds.map((seed) => (
+                                <Seed key={seed} label={seed} />
+                              ))}
+                            </span>
                           ))}
                         </div>
                         {column.note && <span className={classes.note}>{column.note}</span>}

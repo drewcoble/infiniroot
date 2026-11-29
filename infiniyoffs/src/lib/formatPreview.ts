@@ -18,6 +18,9 @@ export interface PreviewGame {
 export interface PreviewColumn {
   weeks: number[];
   games: PreviewGame[];
+  // A seeded group stage in one column: its groups' seeds instead of games,
+  // each of `weeks` its own round.
+  groups?: { name: string; seeds: string[] }[];
   note?: string;
 }
 
@@ -213,25 +216,24 @@ function groupColumns(
   const formation = stage.formation;
   const letters = Array.from({ length: stage.groupCount }, (_, g) => String.fromCharCode(65 + g));
   if (formation.kind === "serpentine") {
-    // The real seeded groups and games (the engine's own schedule, on the
-    // seed labels): each week's games group by group.
+    // The real seeded groups (the engine's own deal, on the seed labels)
+    // in one column across the stage's weeks.
     const seeds = Array.from({ length: entrantCount }, (_, i) => `${i + 1}`);
     const groups = serpentineSchedule(stage.groupCount, seeds, stage.weeks);
     const fullRound = roundRobinWeeks(Math.max(...groups.map((g) => g.teamIds.length), 0));
     return {
-      columns: stage.weeks.map((week, w) => ({
-        weeks: [week],
-        games: groups.flatMap((group) =>
-          // Better seed on the left.
-          (group.pairs.get(week) ?? []).map(
-            ([a, b]): PreviewGame => ({ sides: Number(a) < Number(b) ? [a, b] : [b, a] }),
-          ),
-        ),
-        ...(w >= fullRound ? { note: "Rematch" } : {}),
-      })),
-      caption: groups
-        .map((group, g) => `Group ${letters[g]}: ${group.teamIds.join(", ")}`)
-        .join(" · "),
+      columns: [
+        {
+          weeks: stage.weeks,
+          games: [],
+          groups: groups.map((group, g) => ({
+            name: letters[g] ?? "",
+            seeds: group.teamIds,
+          })),
+          note: stage.weeks.length > fullRound ? "Round robin + rematch" : "Round robin",
+        },
+      ],
+      caption: "Groups by regular-season finish",
     };
   }
   const tier = format.tiers.find((t) => t.name === formation.drafterTier);
