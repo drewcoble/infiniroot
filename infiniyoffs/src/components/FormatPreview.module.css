@@ -161,6 +161,18 @@
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
 }
 
+/* A double elimination's grand final: half winners' blue, half losers'
+   red, in the title game's gold outline. */
+.championship.grandFinal {
+  background: linear-gradient(
+    90deg,
+    rgba(59, 130, 246, 0.28) 0%,
+    rgba(59, 130, 246, 0.28) 50%,
+    rgba(239, 68, 68, 0.28) 50%,
+    rgba(239, 68, 68, 0.28) 100%
+  );
+}
+
 .seed {
   height: 18px;
   padding: 0 6px;

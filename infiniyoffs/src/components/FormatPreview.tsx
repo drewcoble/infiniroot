@@ -146,14 +146,15 @@ function GameBox({
   tint,
 }: {
   game: PreviewGame;
-  // A double elimination's side.
-  tint?: "winners" | "losers" | undefined;
+  // A double elimination's side, or its grand final (both).
+  tint?: "winners" | "losers" | "final" | undefined;
 }) {
   const className = [
     classes.game,
     championship && classes.championship,
     tint === "winners" && classes.winnersSide,
     tint === "losers" && classes.losersSide,
+    tint === "final" && classes.grandFinal,
   ]
     .filter(Boolean)
     .join(" ");
@@ -238,7 +239,8 @@ function DoubleElimGrid({
           </div>
         )}
         <div className={classes.deFinish} style={{ gridColumn: finalColumn }}>
-          <GameBox game={preview.final} />
+          {/* A grand final: winners' champion (left) vs losers' (right). */}
+          <GameBox game={preview.final} tint={preview.rumble ? undefined : "final"} />
           {preview.finalNote && <span className={classes.note}>{preview.finalNote}</span>}
         </div>
       </div>
