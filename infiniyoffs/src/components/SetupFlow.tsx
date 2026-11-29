@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import type { GenericId as Id } from "convex/values";
-import { Button, Group, Loader, Modal, Stack, Switch, Text, Title } from "@mantine/core";
+import { Badge, Button, Group, Loader, Modal, Stack, Switch, Text, Title } from "@mantine/core";
 import { Check, Copy, Share2 } from "lucide-react";
 import { api } from "@infinidata/api";
 import { stageWeeks, type PlayoffFormat, type PresetConfig } from "@playoffRules/format";
@@ -267,14 +267,18 @@ function TypeStep({
             }}
           >
             <Stack gap={8} px={4}>
-              <Group justify="space-between" wrap="nowrap">
+              <Group justify="space-between" wrap="nowrap" align="flex-start">
                 <Stack gap={2}>
                   <Text fw={600}>{type.label(data)}</Text>
                   <Text size="sm" c="dimmed">
                     {type.about(data)}
                   </Text>
                 </Stack>
-                {selected && <Check size={18} />}
+                {selected && (
+                  <Badge size="xs" variant="light" style={{ flexShrink: 0 }}>
+                    Selected
+                  </Badge>
+                )}
               </Group>
               {selected && config && (
                 <FieldToggle config={config} teamCount={teamCount} onChange={onField} />

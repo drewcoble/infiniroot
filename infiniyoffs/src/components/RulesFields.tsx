@@ -1,4 +1,13 @@
-import { Group, NumberInput, Select, SimpleGrid, Stack, Switch, Text } from "@mantine/core";
+import {
+  Badge,
+  Group,
+  NumberInput,
+  Select,
+  SimpleGrid,
+  Stack,
+  Switch,
+  Text,
+} from "@mantine/core";
 import { GlassSegmented } from "@shared/glass/GlassSegmented";
 import { bracketRoundCount } from "@playoffRules/bracketMath";
 import { roundName } from "@playoffRules/evaluate";
@@ -420,7 +429,14 @@ export function DoubleElimStyle({
             }}
           >
             <Stack gap={6} px={4}>
-              <Text fw={600}>{style.label}</Text>
+              <Group justify="space-between" wrap="nowrap">
+                <Text fw={600}>{style.label}</Text>
+                {selected && (
+                  <Badge size="xs" variant="light" style={{ flexShrink: 0 }}>
+                    Selected
+                  </Badge>
+                )}
+              </Group>
               <Text size="sm" c="dimmed">
                 {style.about}
               </Text>
