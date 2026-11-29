@@ -55,10 +55,16 @@ export function parseDraft(value: unknown): SetupDraft | null {
   const raw = value as Partial<Omit<SetupDraft, "kind">> & { kind?: string };
   // Drafts from before the InfiniCup's rename.
   const renamed = (kind: string | undefined) => (kind === "worldCup" ? "infiniCup" : kind);
+  // An InfiniCup with no say on the matchup draft is seeded - only saved
+  // rules from before seeding was the default keep the draft that way.
+  const seeded = (config: Record<string, unknown>) =>
+    config.kind === "infiniCup" && config.groupDraft === undefined
+      ? { ...config, groupDraft: false }
+      : config;
   const draft = {
     ...raw,
     kind: renamed(raw.kind),
-    config: raw.config && { ...raw.config, kind: renamed(raw.config.kind) },
+    config: raw.config && seeded({ ...raw.config, kind: renamed(raw.config.kind) }),
   } as Partial<SetupDraft>;
   const kinds: Kind[] = ["platform", "standard", "doubleElim", "infiniCup", "custom"];
   if (!draft.kind || !kinds.includes(draft.kind)) return null;
