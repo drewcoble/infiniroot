@@ -10,7 +10,17 @@ import {
   maxWildcards,
   type InfiniCupLayout,
 } from "@playoffRules/presets";
-import { fieldOptions, fieldValue, LAST_WEEK, withField } from "../lib/rulesConfig";
+import {
+  fieldOptions,
+  fieldValue,
+  groupPlayCounts,
+  knockoutOptions,
+  LAST_WEEK,
+  layoutsFor,
+  withField,
+  withGroupPlay,
+  withLayout,
+} from "../lib/rulesConfig";
 
 // The rules form's inputs, shared by the Settings cards (RulesEditor.tsx)
 // and the setup flow's steps.
@@ -430,8 +440,9 @@ export function DoubleElimStyle({
   );
 }
 
-// The picked type's field: playoff teams, or the InfiniCup's groups (with
-// how many teams that takes).
+// The picked type's field: its playoff teams, or for the InfiniCup the
+// teams in group play, how they split into groups, and how many reach the
+// knockout.
 export function FieldToggle({
   config,
   teamCount,
@@ -441,25 +452,116 @@ export function FieldToggle({
   teamCount: number;
   onChange: (config: PresetConfig) => void;
 }) {
-  const options = fieldOptions(config, teamCount);
-  const shape = config.kind === "infiniCup" ? infiniCupShape(config) : null;
-  const inGroups = shape ? shape.groupCount * shape.groupSize : 0;
   return (
     // Taps here pick a field, not the card.
-    <Stack gap={4} onClick={(event) => event.stopPropagation()}>
-      <Text size="xs" c="dimmed">
-        {shape
-          ? `${inGroups} teams in ${shape.groupCount} groups of ${shape.groupSize}` +
-            (teamCount > inGroups ? ` · ${teamCount - inGroups} out` : "")
-          : "Playoff teams"}
-      </Text>
-      <GlassSegmented
-        compact
-        label={shape ? "Groups" : "Playoff teams"}
-        value={fieldValue(config)}
-        options={options}
-        onChange={(value) => onChange(withField(config, value))}
+    <Stack gap={8} onClick={(event) => event.stopPropagation()}>
+      {config.kind === "infiniCup" ? (
+        <InfiniCupToggles config={config} teamCount={teamCount} onChange={onChange} />
+      ) : (
+        <Toggle
+          label="Playoff teams"
+          value={fieldValue(config)}
+          options={fieldOptions(config, teamCount)}
+          onChange={(value) => onChange(withField(config, value))}
+        />
+      )}
+    </Stack>
+  );
+}
+
+function InfiniCupToggles({
+  config,
+  teamCount,
+  onChange,
+}: {
+  config: InfiniCupConfig;
+  teamCount: number;
+  onChange: (config: InfiniCupConfig) => void;
+}) {
+  const shape = infiniCupShape(config);
+  const qualifiers = shape.groupCount * shape.groupSize;
+  const layouts = layoutsFor(qualifiers, teamCount);
+  const knockout = knockoutOptions(shape.groupCount, shape.groupSize);
+  const knockoutTeams = shape.groupCount * shape.advancePerGroup + shape.wildcards;
+  const out = teamCount - qualifiers;
+  const how =
+    (shape.advancePerGroup === 1 ? "Group winners" : "Top 2 per group") +
+    (shape.wildcards ? ` + ${shape.wildcards} wildcard${shape.wildcards > 1 ? "s" : ""}` : "");
+
+  return (
+    <>
+      <Toggle
+        label="Teams in group play"
+        note={out > 0 ? `${out} out` : undefined}
+        value={String(qualifiers)}
+        options={groupPlayCounts(teamCount).map((n) => ({ value: String(n), label: String(n) }))}
+        onChange={(value) => onChange(withGroupPlay(config, Number(value), teamCount))}
       />
+      <Toggle
+        label="Groups"
+        note={`${shape.groupCount} groups of ${shape.groupSize}`}
+        value={`${shape.groupCount}x${shape.groupSize}`}
+        options={layouts.map((l) => ({
+          value: `${l.groupCount}x${l.groupSize}`,
+          label: `${l.groupCount}×${l.groupSize}`,
+        }))}
+        onChange={(value) => {
+          const [groupCount, groupSize] = value.split("x").map(Number) as [number, number];
+          onChange(withLayout(config, groupCount, groupSize));
+        }}
+      />
+      <Toggle
+        label="Teams in knockout"
+        note={how}
+        value={String(knockoutTeams)}
+        options={knockout.map((o) => ({ value: String(o.teams), label: String(o.teams) }))}
+        onChange={(value) => {
+          const pick = knockout.find((o) => o.teams === Number(value));
+          if (pick) {
+            onChange({ ...config, advancePerGroup: pick.advancePerGroup, wildcards: pick.wildcards });
+          }
+        }}
+      />
+    </>
+  );
+}
+
+// A labeled segmented toggle, with a dimmed note on the label's right - or
+// just the note when there's only one option.
+function Toggle({
+  label,
+  note,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  note?: string | undefined;
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (value: string) => void;
+}) {
+  return (
+    <Stack gap={4}>
+      <Group justify="space-between" gap="xs" wrap="nowrap">
+        <Text size="xs" c="dimmed">
+          {label}
+        </Text>
+        {note && (
+          <Text size="xs" c="dimmed" truncate>
+            {note}
+          </Text>
+        )}
+      </Group>
+      {options.length > 1 && (
+        <GlassSegmented
+          compact
+          label={label}
+          value={value}
+          options={options}
+          onChange={onChange}
+        />
+      )}
     </Stack>
   );
 }

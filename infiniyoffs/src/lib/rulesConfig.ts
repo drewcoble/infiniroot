@@ -144,24 +144,18 @@ export interface FieldOption {
 
 const STANDARD_FIELDS = [4, 6, 8, 10, 12];
 
-// A preset's field as a toggle value: its playoff teams, or the InfiniCup's
-// group layout ("2x4").
-export function fieldValue(config: PresetConfig): string {
-  if (config.kind !== "infiniCup") return String(config.playoffTeams);
-  const { groupCount, groupSize } = infiniCupShape(config);
-  return `${groupCount}x${groupSize}`;
+type Bracketed = Exclude<PresetConfig, { kind: "infiniCup" }>;
+
+// A bracket preset's playoff teams as a toggle value.
+export function fieldValue(config: Bracketed): string {
+  return String(config.playoffTeams);
 }
 
-// The fields a preset can take in a league of `teamCount`, for the type
-// cards' toggle - the current one always among them (a single elimination
-// of 5, a Royal Rumble of 6).
-export function fieldOptions(config: PresetConfig, teamCount: number): FieldOption[] {
-  if (config.kind === "infiniCup") {
-    return infiniCupLayouts(teamCount).map(({ groupCount, groupSize }) => ({
-      value: `${groupCount}x${groupSize}`,
-      label: `${groupCount}×${groupSize}`,
-    }));
-  }
+// The playoff teams a bracket preset can take in a league of `teamCount`,
+// for the type cards' toggle - the current one always among them (a single
+// elimination of 5, a Royal Rumble of 6). The InfiniCup has its own
+// toggles (below).
+export function fieldOptions(config: Bracketed, teamCount: number): FieldOption[] {
   const sizes =
     config.kind === "doubleElim" && config.ending === "grandFinal"
       ? grandFinalFieldSizes(teamCount)
@@ -172,17 +166,81 @@ export function fieldOptions(config: PresetConfig, teamCount: number): FieldOpti
     .map((size) => ({ value: String(size), label: String(size) }));
 }
 
-// A preset with the field picked on its toggle.
-export function withField(config: PresetConfig, value: string): PresetConfig {
-  if (config.kind === "infiniCup") {
-    const [groupCount, groupSize] = value.split("x").map(Number) as [number, number];
-    const shape = infiniCupShape({ ...config, groupCount, groupSize });
-    const cap = maxWildcards(groupCount, groupSize, shape.advancePerGroup);
-    return { ...config, groupCount, groupSize, wildcards: Math.min(shape.wildcards, cap) };
-  }
+// A bracket preset with the playoff teams picked on its toggle.
+export function withField(config: Bracketed, value: string): Bracketed {
   const playoffTeams = Number(value);
   if (config.kind === "standard") {
     return { ...config, playoffTeams, wildcards: Math.min(config.wildcards, playoffTeams - 1) };
   }
   return { ...config, playoffTeams };
+}
+
+// ---------------------------------------------------------------- InfiniCup toggles
+
+// How many teams group play can take in a league of `teamCount`.
+export function groupPlayCounts(teamCount: number): number[] {
+  const counts = infiniCupLayouts(teamCount).map((l) => l.groupCount * l.groupSize);
+  return [...new Set(counts)].sort((a, b) => a - b);
+}
+
+// The layouts that put `qualifiers` teams in group play.
+export function layoutsFor(qualifiers: number, teamCount: number) {
+  return infiniCupLayouts(teamCount).filter((l) => l.groupCount * l.groupSize === qualifiers);
+}
+
+export interface KnockoutOption {
+  teams: number;
+  advancePerGroup: number;
+  wildcards: number;
+}
+
+// Knockout sizes a layout can feed, each by group winners or the top 2 of
+// each group plus points wildcards - the fewest wildcards that get there.
+export function knockoutOptions(groupCount: number, groupSize: number): KnockoutOption[] {
+  const byTeams = new Map<number, KnockoutOption>();
+  for (const advancePerGroup of [1, 2]) {
+    if (advancePerGroup >= groupSize) continue;
+    const most = maxWildcards(groupCount, groupSize, advancePerGroup);
+    for (let wildcards = 0; wildcards <= most; wildcards++) {
+      const teams = groupCount * advancePerGroup + wildcards;
+      const known = byTeams.get(teams);
+      // At least one group team goes out - else group play decides nothing.
+      const real = teams >= 2 && teams < groupCount * groupSize;
+      if (real && (!known || wildcards < known.wildcards)) {
+        byTeams.set(teams, { teams, advancePerGroup, wildcards });
+      }
+    }
+  }
+  return [...byTeams.values()].sort((a, b) => a.teams - b.teams);
+}
+
+type InfiniCup = Extract<PresetConfig, { kind: "infiniCup" }>;
+
+// A new layout, keeping the knockout's size if it still can be, else the
+// closest it can.
+export function withLayout(config: InfiniCup, groupCount: number, groupSize: number): InfiniCup {
+  const shape = infiniCupShape(config);
+  const teams = shape.groupCount * shape.advancePerGroup + shape.wildcards;
+  const options = knockoutOptions(groupCount, groupSize);
+  const pick =
+    options.find((o) => o.teams === teams) ??
+    [...options].sort((a, b) => Math.abs(a.teams - teams) - Math.abs(b.teams - teams))[0];
+  return {
+    ...config,
+    groupCount,
+    groupSize,
+    ...(pick ? { advancePerGroup: pick.advancePerGroup, wildcards: pick.wildcards } : {}),
+  };
+}
+
+// A new group-play size: groups of four if it splits that way, else the
+// current number of groups, else the first layout that fits.
+export function withGroupPlay(config: InfiniCup, qualifiers: number, teamCount: number): InfiniCup {
+  const layouts = layoutsFor(qualifiers, teamCount);
+  const { groupCount } = infiniCupShape(config);
+  const layout =
+    layouts.find((l) => l.groupSize === 4) ??
+    layouts.find((l) => l.groupCount === groupCount) ??
+    layouts[0];
+  return layout ? withLayout(config, layout.groupCount, layout.groupSize) : config;
 }
