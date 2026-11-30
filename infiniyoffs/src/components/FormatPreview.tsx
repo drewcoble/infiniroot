@@ -161,7 +161,12 @@ function GameBox({
   return (
     <span className={className}>
       {label && a === null && b === null ? (
-        <span className={classes.gameLabel}>{label}</span>
+        <>
+          {/* A grand final: the winners' champion (blue) vs the losers' (red). */}
+          {tint === "final" && <Seed label={null} tint="blue" />}
+          <span className={classes.gameLabel}>{label}</span>
+          {tint === "final" && <Seed label={null} tint="red" />}
+        </>
       ) : (
         <GameSides a={a} b={b} bye={bye} />
       )}
