@@ -269,7 +269,7 @@ export function infiniCupFormat(
 type DoubleElimConfig = Extract<PresetConfig, { kind: "doubleElim" }>;
 
 // The grand-final version by default: the biggest power-of-two field of
-// eight or fewer, the winners bracket champion +10 in the final.
+// eight or fewer, no head start for the winners bracket champion.
 export function defaultDoubleElim(
   regularSeasonEndWeek: number,
   teamCount: number,
@@ -281,7 +281,8 @@ export function defaultDoubleElim(
     ending: "grandFinal",
     // Used if it's switched to the InfiniRumble.
     bracketWeeks: rumbleBracketWeeks(teamCount >= 8 ? 8 : 4),
-    finalBonus: 10,
+    // Off until the commissioner switches it on (10 then).
+    finalBonus: 0,
     seeding: "record",
   };
 }

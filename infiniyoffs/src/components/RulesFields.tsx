@@ -411,7 +411,7 @@ export function DoubleElimStyle({
     const nearest = [...sizes].reverse().find((size) => size <= config.playoffTeams) ?? sizes[0];
     onChange({
       ending: next,
-      finalBonus: config.finalBonus ?? 10,
+      finalBonus: config.finalBonus ?? 0,
       ...(fits || nearest === undefined ? {} : { playoffTeams: nearest }),
     });
   };
@@ -447,14 +447,27 @@ export function DoubleElimStyle({
                 {style.about}
               </Text>
               {selected && style.ending === "grandFinal" && (
-                <NumberInput
-                  label="Winners bracket champ's bonus in the final"
-                  value={config.finalBonus ?? 0}
-                  min={0}
-                  allowDecimal={false}
-                  onClick={(event) => event.stopPropagation()}
-                  onChange={(next) => onChange({ finalBonus: typeof next === "number" ? next : 0 })}
-                />
+                // Taps here set the bonus, not the card.
+                <Stack gap="xs" onClick={(event) => event.stopPropagation()}>
+                  <Switch
+                    label="Winners bracket champ gets a bonus in the final"
+                    checked={(config.finalBonus ?? 0) > 0}
+                    onChange={(event) =>
+                      onChange({ finalBonus: event.currentTarget.checked ? 10 : 0 })
+                    }
+                  />
+                  {(config.finalBonus ?? 0) > 0 && (
+                    <NumberInput
+                      label="Bonus points"
+                      value={config.finalBonus ?? 0}
+                      min={1}
+                      allowDecimal={false}
+                      onChange={(next) =>
+                        onChange({ finalBonus: typeof next === "number" ? next : 0 })
+                      }
+                    />
+                  )}
+                </Stack>
               )}
             </Stack>
           </div>
