@@ -258,11 +258,20 @@
 }
 
 .deFinish {
+  position: relative;
   grid-row: 2 / span 3;
   align-self: center;
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+/* Hung under the box, out of the centering - so the Rumble's box and the
+   final's sit on the same middle line, whatever their notes' lengths. */
+.deFinish .note {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
 }
 
 /* The InfiniRumble's field: a "?" for every team left, in rows - a
