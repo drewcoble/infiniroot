@@ -204,7 +204,7 @@ function doubleElimPreview(
     losers,
     rumble: { week: stage.rumbleWeek, teams: unbeaten + onceBeaten, unbeaten },
     finalWeek: stage.finalWeek,
-    final: { sides: ["Rumble", "Unbeaten"], championship: true },
+    final: { sides: [null, null], championship: true },
     finalNote: "If needed",
   };
 }
