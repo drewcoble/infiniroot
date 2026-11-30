@@ -50,7 +50,7 @@ export interface DoubleElimPreview {
   rumble: { week: number; teams: number; unbeaten: number } | null;
   finalWeek: number;
   final: PreviewGame;
-  // Under the final, e.g. "If needed".
+  // Under the final, e.g. "*if needed".
   finalNote?: string;
 }
 
@@ -205,7 +205,7 @@ function doubleElimPreview(
     rumble: { week: stage.rumbleWeek, teams: unbeaten + onceBeaten, unbeaten },
     finalWeek: stage.finalWeek,
     final: { sides: [null, null], championship: true },
-    finalNote: "If needed",
+    finalNote: "*if needed",
   };
 }
 

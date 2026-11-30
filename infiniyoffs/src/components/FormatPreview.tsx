@@ -276,7 +276,9 @@ function DoubleElimGrid({
         <div className={classes.deFinish} style={{ gridColumn: finalColumn }}>
           {/* A grand final: winners' champion (left) vs losers' (right). */}
           <GameBox game={preview.final} tint={preview.rumble ? undefined : "final"} />
-          {preview.finalNote && <span className={classes.note}>{preview.finalNote}</span>}
+          {preview.finalNote && (
+            <span className={`${classes.note} ${classes.finalNote}`}>{preview.finalNote}</span>
+          )}
         </div>
       </div>
     </div>

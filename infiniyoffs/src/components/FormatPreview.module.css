@@ -274,6 +274,15 @@
   left: 0;
 }
 
+/* "*if needed" - a footnote to the final, under its right edge. */
+.deFinish .finalNote {
+  left: auto;
+  right: 0;
+  font-style: italic;
+  text-align: right;
+  white-space: nowrap;
+}
+
 /* The InfiniRumble's field: a "?" for every team left, in rows - a
    taller box. */
 /* The "?" columns at the box's sides, the outcome in the middle. */
