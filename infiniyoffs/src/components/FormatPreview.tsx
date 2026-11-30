@@ -203,6 +203,20 @@ function DoubleElimGrid({
   rounds: Map<number, number> | null;
 }) {
   const weekCount = preview.weeks.length;
+  // The losers' side drawn like a bracket too: a week where its games
+  // start pairs spreads them out; a week that only takes in teams dropping
+  // from the winners' side (as many games as the week before) pulls them
+  // in toward the middle. It gets room for that - two games' height each.
+  const losersMost = Math.max(1, ...preview.losers.map((games) => games.length));
+  const losersHeight = losersMost * 2 * 30;
+  const layoutOf = (side: "winners" | "losers", w: number) => {
+    // The winners' side halves each week like a bracket - each game level
+    // between the two before it.
+    if (side === "winners") return classes.tree;
+    const count = preview.losers[w]?.length ?? 0;
+    const before = preview.losers[w - 1]?.length ?? 0;
+    return count > 1 && count === before ? classes.inner : classes.tree;
+  };
   // After the bracket weeks: the Rumble (if any), then the final.
   const finalColumn = weekCount + (preview.rumble ? 3 : 2);
   return (
@@ -232,10 +246,13 @@ function DoubleElimGrid({
             {preview[side].map((games, w) => (
               <div
                 key={w}
-                // The winners' side halves each week like a bracket - spread
-                // the same way, each game level between the two before it.
-                className={side === "winners" ? `${classes.games} ${classes.tree}` : classes.games}
-                style={{ gridRow: r * 2 + 2, gridColumn: w + 2, alignSelf: "stretch" }}
+                className={`${classes.games} ${layoutOf(side, w)}`}
+                style={{
+                  gridRow: r * 2 + 2,
+                  gridColumn: w + 2,
+                  alignSelf: "stretch",
+                  ...(side === "losers" ? { minHeight: losersHeight } : {}),
+                }}
               >
                 {games.map((game, g) => (
                   <GameBox

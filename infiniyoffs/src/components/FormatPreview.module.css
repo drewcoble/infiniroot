@@ -104,6 +104,12 @@
   margin: 2px 0;
 }
 
+/* A losers' week taking in drop-downs: its games pulled together in the
+   middle of the row, between the spread-out ones either side. */
+.inner {
+  justify-content: center;
+}
+
 /* A round's label ("Round 1", "Wk 13") - the subsection header. */
 .week {
   font-family: var(--font-numeric);
