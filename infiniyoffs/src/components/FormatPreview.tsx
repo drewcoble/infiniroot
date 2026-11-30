@@ -270,7 +270,9 @@ function DoubleElimGrid({
         {preview.rumble && (
           <div className={classes.deFinish} style={{ gridColumn: weekCount + 2 }}>
             <RumbleBox teams={preview.rumble.teams} unbeaten={preview.rumble.unbeaten} />
-            <span className={classes.note}>InfiniRumble: top score wins</span>
+            <span className={`${classes.note} ${classes.rumbleNote}`}>
+              InfiniRumble: top score wins
+            </span>
           </div>
         )}
         <div className={classes.deFinish} style={{ gridColumn: finalColumn }}>
