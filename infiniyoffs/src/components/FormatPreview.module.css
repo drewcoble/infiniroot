@@ -261,14 +261,15 @@
 
 /* The InfiniRumble's field: a "?" for every team left, in rows - a
    taller box. */
+/* Columns pushed to the box's sides, the extra room in the middle. */
 .rumbleField {
   display: grid;
+  flex: 1;
+  justify-content: space-between;
   gap: 4px;
 }
 
-/* Hugs its grid - no minimum width, a game box's 3px all round. */
+/* A game box's width, its 3px top and bottom. */
 .rumbleBox {
-  align-self: flex-start;
-  min-width: 0;
-  padding: 3px;
+  padding: 3px 4px;
 }
