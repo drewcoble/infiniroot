@@ -46,7 +46,8 @@ export interface DoubleElimPreview {
   winners: PreviewGame[][];
   losers: PreviewGame[][];
   // The InfiniRumble - null when it ends in a grand final.
-  rumble: { week: number; teams: number } | null;
+  // `unbeaten` of its `teams` come from the winners' side.
+  rumble: { week: number; teams: number; unbeaten: number } | null;
   finalWeek: number;
   final: PreviewGame;
   // Under the final, e.g. "If needed".
@@ -201,7 +202,7 @@ function doubleElimPreview(
     weeks: stage.weeks,
     winners,
     losers,
-    rumble: { week: stage.rumbleWeek, teams: unbeaten + onceBeaten },
+    rumble: { week: stage.rumbleWeek, teams: unbeaten + onceBeaten, unbeaten },
     finalWeek: stage.finalWeek,
     final: { sides: ["Rumble", "Unbeaten"], championship: true },
     finalNote: "If needed",

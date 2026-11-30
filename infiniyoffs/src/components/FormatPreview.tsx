@@ -3,7 +3,7 @@ import { Badge, Stack, Text } from "@mantine/core";
 import { Check, ChevronDown, ChevronUp, X } from "lucide-react";
 import type { PlayoffFormat } from "@playoffRules/format";
 import glass from "@shared/glass/GlassMatchupCard.module.css";
-import { rankPillStyle } from "@shared/glass/pills";
+import { pillStyle, rankPillStyle } from "@shared/glass/pills";
 import { previewFormat, type DoubleElimPreview, type PreviewGame } from "../lib/formatPreview";
 import classes from "./FormatPreview.module.css";
 
@@ -252,7 +252,7 @@ function DoubleElimGrid({
         ))}
         {preview.rumble && (
           <div className={classes.deFinish} style={{ gridColumn: weekCount + 2 }}>
-            <RumbleBox teams={preview.rumble.teams} />
+            <RumbleBox teams={preview.rumble.teams} unbeaten={preview.rumble.unbeaten} />
             <span className={classes.note}>InfiniRumble: top score wins</span>
           </div>
         )}
@@ -268,20 +268,21 @@ function DoubleElimGrid({
 
 // A side of a game: its seed in a glass badge, or a dimmed "?" for one
 // that isn't known yet.
-function Seed({ label }: { label: string | null }) {
+function Seed({ label, tint }: { label: string | null; tint?: "blue" | "red" }) {
   return (
     <span
       className={`${glass.pill} ${classes.seed} ${label === null ? classes.unknown : ""}`}
-      style={rankPillStyle(false)}
+      style={tint ? pillStyle(tint) : rankPillStyle(false)}
     >
       {label ?? "?"}
     </span>
   );
 }
 
-// The InfiniRumble: a "?" per team, split to the box's sides, and between
-// them how it ends - one moves on, the rest are out.
-function RumbleBox({ teams }: { teams: number }) {
+// The InfiniRumble: a "?" per team - blue for each from the winners'
+// side, red for each from the losers' - split to the box's sides, and
+// between them how it ends: one moves on, the rest are out.
+function RumbleBox({ teams, unbeaten }: { teams: number; unbeaten: number }) {
   // Square-ish: two across for four teams, three for nine - split either
   // side of the middle.
   const across = Math.max(2, Math.ceil(Math.sqrt(teams)));
@@ -307,7 +308,7 @@ function RumbleBox({ teams }: { teams: number }) {
                 gridColumn: column < left ? column + 1 : column + 2,
               }}
             >
-              <Seed label={null} />
+              <Seed label={null} tint={i < unbeaten ? "blue" : "red"} />
             </span>
           );
         })}
