@@ -190,9 +190,9 @@
   padding: 0 6px;
 }
 
-/* A side still to be decided - holds the badge's place, shows nothing. */
-.blank {
-  height: 18px;
+/* A side still to be decided: a "?" badge, dimmed. */
+.unknown {
+  opacity: 0.4;
 }
 
 .bye,
@@ -259,9 +259,11 @@
   gap: 4px;
 }
 
-.rumble {
-  padding: 0 4px;
-  font-size: 11px;
-  line-height: 18px;
-  color: rgba(248, 250, 252, 0.75);
+/* The InfiniRumble's field: a "?" for every team left, in rows - a
+   taller box. */
+.rumbleField {
+  display: grid;
+  gap: 4px;
+  margin: 0 auto;
+  padding: 4px 0;
 }

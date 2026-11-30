@@ -185,7 +185,7 @@ function GameSides({
         <span className={classes.bye}>bye</span>
       ) : (
         <>
-          {(a !== null || b !== null) && <span className={classes.vs}>vs</span>}
+          <span className={classes.vs}>vs</span>
           <Seed label={b} />
         </>
       )}
@@ -205,6 +205,7 @@ function DoubleElimGrid({
   const weekCount = preview.weeks.length;
   // After the bracket weeks: the Rumble (if any), then the final.
   const finalColumn = weekCount + (preview.rumble ? 3 : 2);
+  const rumbleColumns = Math.ceil(Math.sqrt(preview.rumble?.teams ?? 1));
   return (
     <div className={classes.columns}>
       <div
@@ -253,7 +254,15 @@ function DoubleElimGrid({
         {preview.rumble && (
           <div className={classes.deFinish} style={{ gridColumn: weekCount + 2 }}>
             <span className={classes.game}>
-              <span className={classes.rumble}>{preview.rumble.teams} teams</span>
+              <span
+                className={classes.rumbleField}
+                // Square-ish: two across for four teams, three for nine.
+                style={{ gridTemplateColumns: `repeat(${rumbleColumns}, auto)` }}
+              >
+                {Array.from({ length: preview.rumble.teams }, (_, i) => (
+                  <Seed key={i} label={null} />
+                ))}
+              </span>
             </span>
             <span className={classes.note}>InfiniRumble: top score wins</span>
           </div>
@@ -268,13 +277,15 @@ function DoubleElimGrid({
   );
 }
 
-// A side of a game: its seed in a glass badge, or a blank of the same size
-// for one that isn't known yet.
+// A side of a game: its seed in a glass badge, or a dimmed "?" for one
+// that isn't known yet.
 function Seed({ label }: { label: string | null }) {
-  if (label === null) return <span className={classes.blank} />;
   return (
-    <span className={`${glass.pill} ${classes.seed}`} style={rankPillStyle(false)}>
-      {label}
+    <span
+      className={`${glass.pill} ${classes.seed} ${label === null ? classes.unknown : ""}`}
+      style={rankPillStyle(false)}
+    >
+      {label ?? "?"}
     </span>
   );
 }
