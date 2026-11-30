@@ -261,12 +261,43 @@
 
 /* The InfiniRumble's field: a "?" for every team left, in rows - a
    taller box. */
-/* Columns pushed to the box's sides, the extra room in the middle. */
+/* The "?" columns at the box's sides, the outcome in the middle. */
 .rumbleField {
   display: grid;
   flex: 1;
-  justify-content: space-between;
   gap: 4px;
+  align-items: center;
+}
+
+.rumbleField > span {
+  display: flex;
+}
+
+/* "1 ✓ / 3 ✗" - spans every row, centered between the badges. */
+.rumbleOutcome {
+  grid-row: 1 / -1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-family: var(--font-numeric);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.rumbleAdvance,
+.rumbleOut {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.rumbleAdvance {
+  color: rgba(134, 239, 172, 0.8);
+}
+
+.rumbleOut {
+  color: rgba(252, 165, 165, 0.7);
 }
 
 /* A game box's width, its 3px top and bottom. */

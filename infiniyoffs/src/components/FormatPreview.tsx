@@ -1,6 +1,6 @@
 import { Fragment, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Badge, Stack, Text } from "@mantine/core";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, X } from "lucide-react";
 import type { PlayoffFormat } from "@playoffRules/format";
 import glass from "@shared/glass/GlassMatchupCard.module.css";
 import { rankPillStyle } from "@shared/glass/pills";
@@ -205,7 +205,6 @@ function DoubleElimGrid({
   const weekCount = preview.weeks.length;
   // After the bracket weeks: the Rumble (if any), then the final.
   const finalColumn = weekCount + (preview.rumble ? 3 : 2);
-  const rumbleColumns = Math.ceil(Math.sqrt(preview.rumble?.teams ?? 1));
   return (
     <div className={classes.columns}>
       <div
@@ -253,17 +252,7 @@ function DoubleElimGrid({
         ))}
         {preview.rumble && (
           <div className={classes.deFinish} style={{ gridColumn: weekCount + 2 }}>
-            <span className={`${classes.game} ${classes.rumbleBox}`}>
-              <span
-                className={classes.rumbleField}
-                // Square-ish: two across for four teams, three for nine.
-                style={{ gridTemplateColumns: `repeat(${rumbleColumns}, auto)` }}
-              >
-                {Array.from({ length: preview.rumble.teams }, (_, i) => (
-                  <Seed key={i} label={null} />
-                ))}
-              </span>
-            </span>
+            <RumbleBox teams={preview.rumble.teams} />
             <span className={classes.note}>InfiniRumble: top score wins</span>
           </div>
         )}
@@ -286,6 +275,51 @@ function Seed({ label }: { label: string | null }) {
       style={rankPillStyle(false)}
     >
       {label ?? "?"}
+    </span>
+  );
+}
+
+// The InfiniRumble: a "?" per team, split to the box's sides, and between
+// them how it ends - one moves on, the rest are out.
+function RumbleBox({ teams }: { teams: number }) {
+  // Square-ish: two across for four teams, three for nine - split either
+  // side of the middle.
+  const across = Math.max(2, Math.ceil(Math.sqrt(teams)));
+  const left = Math.ceil(across / 2);
+  const right = across - left;
+  return (
+    <span className={`${classes.game} ${classes.rumbleBox}`}>
+      <span
+        className={classes.rumbleField}
+        style={{
+          gridTemplateColumns: `repeat(${left}, auto) 1fr repeat(${right}, auto)`,
+          // Explicit, so the outcome can span them all.
+          gridTemplateRows: `repeat(${Math.ceil(teams / across)}, auto)`,
+        }}
+      >
+        {Array.from({ length: teams }, (_, i) => {
+          const column = i % across;
+          return (
+            <span
+              key={i}
+              style={{
+                gridRow: Math.floor(i / across) + 1,
+                gridColumn: column < left ? column + 1 : column + 2,
+              }}
+            >
+              <Seed label={null} />
+            </span>
+          );
+        })}
+        <span className={classes.rumbleOutcome} style={{ gridColumn: left + 1 }}>
+          <span className={classes.rumbleAdvance}>
+            1 <Check size={11} strokeWidth={3} />
+          </span>
+          <span className={classes.rumbleOut}>
+            {teams - 1} <X size={11} strokeWidth={3} />
+          </span>
+        </span>
+      </span>
     </span>
   );
 }
