@@ -253,7 +253,7 @@ function DoubleElimGrid({
         ))}
         {preview.rumble && (
           <div className={classes.deFinish} style={{ gridColumn: weekCount + 2 }}>
-            <span className={classes.game}>
+            <span className={`${classes.game} ${classes.rumbleBox}`}>
               <span
                 className={classes.rumbleField}
                 // Square-ish: two across for four teams, three for nine.

@@ -264,6 +264,11 @@
 .rumbleField {
   display: grid;
   gap: 4px;
-  margin: 0 auto;
-  padding: 4px 0;
+}
+
+/* Hugs its grid - no minimum width, a game box's 3px all round. */
+.rumbleBox {
+  align-self: flex-start;
+  min-width: 0;
+  padding: 3px;
 }
