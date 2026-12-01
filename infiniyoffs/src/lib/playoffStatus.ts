@@ -2,12 +2,15 @@ import type { GameResult, PlayoffState, StageResult } from "@playoffRules/evalua
 import type { PlayoffFormat, Stage } from "@playoffRules/format";
 
 // Where each team stands once the playoffs are set: still alive (and in
-// what) or out (and where) - for the Picture tab's playoff view.
+// what) or out - for the Picture tab's playoff view. Each stage works out
+// where a team went out too, but every team out shows as just "Out".
 
 export interface PlayoffStatus {
   alive: boolean;
   champion: boolean;
   label: string;
+  // A double elimination's side, colored as in the preview.
+  side?: "winners" | "losers";
 }
 
 // The stages that lead to the title: the championship stage and every stage
@@ -89,10 +92,10 @@ function doubleElimStatus(result: StageResult, teamId: string): PlayoffStatus {
     return { alive: true, champion: false, label: "InfiniRumble" };
   }
   if (de.unbeaten.includes(teamId)) {
-    return { alive: true, champion: false, label: "Winners bracket" };
+    return { alive: true, champion: false, label: "Winners", side: "winners" };
   }
   if (de.onceBeaten.includes(teamId)) {
-    return { alive: true, champion: false, label: "Losers bracket" };
+    return { alive: true, champion: false, label: "Losers", side: "losers" };
   }
   return { alive: false, champion: false, label: outLabel };
 }
@@ -134,7 +137,7 @@ export function playoffStatuses(
       .find((stage) => state.stages[stage.id]?.entrants?.includes(teamId));
     const result = current && state.stages[current.id];
     if (!current || !result) {
-      statuses.set(teamId, { alive: false, champion: false, label: "Missed the playoffs" });
+      statuses.set(teamId, { alive: false, champion: false, label: "Out" });
       continue;
     }
     const status =
@@ -145,8 +148,10 @@ export function playoffStatuses(
           : current.kind === "doubleElim"
             ? doubleElimStatus(result, teamId)
             : pointsStatus(current, result, teamId);
-    // Out once a champion's crowned, whatever the last stage said.
-    statuses.set(teamId, state.championId ? { ...status, alive: false } : status);
+    // Out once a champion's crowned, whatever the last stage said; every
+    // team out reads just "Out".
+    const out = state.championId !== null || !status.alive;
+    statuses.set(teamId, out ? { alive: false, champion: false, label: "Out" } : status);
   }
   return statuses;
 }

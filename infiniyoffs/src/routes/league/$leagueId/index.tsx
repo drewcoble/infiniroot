@@ -368,10 +368,19 @@ function onlyChampion(alive: Standing[], statuses: Map<string, PlayoffStatus>): 
   return alive.length === 1 && statuses.get(alive[0]!.teamId)?.champion === true;
 }
 
-// A playoff status as a glass badge: gold for the champion, green while
-// alive, gray once out.
+// A playoff status as a glass badge: gold for the champion, the preview's
+// blue and red for a double elimination's winners and losers, green for
+// anyone else alive, gray once out.
 function StatusPill({ status }: { status: PlayoffStatus }) {
-  const color = status.champion ? "yellow" : status.alive ? "green" : "gray";
+  const color = status.champion
+    ? "yellow"
+    : status.side === "winners"
+      ? "blue"
+      : status.side === "losers"
+        ? "red"
+        : status.alive
+          ? "green"
+          : "gray";
   return (
     <span className={classes.pill} style={pillStyle(color)}>
       {status.label}
