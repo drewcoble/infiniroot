@@ -1,0 +1,31 @@
+/* A double elimination's bracket in the preview's colors: winners-side
+   games blue from round 2, losers-side red, the grand final half each in
+   gold, an InfiniRumble's final gold. Doubled classes, so they win over
+   the glass .card they're on whatever order the stylesheets load in. */
+
+.winners.winners {
+  background: linear-gradient(150deg, rgba(96, 165, 250, 0.2) 0%, rgba(59, 130, 246, 0.08) 100%);
+  border-color: rgba(96, 165, 250, 0.35);
+}
+
+.losers.losers {
+  background: linear-gradient(150deg, rgba(248, 113, 113, 0.2) 0%, rgba(239, 68, 68, 0.08) 100%);
+  border-color: rgba(248, 113, 113, 0.35);
+}
+
+.championship.championship {
+  background: linear-gradient(150deg, rgba(250, 204, 21, 0.28) 0%, rgba(234, 179, 8, 0.12) 100%);
+  border-color: rgba(250, 204, 21, 0.6);
+}
+
+/* Top row the winners' champion, bottom the losers' - blue over red. */
+.grandFinal.grandFinal {
+  background: linear-gradient(
+    180deg,
+    rgba(59, 130, 246, 0.28) 0%,
+    rgba(59, 130, 246, 0.28) 50%,
+    rgba(239, 68, 68, 0.28) 50%,
+    rgba(239, 68, 68, 0.28) 100%
+  );
+  border-color: rgba(250, 204, 21, 0.6);
+}

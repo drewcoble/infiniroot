@@ -14,6 +14,7 @@ import {
 } from "@shared/glass/TournamentBracket";
 import { doubleElimBrackets } from "../lib/bracketView";
 import type { GroupTeam } from "./GroupSection";
+import tints from "./DoubleElimView.module.css";
 import classes from "./GroupSection.module.css";
 
 function Logo({ teamId, name, size }: { teamId: string; name: string; size: number }) {
@@ -47,6 +48,12 @@ export function DoubleElimView({
   }
   const championId = result.advancers?.[0] ?? null;
   const brackets = doubleElimBrackets(stage, result);
+  // The final in gold - split blue/red when it's the two brackets' champions.
+  const finalClass = stage.ending === "grandFinal" ? tints.grandFinal : tints.championship;
+  const colorFinal = (columns: typeof brackets.winnersExtra) =>
+    columns.map((column) =>
+      column.key === "final" ? { ...column, className: finalClass } : column,
+    );
 
   return (
     <Stack gap="md">
@@ -71,8 +78,15 @@ export function DoubleElimView({
             teams={teams}
             currentWeek={currentWeek}
             leadingColumns={side === "winners" ? [] : brackets.losersLeading}
-            extraColumns={side === "winners" ? brackets.winnersExtra : brackets.losersExtra}
+            extraColumns={colorFinal(
+              side === "winners" ? brackets.winnersExtra : brackets.losersExtra,
+            )}
             sync={sync}
+            // The preview's colors: the winners' side blue past its seeded
+            // first round, the losers' side red.
+            gameClassName={(round) =>
+              side === "losers" ? tints.losers : round > 0 ? tints.winners : undefined
+            }
           />
         </Stack>
       ))}

@@ -52,6 +52,8 @@ export interface BracketExtraColumn {
   games: { id: string; entrants: BracketEntrant[]; winnerTeamId: string | null }[];
   // A line under the column's games.
   caption?: string | undefined;
+  // An extra class on its game cards, e.g. a title game's color.
+  className?: string | undefined;
 }
 
 // Brackets that swipe together (a double elimination's winners and
@@ -186,6 +188,7 @@ export function TournamentBracket({
   leadingColumns = [],
   extraColumns = [],
   sync,
+  gameClassName,
 }: {
   tournament: BracketTournament;
   teams: ReadonlyMap<string, BracketTeam>;
@@ -195,6 +198,9 @@ export function TournamentBracket({
   leadingColumns?: BracketExtraColumn[];
   extraColumns?: BracketExtraColumn[];
   sync?: BracketSync | undefined;
+  // An extra class on round `index`'s game cards (0 = round 1) - a
+  // double elimination colors its sides.
+  gameClassName?: ((index: number) => string | undefined) | undefined;
 }) {
   const lead = leadingColumns.length;
   const gamesById = new Map(
@@ -301,7 +307,7 @@ export function TournamentBracket({
             className={`${classes.slot} ${classes.extraSlot}`}
             style={{ "--c": g + 0.5 } as CSSProperties}
           >
-            <div className={`${glass.card} ${classes.game}`}>
+            <div className={[glass.card, classes.game, column.className].filter(Boolean).join(" ")}>
               {game.entrants.map((entrant, index) => (
                 <EntrantRow
                   key={index}
@@ -383,7 +389,11 @@ export function TournamentBracket({
                           />
                         </div>
                       ) : (
-                        <div className={`${glass.card} ${classes.game}`}>
+                        <div
+                          className={[glass.card, classes.game, gameClassName?.(r)]
+                            .filter(Boolean)
+                            .join(" ")}
+                        >
                           {slot.game.entrants.map((entrant, index) => (
                             <EntrantRow
                               key={index}
