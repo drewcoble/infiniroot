@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 import { mutation, query, type MutationCtx } from "../_generated/server";
-import type { Doc } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import { requireSeasonViewer } from "../lib/access";
 import { keepsDraft, keepsManualGroups, sameFormat } from "../lib/playoffRules/carryOver";
 import type { ManualGroups, PlayoffFormat } from "../lib/playoffRules/format";
@@ -14,6 +14,8 @@ export interface PlayoffRules {
   drafts: Doc<"playoffDrafts">[];
   // Group stages the commissioner set by hand.
   manualGroups: Doc<"playoffManualGroups">[];
+  // The commissioner's seeds, best first - null for the standings'.
+  seedOrder: Id<"seasonTeams">[] | null;
 }
 
 // The league's format and drafts - a live query, so a rules edit or a
@@ -41,7 +43,49 @@ export const getRules = query({
       updatedAt: settings?.formatUpdatedAt ?? null,
       drafts,
       manualGroups,
+      seedOrder: settings?.seedOrder ?? null,
     };
+  },
+});
+
+// Commissioner only: the seeds by hand, best first - every team in the
+// league once - or null to go back to the standings.
+export const setSeedOrder = mutation({
+  args: { seasonId: v.id("seasons"), order: v.union(v.array(v.id("seasonTeams")), v.null()) },
+  handler: async (ctx, args): Promise<void> => {
+    const { isCommissioner } = await requireSeasonViewer(ctx, args.seasonId);
+    if (!isCommissioner) throw new Error("Only the commissioner can set the seeds.");
+    if (args.order) {
+      const teams = await ctx.db
+        .query("seasonTeams")
+        .withIndex("by_season", (q) => q.eq("seasonId", args.seasonId))
+        .collect();
+      const ids = new Set(teams.map((team) => team._id as string));
+      const given = new Set(args.order as string[]);
+      if (given.size !== args.order.length || given.size !== ids.size) {
+        throw new Error("Seed every team in the league once.");
+      }
+      if ([...given].some((id) => !ids.has(id))) throw new Error("A team isn't in this league.");
+    }
+    const settings = await ctx.db
+      .query("playoffSettings")
+      .withIndex("by_season", (q) => q.eq("seasonId", args.seasonId))
+      .unique();
+    const patch = { seedOrder: args.order ?? undefined };
+    if (settings) await ctx.db.patch(settings._id, patch);
+    else if (args.order) {
+      await ctx.db.insert("playoffSettings", { seasonId: args.seasonId, seedOrder: args.order });
+    }
+    // A matchup draft nobody's started yet reopens with the new seeds'
+    // drafters; one under way stays as it is.
+    const drafts = await ctx.db
+      .query("playoffDrafts")
+      .withIndex("by_season_stage", (q) => q.eq("seasonId", args.seasonId))
+      .collect();
+    for (const draft of drafts) {
+      const started = draft.slots.length + draft.picks.length + draft.rematches.length > 0;
+      if (!started) await ctx.db.delete(draft._id);
+    }
   },
 });
 

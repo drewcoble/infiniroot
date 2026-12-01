@@ -60,6 +60,7 @@ export function currentInput(
     finalThroughWeek: data.finalThroughWeek,
     draft: draftState(format, rules),
     manualGroups: manualGroupsByStage(rules),
+    seedOrder: rules?.seedOrder ?? undefined,
   };
 }
 

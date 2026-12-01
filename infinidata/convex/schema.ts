@@ -2142,6 +2142,9 @@ export default defineSchema({
     // rules and no setupCompletedAt still needs setting up.
     setupDraft: v.optional(v.any()),
     setupCompletedAt: v.optional(v.number()),
+    // The commissioner's seeds, best first, in place of the standings -
+    // final once set (convex/infiniyoffs/rules.ts's setSeedOrder).
+    seedOrder: v.optional(v.array(v.id("seasonTeams"))),
     format: v.optional(v.any()),
     formatUpdatedAt: v.optional(v.number()),
     refreshStartedAt: v.optional(v.number()),

@@ -12,6 +12,7 @@ import { FormatPreview } from "../../../components/FormatPreview";
 import { GroupsEditor } from "../../../components/GroupsEditor";
 import { PlayoffTypeCard, PresetCards } from "../../../components/RulesEditor";
 import { LeagueInviteCard } from "../../../components/LeagueInviteCard";
+import { SeedsCard } from "../../../components/SeedsCard";
 import { useMyViewer } from "../../../hooks/useMyViewer";
 import { describeFormat } from "../../../lib/describeFormat";
 import { platformFormat } from "../../../lib/platformFormat";
@@ -174,6 +175,7 @@ function CommissionerSettings({
           onPendingChange={setPending}
         />
       )}
+      {format && <SeedsCard seasonId={seasonId} data={data} rules={rules} format={format} />}
       {saved &&
         groupStages.map((stage) => (
           <GroupsEditor

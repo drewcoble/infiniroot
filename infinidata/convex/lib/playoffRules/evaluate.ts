@@ -38,6 +38,11 @@ export interface SeasonInput {
   // Group stages the commissioner set by hand (stage id -> groups): these
   // replace the stage's formation, and their teams are its entrants.
   manualGroups?: Record<string, ManualGroups> | undefined;
+  // The commissioner's seeds, best first, in place of the standings'
+  // order - and final as soon as they're set (a play-in settled early, a
+  // tiebreak the platform saw differently). Teams left out follow in
+  // standings order.
+  seedOrder?: string[] | undefined;
 }
 
 export interface Standing {
@@ -358,7 +363,11 @@ function regularSeason(format: PlayoffFormat, input: SeasonInput) {
   }
   const finalWeek = Math.min(end, input.finalThroughWeek);
   const seedOf = new Map<string, number>();
-  const order = rank(input.teamIds, format.seeding, book, { input, seedOf });
+  const ranked = rank(input.teamIds, format.seeding, book, { input, seedOf });
+  const handSet = (input.seedOrder ?? []).filter((teamId) => input.teamIds.includes(teamId));
+  const order = handSet.length
+    ? [...handSet, ...ranked.filter((teamId) => !handSet.includes(teamId))]
+    : ranked;
   order.forEach((teamId, i) => seedOf.set(teamId, i + 1));
   const tierOf = new Map<string, string>();
   for (const tier of format.tiers) {
@@ -376,7 +385,8 @@ function regularSeason(format: PlayoffFormat, input: SeasonInput) {
     pointsFor: rawPoints(input, teamId, 1, finalWeek),
     pointsAgainst: pointsAgainst(input, teamId, 1, finalWeek),
   }));
-  return { standings, seedOf, tierOf, regularSeasonFinal: input.finalThroughWeek >= end };
+  const regularSeasonFinal = handSet.length > 0 || input.finalThroughWeek >= end;
+  return { standings, seedOf, tierOf, regularSeasonFinal };
 }
 
 // ---------------------------------------------------------------- sources

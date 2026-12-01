@@ -49,14 +49,21 @@ function lastFormatWeek(format: PlayoffFormat): number {
   return Math.max(format.regularSeasonEndWeek, ...weeks);
 }
 
+// The league's format and the commissioner's seeds, if set.
 export const getFormatInternal = internalQuery({
   args: { seasonId: v.id("seasons") },
-  handler: async (ctx, args): Promise<PlayoffFormat | null> => {
+  handler: async (
+    ctx,
+    args,
+  ): Promise<{ format: PlayoffFormat | null; seedOrder: Id<"seasonTeams">[] | null }> => {
     const settings = await ctx.db
       .query("playoffSettings")
       .withIndex("by_season", (q) => q.eq("seasonId", args.seasonId))
       .unique();
-    return (settings?.format as PlayoffFormat | undefined) ?? null;
+    return {
+      format: (settings?.format as PlayoffFormat | undefined) ?? null,
+      seedOrder: settings?.seedOrder ?? null,
+    };
   },
 });
 
@@ -87,7 +94,7 @@ export const getSeasonData = action({
       internal.infiniyoffs.access.requireViewer,
       { seasonId: args.seasonId },
     );
-    const [teams, nflState, format] = await Promise.all([
+    const [teams, nflState, { format, seedOrder }] = await Promise.all([
       ctx.runQuery(internal.seasonTeams.listSeasonTeamsInternal, { seasonId: args.seasonId }),
       ctx.runQuery(api.nflState.getNflState, {}),
       ctx.runQuery(internal.infiniyoffs.season.getFormatInternal, { seasonId: args.seasonId }),
@@ -135,6 +142,7 @@ export const getSeasonData = action({
         medianGame: upcoming.medianGame,
         points,
         finalThroughWeek,
+        seedOrder: seedOrder ?? undefined,
       });
     }
 
