@@ -419,7 +419,19 @@ export function TournamentBracket({
                     >
                       {slots[2 * q] && <span className={classes.joinTop} />}
                       {slots[2 * q + 1] && <span className={classes.joinBottom} />}
-                      <span className={classes.joinVertical} />
+                      {/* Both spots: the full drop between them. Just one (a
+                          losers' round's game, its other team dropping in
+                          from the winners' side): only its half, so nothing
+                          hangs off toward the empty spot. */}
+                      <span
+                        className={[
+                          classes.joinVertical,
+                          !slots[2 * q + 1] && classes.joinHalf,
+                          !slots[2 * q] && classes.joinHalfLow,
+                        ]
+                          .filter(Boolean)
+                          .join(" ")}
+                      />
                       <span className={classes.joinInto} />
                     </div>
                   ))}
