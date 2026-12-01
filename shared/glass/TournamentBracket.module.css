@@ -61,17 +61,20 @@
 
 /* Spots and connectors sit at the track's top and move by transform only,
    so a swipe never re-lays anything out. */
-/* An extra column (BracketExtraColumn): its games stacked, centered in the
-   bracket's height, not positioned in the game tree. */
-.extraTrack {
-  display: flex;
+/* An extra column's game (BracketExtraColumn - an InfiniRumble, a final)
+   spaced like a next round's, but hung from the top of where a two-team
+   game would sit, so a taller one (the Rumble's whole field) grows down,
+   not up past the top. Its caption goes under it. */
+.slot.extraSlot {
   flex-direction: column;
-  justify-content: center;
-  gap: 10px;
+  gap: 8px;
+  /* Half a two-team game's height: two 38px rows, 4px padding top and
+     bottom, a 1px border each side. */
+  transform: translateY(calc(var(--c) * var(--spacing) - 43px));
 }
 
 /* Game cards grow to fill a tree slot - not here. */
-.extraTrack > .game.game {
+.slot.extraSlot > .game.game {
   flex: 0 0 auto;
 }
 
@@ -126,6 +129,12 @@
   transform-origin: top;
   transform: translateY(calc(var(--c) * var(--spacing)))
     scaleY(calc(var(--slot) * pow(2, calc(var(--r) - var(--progress)))));
+}
+
+/* JoinOn's: one game into the next column - half a pair's drop. */
+.joinHalf {
+  transform: translateY(calc(var(--c) * var(--spacing)))
+    scaleY(calc(var(--slot) * pow(2, calc(var(--r) - var(--progress))) * 0.5));
 }
 
 .joinInto {

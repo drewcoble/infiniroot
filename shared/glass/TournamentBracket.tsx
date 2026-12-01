@@ -278,7 +278,10 @@ export function TournamentBracket({
   }, []);
 
   // A column outside the game tree (leading or trailing) at column index r.
-  const renderExtra = (column: BracketExtraColumn, r: number) => (
+  // Its games sit where a next round's would - in view, the first at the
+  // top, like the round in view - and `joinNext` draws the connector on into
+  // the next column's first game.
+  const renderExtra = (column: BracketExtraColumn, r: number, joinNext: boolean) => (
     <div
       key={column.key}
       ref={(element) => {
@@ -291,21 +294,38 @@ export function TournamentBracket({
       <div className={`${glass.sectionLabel} ${classes.columnLabel}`}>
         {column.name} · {weeksLabel(column.weeks)}
       </div>
-      <div className={`${classes.track} ${classes.extraTrack}`}>
-        {column.games.map((game) => (
-          <div key={game.id} className={`${glass.card} ${classes.game}`}>
-            {game.entrants.map((entrant, index) => (
-              <EntrantRow
-                key={index}
-                entrant={entrant}
-                game={game}
-                teams={teams}
-                {...(entrant.note !== undefined ? { note: entrant.note } : {})}
-              />
-            ))}
+      <div className={classes.track}>
+        {column.games.map((game, g) => (
+          <div
+            key={game.id}
+            className={`${classes.slot} ${classes.extraSlot}`}
+            style={{ "--c": g + 0.5 } as CSSProperties}
+          >
+            <div className={`${glass.card} ${classes.game}`}>
+              {game.entrants.map((entrant, index) => (
+                <EntrantRow
+                  key={index}
+                  entrant={entrant}
+                  game={game}
+                  teams={teams}
+                  {...(entrant.note !== undefined ? { note: entrant.note } : {})}
+                />
+              ))}
+            </div>
+            {g === column.games.length - 1 && column.caption && (
+              <div className={classes.note}>{column.caption}</div>
+            )}
           </div>
         ))}
-        {column.caption && <div className={classes.note}>{column.caption}</div>}
+        {column.games.length === 0 && column.caption && (
+          <div
+            className={`${classes.slot} ${classes.extraSlot}`}
+            style={{ "--c": 0.5 } as CSSProperties}
+          >
+            <div className={classes.note}>{column.caption}</div>
+          </div>
+        )}
+        {joinNext && column.games.length > 0 && <JoinOn />}
       </div>
     </div>
   );
@@ -327,7 +347,7 @@ export function TournamentBracket({
         className={classes.scroller}
         style={{ "--first-round-slots": firstRoundSlots } as CSSProperties}
       >
-        {leadingColumns.map((column, i) => renderExtra(column, i))}
+        {leadingColumns.map((column, i) => renderExtra(column, i, false))}
         {tournament.rounds.map((round, r) => {
           const slots = layout[r] ?? [];
           const isLast = r === tournament.rounds.length - 1;
@@ -379,6 +399,7 @@ export function TournamentBracket({
                 )}
                 {/* Each pair's connector: out of both spots, joined in the
                     gap, on into the next round's game level between them. */}
+                {isLast && (extraColumns[0]?.games.length ?? 0) > 0 && <JoinOn />}
                 {!isLast &&
                   pairs.map((q) => (
                     <div
@@ -397,9 +418,26 @@ export function TournamentBracket({
           );
         })}
         {extraColumns.map((column, i) =>
-          renderExtra(column, lead + tournament.rounds.length + i),
+          renderExtra(
+            column,
+            lead + tournament.rounds.length + i,
+            (extraColumns[i + 1]?.games.length ?? 0) > 0,
+          ),
         )}
       </div>
     </Stack>
+  );
+}
+
+// A single game's connector on into the next column's first game: out of
+// it, down half its spacing in the gap, and across - level with where the
+// next column (spaced twice as wide) puts its first game.
+function JoinOn() {
+  return (
+    <div className={classes.join} style={{ "--c": 0.5 } as CSSProperties}>
+      <span className={classes.joinTop} />
+      <span className={`${classes.joinVertical} ${classes.joinHalf}`} />
+      <span className={classes.joinInto} />
+    </div>
   );
 }
