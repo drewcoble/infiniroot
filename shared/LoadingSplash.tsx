@@ -1,11 +1,12 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Text } from "@mantine/core";
-import logo from "@shared/infini_logo.png";
+import logo from "./infini_logo.png";
 import classes from "./LoadingSplash.module.css";
 
 // Full-viewport loading splash - the app logo centered, breathing softly,
 // over everything (header and bottom nav included). One overlay, mounted
-// once in __root.tsx; anything that's loading holds it open with
+// once in an app's __root.tsx with its wordmark ("league", "yoffs");
+// anything that's loading holds it open with
 // useLoadingSplash, so back-to-back loads (auth, then the dashboard's
 // leagues) read as one splash instead of flickering between two.
 let holds = 0;
@@ -47,7 +48,7 @@ export function useLoadingSplash(active: boolean) {
 const HIDE_DELAY_MS = 150;
 const FADE_OUT_MS = 400;
 
-export function LoadingSplash() {
+export function LoadingSplash({ wordmark }: { wordmark: string }) {
   const active = useSyncExternalStore(subscribe, getSnapshot);
   const [phase, setPhase] = useState<"shown" | "leaving" | "gone">(active ? "shown" : "gone");
 
@@ -84,7 +85,7 @@ export function LoadingSplash() {
           <Text component="span" inherit c="saddlebrown.7">
             infini
           </Text>
-          league
+          {wordmark}
         </span>
       </div>
     </div>

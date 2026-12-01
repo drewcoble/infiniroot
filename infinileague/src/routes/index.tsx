@@ -7,7 +7,7 @@ import { ActionIcon, Button, Group, SimpleGrid, Stack, Text } from "@mantine/cor
 import { ChevronRight, Plus, Trash2 } from "lucide-react";
 import { api } from "@infinidata/api";
 import { AppHeader } from "../components/AppHeader";
-import { useLoadingSplash } from "../components/LoadingSplash";
+import { useLoadingSplash } from "@shared/LoadingSplash";
 import { PageContainer } from "@shared/PageContainer";
 import { groupSeasonsByLeague } from "@shared/leagueGroups";
 import { RemoveLeagueModal } from "@shared/RemoveLeagueModal";

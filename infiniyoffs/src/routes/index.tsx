@@ -2,10 +2,11 @@ import { useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation } from "convex/react";
 import type { GenericId as Id } from "convex/values";
-import { Button, Center, Group, Loader, Modal, SimpleGrid, Stack, Text } from "@mantine/core";
+import { Button, Group, Modal, SimpleGrid, Stack, Text } from "@mantine/core";
 import { ChevronRight, Plus } from "lucide-react";
 import { api } from "@infinidata/api";
 import { AppHeader } from "../components/AppHeader";
+import { useLoadingSplash } from "@shared/LoadingSplash";
 import { PageContainer } from "@shared/PageContainer";
 import { groupSeasonsByLeague } from "@shared/leagueGroups";
 import glass from "@shared/glass/GlassMatchupCard.module.css";
@@ -41,6 +42,7 @@ function Dashboard() {
   const navigate = useNavigate();
   const { connect } = Route.useSearch();
   const seasonsList = useMySeasons();
+  useLoadingSplash(seasonsList === undefined);
   const setInYoffs = useMutation(api.infiniyoffs.leagues.setInYoffs);
   const [connecting, setConnecting] = useState<string | null>(null);
 
@@ -77,11 +79,8 @@ function Dashboard() {
     <PageContainer>
       <Stack gap="lg">
         <AppHeader />
-        {seasonsList === undefined ? (
-          <Center py="xl">
-            <Loader />
-          </Center>
-        ) : onYoffs.length === 0 ? (
+        {/* The full-screen splash covers the page while leagues load. */}
+        {seasonsList === undefined ? null : onYoffs.length === 0 ? (
           <Stack gap="md" py="xl" align="center">
             <Text c="dimmed" ta="center">
               Run custom playoffs for your league.
