@@ -1,4 +1,4 @@
-import { seedSlotOrder } from "@playoffRules/evaluate";
+import { inBracketOrder, seedSlotOrder } from "@playoffRules/evaluate";
 import { grandFinalWeekCounts } from "@playoffRules/doubleElim";
 import { serpentineSchedule } from "@playoffRules/serpentine";
 import { stageWeeks, type PlayoffFormat, type Stage, type TeamSource } from "@playoffRules/format";
@@ -186,10 +186,12 @@ function doubleElimPreview(
   stage.weeks.forEach((_, i) => {
     if (i === 0) {
       const field = [...labels];
-      const games: PreviewGame[] = [];
-      if (field.length % 2 === 1) games.push({ sides: [field.shift()!, null], bye: true });
-      while (field.length >= 2) games.push({ sides: [field.shift()!, field.pop()!] });
-      winners.push(games);
+      const bye: PreviewGame[] =
+        field.length % 2 === 1 ? [{ sides: [field.shift()!, null], bye: true }] : [];
+      const pairs: PreviewGame[] = [];
+      while (field.length >= 2) pairs.push({ sides: [field.shift()!, field.pop()!] });
+      // In a bracket's order, as the engine lists them.
+      winners.push([...bye, ...inBracketOrder(pairs)]);
     } else {
       winners.push(blanks(unbeaten));
     }

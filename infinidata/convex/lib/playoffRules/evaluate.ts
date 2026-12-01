@@ -795,7 +795,22 @@ function pairBestWorst(teams: string[], seedOf: (teamId: string) => number) {
   const byes = sorted.length % 2 === 1 ? [sorted.shift()!] : [];
   const pairs: [string, string][] = [];
   while (sorted.length >= 2) pairs.push([sorted.shift()!, sorted.pop()!]);
-  return { pairs, byes };
+  return { pairs: inBracketOrder(pairs), byes };
+}
+
+// Games listed best first (1 v 8, 2 v 7, 3 v 6, 4 v 5) put in a bracket's
+// order (1 v 8, 4 v 5, 3 v 6, 2 v 7) - where chalk winners would meet next
+// week sit side by side, the 2 seed at the far end from the 1.
+export function inBracketOrder<T>(bestFirst: T[]): T[] {
+  const count = bestFirst.length;
+  if (count < 3) return bestFirst;
+  const slots = seedSlotOrder(2 ** Math.ceil(Math.log2(count * 2)));
+  // Each game's place: where its better seed (its rank in the list) sits.
+  const place = (rank: number) => slots.indexOf(rank);
+  return bestFirst
+    .map((game, i) => ({ game, at: place(i + 1) }))
+    .sort((a, b) => a.at - b.at)
+    .map(({ game }) => game);
 }
 
 function evaluateDoubleElim(ctx: Ctx, stage: DoubleElimStage): StageResult {
