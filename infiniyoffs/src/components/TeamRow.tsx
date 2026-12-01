@@ -15,6 +15,8 @@ export interface TeamRowData {
   isMine: boolean;
   nameBadges?: ReactNode;
   primary?: string;
+  // In the primary's spot instead, e.g. a playoff status badge.
+  primaryBadge?: ReactNode;
   secondaryLeft?: ReactNode;
   secondaryRight?: ReactNode;
   // Spoken in place of the visible second row.
@@ -60,10 +62,16 @@ export function TeamRow({ data }: { data: TeamRowData }) {
           <span className={classes.name}>{data.name}</span>
           {data.nameBadges}
         </div>
-        {data.primary !== undefined && (
-          <div className={`${classes.widePoints} ${classes.points}`} aria-hidden>
-            {data.primary}
+        {data.primaryBadge !== undefined ? (
+          <div className={classes.widePoints} aria-hidden>
+            {data.primaryBadge}
           </div>
+        ) : (
+          data.primary !== undefined && (
+            <div className={`${classes.widePoints} ${classes.points}`} aria-hidden>
+              {data.primary}
+            </div>
+          )
         )}
         {data.secondaryLeft !== undefined && (
           <div className={`${classes.wideDetail} ${classes.teamCardSecondary}`} aria-hidden>

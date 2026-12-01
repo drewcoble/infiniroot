@@ -6,6 +6,7 @@ import type { PlayoffFormat } from "@playoffRules/format";
 import { GlassSectionDivider } from "@shared/glass/GlassSectionDivider";
 import { GlassSegmented } from "@shared/glass/GlassSegmented";
 import classes from "@shared/glass/GlassMatchupCard.module.css";
+import { pillStyle } from "@shared/glass/pills";
 import { TeamRow } from "../../../components/TeamRow";
 import { TierPill } from "../../../components/TierPill";
 import { currentInput } from "../../../lib/engineInput";
@@ -329,7 +330,9 @@ function PlayoffList({
           rank: standing.seed,
           isMine: team?.isMine ?? false,
           ...(tier ? { nameBadges: <TierPill format={format} tier={tier} /> } : {}),
-          primary: status?.label ?? "",
+          ...(status
+            ? { primary: status.label, primaryBadge: <StatusPill status={status} /> }
+            : {}),
           secondaryLeft: <span className="num">{seasonLine}</span>,
           secondaryRight: <span className="num">{titleLine}</span>,
           summary: [status?.label, seasonLine, titleLine].filter(Boolean).join(", "),
@@ -363,4 +366,15 @@ function PlayoffList({
 // Just the champion left - no "Still alive" heading over them.
 function onlyChampion(alive: Standing[], statuses: Map<string, PlayoffStatus>): boolean {
   return alive.length === 1 && statuses.get(alive[0]!.teamId)?.champion === true;
+}
+
+// A playoff status as a glass badge: gold for the champion, green while
+// alive, gray once out.
+function StatusPill({ status }: { status: PlayoffStatus }) {
+  const color = status.champion ? "yellow" : status.alive ? "green" : "gray";
+  return (
+    <span className={classes.pill} style={pillStyle(color)}>
+      {status.label}
+    </span>
+  );
 }
