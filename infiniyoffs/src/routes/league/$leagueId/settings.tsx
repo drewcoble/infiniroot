@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, Navigate, useNavigate } from "@tanstack/react-router";
 import { useMutation } from "convex/react";
 import type { GenericId as Id } from "convex/values";
 import { Alert, Button, Center, Group, Loader, Stack, Text } from "@mantine/core";
@@ -29,10 +29,10 @@ export const Route = createFileRoute("/league/$leagueId/settings")({
   component: SettingsPage,
 });
 
-// The league's playoff rules in plain words for everyone ("Rules" in the
-// tabs for members); the commissioner also gets the playoff type, its
-// settings card by card, hand-set groups and matchups for each group
-// stage, and the member invites. A bracket preview sits at the bottom.
+// The commissioner's settings (the tab only shows for them): the rules in
+// plain words, the playoff type, its settings card by card, the seeds,
+// hand-set groups and matchups for each group stage, and the member
+// invites. A bracket preview sits at the bottom.
 function SettingsPage() {
   const { leagueId } = Route.useParams();
   const seasonId = leagueId as Id<"seasons">;
@@ -70,13 +70,16 @@ function SettingsPage() {
     </div>
   );
 
-  if (!viewer?.isCommissioner) {
+  // The commissioner's only - anyone else lands on the league.
+  if (viewer === undefined) {
     return (
-      <Stack gap="md">
-        {summary}
-        <FormatPreview format={format} teamCount={data.teams.length} unsaved={false} aboveNav />
-      </Stack>
+      <Center py="xl">
+        <Loader />
+      </Center>
     );
+  }
+  if (!viewer?.isCommissioner) {
+    return <Navigate to="/league/$leagueId" params={{ leagueId }} replace />;
   }
   return (
     <CommissionerSettings

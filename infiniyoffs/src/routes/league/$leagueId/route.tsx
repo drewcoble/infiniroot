@@ -75,13 +75,18 @@ function LeagueLayout() {
       to: "/league/$leagueId/matchup",
       params: { leagueId },
     },
-    {
-      value: "settings",
-      label: viewer?.isCommissioner ? "Settings" : "Rules",
-      icon: Settings,
-      to: "/league/$leagueId/settings",
-      params: { leagueId },
-    },
+    // Settings is the commissioner's (owner or co-manager) only.
+    ...(viewer?.isCommissioner
+      ? [
+          {
+            value: "settings" as const,
+            label: "Settings",
+            icon: Settings,
+            to: "/league/$leagueId/settings",
+            params: { leagueId },
+          },
+        ]
+      : []),
   ];
 
   const leaf = location.pathname.replace(`/league/${leagueId}`, "").replace(/^\/|\/$/g, "");
