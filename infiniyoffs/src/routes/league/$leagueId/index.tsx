@@ -282,8 +282,8 @@ function ProjectedList({
   return <Rows rows={rows} data={data} format={format} />;
 }
 
-// The playoffs under way: the champion, then every team still alive by
-// title odds, then everyone who's out, by seed. Each row says where the
+// The playoffs under way: every team still alive by status, then seed,
+// then everyone who's out, by seed. Each row says where the
 // team is (or went out); the alive show their title odds.
 function PlayoffList({
   data,
@@ -304,11 +304,18 @@ function PlayoffList({
   const title = (teamId: string) => oddsByTeam.get(teamId)?.title ?? 0;
   const byStatus = (alive: boolean) =>
     standings.filter((row) => (statuses.get(row.teamId)?.alive ?? false) === alive);
+  // By status - the champion, the final, a double elimination's winners
+  // then losers, anyone else alive - then by seed.
+  const statusRank = (teamId: string) => {
+    const status = statuses.get(teamId);
+    if (status?.champion) return 0;
+    if (status?.label === "Final") return 1;
+    if (status?.side === "winners") return 2;
+    if (status?.side === "losers") return 3;
+    return 4;
+  };
   const alive = byStatus(true).sort(
-    (a, b) =>
-      Number(statuses.get(b.teamId)?.champion) - Number(statuses.get(a.teamId)?.champion) ||
-      title(b.teamId) - title(a.teamId) ||
-      a.seed - b.seed,
+    (a, b) => statusRank(a.teamId) - statusRank(b.teamId) || a.seed - b.seed,
   );
   const out = byStatus(false);
 
