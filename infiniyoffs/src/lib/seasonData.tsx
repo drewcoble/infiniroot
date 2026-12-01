@@ -6,6 +6,8 @@ import { api } from "@infinidata/api";
 import { getErrorMessage } from "@shared/errors";
 import { withCurrentPresetKind, type PlayoffFormat } from "@playoffRules/format";
 import { isGameFinal, useNow, type WeekGame } from "@shared/league/lib/liveGames";
+import { rowGameState } from "@shared/league/lib/matchupCardData";
+import { isSideFinal } from "@shared/league/lib/matchupSummary";
 import { useWeekLineups } from "../hooks/useWeekLineups";
 import { platformFormat } from "./platformFormat";
 
@@ -109,9 +111,10 @@ export function useSeasonData(): SeasonDataValue {
   return useContext(SeasonDataContext);
 }
 
-// This week's teams whose every starter has played - read from their
-// lineups and the NFL games' status, refreshed with the league's data once
-// any game this week is over. Null while there's nothing to add.
+// This week's teams whose every starter has played - the Matchup tab's
+// "Final" for their side, from their lineups and the NFL games' status,
+// refreshed with the league's data once any game this week is over. Null
+// while there's nothing to add.
 function useDoneWeeks(
   seasonId: Id<"seasons">,
   data: SeasonData | undefined,
@@ -133,21 +136,15 @@ function useDoneWeeks(
   return useMemo(() => {
     if (!data || !week || !weekGames || !lineups) return null;
     const gameOf = new Map(weekGames.map((game) => [game.team, game]));
-    const allOver = weekGames.every((game) => isGameFinal(game, now));
     const done: Record<string, number[]> = {};
     for (const team of data.teams) {
       if (data.points[team.teamId]?.[Number(week)] === undefined) continue;
-      const starters = (lineups.get(team.teamId) ?? []).filter(
-        (row) => row.fpid !== undefined && row.slot !== "BENCH",
-      );
-      // A starter on a bye, or with no team, has nothing left to play.
-      const over = starters.length
-        ? starters.every((row) => {
-            const game = row.team ? gameOf.get(row.team) : undefined;
-            return !game || isGameFinal(game, now);
-          })
-        : allOver;
-      if (over) done[team.teamId] = [Number(week)];
+      // The Matchup tab's own "Final" (no starter live or still to play),
+      // so a game settles here exactly when its header says Final.
+      const rows = lineups.get(team.teamId);
+      if (rows && isSideFinal(rows, (row) => rowGameState(row, gameOf, now))) {
+        done[team.teamId] = [Number(week)];
+      }
     }
     return done;
   }, [data, week, weekGames, lineups, now]);

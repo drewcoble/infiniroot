@@ -1,4 +1,4 @@
-import type { GlassMatchupCardData } from "../components/cards/cardShared";
+import type { GameState, GlassMatchupCardData } from "../components/cards/cardShared";
 import type { RosVorRow, SlotLabel, TeamRosterRow } from "../types/season";
 import { matchupGradeFor, type MatchupGrades } from "./matchupDifficulty";
 import {
@@ -44,30 +44,43 @@ export function toMatchupCardData(
     ...(seasonPositionRank !== undefined ? { seasonPositionRank } : {}),
   };
 
+  const gameState = rowGameState(row, gamesByTeam, now);
   if (!gamesByTeam || gamesByTeam.size === 0 || !row.team) {
-    return { ...base, matchup: row.team ?? "", gameState: "pre" };
+    return { ...base, matchup: row.team ?? "", gameState };
   }
   const game = gamesByTeam.get(row.team);
-  if (!game) return { ...base, matchup: "BYE", gameState: "bye" };
+  if (!game) return { ...base, matchup: "BYE", gameState };
 
   const matchup = formatMatchup(game);
   const status = formatGameStatus(game, now);
   const matchupGrade = row.position ? matchupGradeFor(matchupGrades, game.opponent, row.position) : undefined;
   if (matchupGrade) base = { ...base, matchupGrade };
-  // IR players don't play even when their team does - shown like a bye
-  // (dimmed, no points or meter), same "no live emphasis for IR" rule the
-  // old cards had, with the real game line kept for context.
-  if (row.slot === "IR") return { ...base, matchup, status, gameState: "bye" };
-  if (isGameInProgress(game, now)) {
+  if (gameState === "live") {
     return {
       ...base,
       matchup,
       status,
-      gameState: "live",
+      gameState,
       liveProjectedPoints: liveProjection(row, remainingFraction(game, now)),
     };
   }
-  return { ...base, matchup, status, gameState: isGameFinal(game, now) ? "final" : "pre" };
+  return { ...base, matchup, status, gameState };
+}
+
+// A player's game this week: still to play (or no games loaded yet), live,
+// final, or a bye. IR players don't play even when their team does - a
+// bye, same "no live emphasis for IR" rule the old cards had. The card's
+// state, and what matchupSummary.ts's isSideFinal counts.
+export function rowGameState(
+  row: TeamRosterRow,
+  gamesByTeam: Map<string, WeekGame> | undefined,
+  now: number,
+): GameState {
+  if (!gamesByTeam || gamesByTeam.size === 0 || !row.team) return "pre";
+  const game = gamesByTeam.get(row.team);
+  if (!game || row.slot === "IR") return "bye";
+  if (isGameInProgress(game, now)) return "live";
+  return isGameFinal(game, now) ? "final" : "pre";
 }
 
 // Short label for a roster slot, as shown on the glass slot chips.

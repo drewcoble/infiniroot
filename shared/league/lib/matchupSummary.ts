@@ -24,6 +24,27 @@ export function isStarter(row: TeamRosterRow): boolean {
   return row.slot !== undefined && STARTER_SLOTS.has(row.slot);
 }
 
+// Each starter's game state (see matchupCardData.ts's rowGameState).
+export function starterGameStates(
+  rows: TeamRosterRow[] | undefined,
+  gameStateFor: (row: TeamRosterRow) => GameState,
+): GameState[] {
+  return (rows ?? [])
+    .filter((row) => row.fpid !== undefined && row.slot && STARTER_SLOTS.has(row.slot))
+    .map(gameStateFor);
+}
+
+// A side's done for the week: no starter live or still to play - what the
+// matchup header shows as "Final", and when yoffs settles its game.
+export function isSideFinal(
+  rows: TeamRosterRow[] | undefined,
+  gameStateFor: (row: TeamRosterRow) => GameState,
+): boolean {
+  return starterGameStates(rows, gameStateFor).every(
+    (state) => state !== "live" && state !== "pre",
+  );
+}
+
 export function sumStarterPoints(
   rows: TeamRosterRow[] | undefined,
   pointsFor: (row: TeamRosterRow) => number,
@@ -70,9 +91,7 @@ export function matchupHeaderTeam(
   // optimalProjectedPoints) - absent hides it.
   optimalPoints?: number | null | undefined,
 ): MatchupHeaderTeam {
-  const states = (rows ?? [])
-    .filter((row) => row.fpid !== undefined && row.slot && STARTER_SLOTS.has(row.slot))
-    .map(gameStateFor);
+  const states = starterGameStates(rows, gameStateFor);
   const liveCount = states.filter((state) => state === "live").length;
   const toPlayCount = states.filter((state) => state === "pre").length;
   return {
