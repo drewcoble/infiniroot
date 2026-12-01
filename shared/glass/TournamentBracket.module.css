@@ -197,11 +197,20 @@
   font-weight: 600;
 }
 
+/* A team's score - the matchup scoreboard's dot-matrix font. */
 .points {
   flex-shrink: 0;
-  font-family: var(--font-numeric);
+  font-family: var(--font-scoreboard);
+  font-weight: var(--font-scoreboard-weight);
   font-size: 14px;
-  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The "." - the font centers it in a full-width monospace cell, leaving
+   wide gaps either side; pulled in like the matchup header's. */
+.scorePoint {
+  margin-left: -0.25em;
+  margin-right: -0.1em;
 }
 
 /* Decided game: the winner stays bright, the loser recedes. */

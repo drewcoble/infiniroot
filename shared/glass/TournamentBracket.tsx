@@ -125,10 +125,25 @@ function EntrantRow({
         <span className={classes.byeNote}>{note}</span>
       ) : (
         entrant.points !== null && (
-          <span className={classes.points}>{entrant.points.toFixed(2)}</span>
+          <span className={classes.points}>
+            <Score value={entrant.points} />
+          </span>
         )
       )}
     </div>
+  );
+}
+
+// A team's score in the scoreboard font: the "." pulled in tight, as in
+// the matchup header, but the decimals full size - small text here.
+function Score({ value }: { value: number }) {
+  const [whole, fraction] = value.toFixed(2).split(".");
+  return (
+    <>
+      {whole}
+      <span className={classes.scorePoint}>.</span>
+      {fraction}
+    </>
   );
 }
 
