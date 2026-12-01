@@ -55,7 +55,6 @@ export function LeagueMatchups({
   }
 
   const standingByTeam = new Map(standings.map((row) => [row.teamId, row]));
-  const isFutureWeek = currentWeek !== null && Number(week) > Number(currentWeek);
   const isSelf = (teamId: string) => standingByTeam.get(teamId)?.isSelf ?? false;
   // Your own matchup first, with your team on the left like the Mine view.
   const ordered = pairings
@@ -104,7 +103,6 @@ export function LeagueMatchups({
             weekComplete={weekComplete}
             weekRankByFpid={weekRankByFpid}
             headToHead
-            showOptimal={isFutureWeek}
           />
         );
       })}
