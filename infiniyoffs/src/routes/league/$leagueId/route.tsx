@@ -6,6 +6,7 @@ import type { LucideIcon } from "lucide-react";
 import { LayoutList, Settings, Ticket, Trophy } from "lucide-react";
 import { AppHeader } from "../../../components/AppHeader";
 import { BottomNav } from "@shared/BottomNav";
+import { useLoadingSplash } from "@shared/LoadingSplash";
 import { PageContainer } from "@shared/PageContainer";
 import { useMyViewer } from "../../../hooks/useMyViewer";
 import { useMySeasons } from "../../../hooks/useMySeasons";
@@ -51,6 +52,8 @@ function LeagueLayout() {
   const seasonId = leagueId as Id<"seasons">;
   const location = useLocation();
   const viewer = useMyViewer(seasonId);
+  // Who the viewer is in this league, before anything's shown.
+  useLoadingSplash(viewer === undefined);
   const needsSetup = useMySeasons()?.find((s) => s._id === leagueId)?.needsSetup ?? false;
 
   const tabs: TabItem[] = [

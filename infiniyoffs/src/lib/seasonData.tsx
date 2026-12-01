@@ -4,6 +4,7 @@ import type { FunctionReturnType } from "convex/server";
 import type { GenericId as Id } from "convex/values";
 import { api } from "@infinidata/api";
 import { getErrorMessage } from "@shared/errors";
+import { useLoadingSplash } from "@shared/LoadingSplash";
 import { withCurrentPresetKind, type PlayoffFormat } from "@playoffRules/format";
 import { isGameFinal, useNow, type WeekGame } from "@shared/league/lib/liveGames";
 import { rowGameState } from "@shared/league/lib/matchupCardData";
@@ -86,6 +87,9 @@ export function SeasonDataProvider({
     };
   }, [seasonId, isAuthenticated, getSeasonData, refreshIfStale]);
 
+  // The full-screen splash stays up through the league's first load, so it
+  // lifts once onto a ready page instead of onto a spinner.
+  useLoadingSplash((data === undefined || rules === undefined) && error === null);
   const doneWeeks = useDoneWeeks(seasonId, data, isAuthenticated);
   const withDone = useMemo(
     () => (data && doneWeeks ? { ...data, doneWeeks } : data),
