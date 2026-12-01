@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Box, Center, Loader, Stack, Tabs } from "@mantine/core";
+import { Box, Center, Loader, Stack, Tabs, Title } from "@mantine/core";
 import { createFileRoute, Link, Navigate, Outlet, useLocation } from "@tanstack/react-router";
 import type { GenericId as Id } from "convex/values";
 import type { LucideIcon } from "lucide-react";
@@ -87,6 +87,7 @@ function LeagueLayout() {
   const leaf = location.pathname.replace(`/league/${leagueId}`, "").replace(/^\/|\/$/g, "");
   const activeValue: TabValue | undefined =
     leaf === "" ? "picture" : tabs.find((tab) => tab.value === leaf)?.value;
+  const activeTab = tabs.find((tab) => tab.value === activeValue);
   // The setup flow takes the whole page - no tabs - and a league still
   // being set up opens on it.
   const inSetup = leaf === "setup";
@@ -119,6 +120,8 @@ function LeagueLayout() {
             </Tabs.List>
           </Tabs>
         </Box>
+        {/* Every tab's title is its tab's name. */}
+        {!inSetup && activeTab && <Title order={3}>{activeTab.label}</Title>}
         {viewer === undefined ? (
           <Center py="xl">
             <Loader />
