@@ -3,7 +3,7 @@ import { Box, Center, Loader, Stack, Tabs, Title } from "@mantine/core";
 import { createFileRoute, Link, Navigate, Outlet, useLocation } from "@tanstack/react-router";
 import type { GenericId as Id } from "convex/values";
 import type { LucideIcon } from "lucide-react";
-import { GitFork, Settings, Ticket, Trophy } from "lucide-react";
+import { LayoutList, Settings, Ticket, Trophy } from "lucide-react";
 import { AppHeader } from "../../../components/AppHeader";
 import { BottomNav } from "@shared/BottomNav";
 import { PageContainer } from "@shared/PageContainer";
@@ -56,15 +56,15 @@ function LeagueLayout() {
   const tabs: TabItem[] = [
     {
       value: "picture",
-      label: "Picture",
-      icon: Trophy,
+      label: "Teams",
+      icon: LayoutList,
       to: "/league/$leagueId",
       params: { leagueId },
     },
     {
       value: "bracket",
-      label: "Bracket",
-      icon: GitFork,
+      label: "Yoffs",
+      icon: Trophy,
       to: "/league/$leagueId/bracket",
       params: { leagueId },
     },

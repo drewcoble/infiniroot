@@ -2,7 +2,7 @@ import type { GameResult, PlayoffState, StageResult } from "@playoffRules/evalua
 import type { PlayoffFormat, Stage } from "@playoffRules/format";
 
 // Where each team stands once the playoffs are set: still alive (and in
-// what) or out - for the Picture tab's playoff view. Each stage works out
+// what) or out - for the Teams tab's playoff view. Each stage works out
 // where a team went out too, but every team out shows as just "Out".
 
 export interface PlayoffStatus {
