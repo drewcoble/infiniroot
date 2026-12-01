@@ -88,7 +88,7 @@ export function weekPairings(
   return pairings.length ? pairings : null;
 }
 
-// A double elimination's Royal Rumble field, if `week` is its Rumble and
+// A double elimination's InfiniRumble field, if `week` is its Rumble and
 // the field is set - every team plays everyone, so there are no pairings.
 export function rumbleField(
   format: PlayoffFormat,
@@ -96,16 +96,20 @@ export function rumbleField(
   week: number,
 ): string[] | null {
   for (const stage of format.stages) {
-    if (stage.kind !== "doubleElim" || stage.rumbleWeek !== week) continue;
+    if (stage.kind !== "doubleElim" || stage.ending === "grandFinal") continue;
+    if (stage.rumbleWeek !== week) continue;
     const rumble = state.stages[stage.id]?.doubleElim?.rumble;
     return rumble ? rumble.entries.map((entry) => entry.teamId) : null;
   }
   return null;
 }
 
-// Whether `week` is a Royal Rumble week, field set or not.
+// Whether `week` is an InfiniRumble week, field set or not.
 export function isRumbleWeek(format: PlayoffFormat, week: number): boolean {
-  return format.stages.some((stage) => stage.kind === "doubleElim" && stage.rumbleWeek === week);
+  return format.stages.some(
+    (stage) =>
+      stage.kind === "doubleElim" && stage.ending !== "grandFinal" && stage.rumbleWeek === week,
+  );
 }
 
 // The matchup header's standings line, from the league's own standings

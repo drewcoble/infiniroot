@@ -1,4 +1,9 @@
-import { useLayoutEffect, useRef, type CSSProperties } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import { Stack } from "@mantine/core";
 import { Trophy } from "lucide-react";
 import { TeamLogo } from "./TeamLogo";
@@ -43,7 +48,7 @@ export interface BracketTournament {
 }
 
 // A column after the bracket's rounds, outside the bracket's game tree -
-// a double elimination's Royal Rumble (any number of teams in one game)
+// a double elimination's InfiniRumble (any number of teams in one game)
 // and final. No connector lines into it.
 export interface BracketExtraColumn {
   key: string;
@@ -52,6 +57,8 @@ export interface BracketExtraColumn {
   games: { id: string; entrants: BracketEntrant[]; winnerTeamId: string | null }[];
   // A line under the column's games.
   caption?: string | undefined;
+  // An extra class on its game cards, e.g. a title game's color.
+  className?: string | undefined;
 }
 
 // Brackets that swipe together (a double elimination's winners and
@@ -118,10 +125,25 @@ function EntrantRow({
         <span className={classes.byeNote}>{note}</span>
       ) : (
         entrant.points !== null && (
-          <span className={classes.points}>{entrant.points.toFixed(2)}</span>
+          <span className={classes.points}>
+            <Score value={entrant.points} />
+          </span>
         )
       )}
     </div>
+  );
+}
+
+// A team's score in the scoreboard font: the "." pulled in tight, as in
+// the matchup header, but the decimals full size - small text here.
+function Score({ value }: { value: number }) {
+  const [whole, fraction] = value.toFixed(2).split(".");
+  return (
+    <>
+      {whole}
+      <span className={classes.scorePoint}>.</span>
+      {fraction}
+    </>
   );
 }
 
@@ -186,6 +208,8 @@ export function TournamentBracket({
   leadingColumns = [],
   extraColumns = [],
   sync,
+  gameClassName,
+  onGamePress,
 }: {
   tournament: BracketTournament;
   teams: ReadonlyMap<string, BracketTeam>;
@@ -195,7 +219,29 @@ export function TournamentBracket({
   leadingColumns?: BracketExtraColumn[];
   extraColumns?: BracketExtraColumn[];
   sync?: BracketSync | undefined;
+  // An extra class on round `index`'s game cards (0 = round 1) - a
+  // double elimination colors its sides.
+  gameClassName?: ((index: number) => string | undefined) | undefined;
+  // Makes each game with a known team a link - yoffs opens it on its
+  // Matchup tab. Given the game's teams (null for one not known yet) and
+  // its weeks.
+  onGamePress?: ((teamIds: (string | null)[], weeks: number[]) => void) | undefined;
 }) {
+  // A game card's props: pressable when there's a team to open it by.
+  const pressable = (entrants: BracketEntrant[], weeks: number[]) => {
+    const teamIds = entrants.map((entrant) => entrant.teamId);
+    if (!onGamePress || teamIds.every((id) => id === null)) return {};
+    const press = () => onGamePress(teamIds, weeks);
+    return {
+      role: "link",
+      tabIndex: 0,
+      onClick: press,
+      onKeyDown: (event: ReactKeyboardEvent) => {
+        if (event.key === "Enter") press();
+      },
+      style: { cursor: "pointer" },
+    };
+  };
   const lead = leadingColumns.length;
   const gamesById = new Map(
     tournament.rounds.flatMap((round) => round.games.map((game) => [game.id, game] as const)),
@@ -278,7 +324,10 @@ export function TournamentBracket({
   }, []);
 
   // A column outside the game tree (leading or trailing) at column index r.
-  const renderExtra = (column: BracketExtraColumn, r: number) => (
+  // Its games sit where a next round's would - in view, the first at the
+  // top, like the round in view - and `joinNext` draws the connector on into
+  // the next column's first game.
+  const renderExtra = (column: BracketExtraColumn, r: number, joinNext: boolean) => (
     <div
       key={column.key}
       ref={(element) => {
@@ -291,21 +340,41 @@ export function TournamentBracket({
       <div className={`${glass.sectionLabel} ${classes.columnLabel}`}>
         {column.name} · {weeksLabel(column.weeks)}
       </div>
-      <div className={`${classes.track} ${classes.extraTrack}`}>
-        {column.games.map((game) => (
-          <div key={game.id} className={`${glass.card} ${classes.game}`}>
-            {game.entrants.map((entrant, index) => (
-              <EntrantRow
-                key={index}
-                entrant={entrant}
-                game={game}
-                teams={teams}
-                {...(entrant.note !== undefined ? { note: entrant.note } : {})}
-              />
-            ))}
+      <div className={classes.track}>
+        {column.games.map((game, g) => (
+          <div
+            key={game.id}
+            className={`${classes.slot} ${classes.extraSlot}`}
+            style={{ "--c": g + 0.5 } as CSSProperties}
+          >
+            <div
+              className={[glass.card, classes.game, column.className].filter(Boolean).join(" ")}
+              {...pressable(game.entrants, column.weeks)}
+            >
+              {game.entrants.map((entrant, index) => (
+                <EntrantRow
+                  key={index}
+                  entrant={entrant}
+                  game={game}
+                  teams={teams}
+                  {...(entrant.note !== undefined ? { note: entrant.note } : {})}
+                />
+              ))}
+            </div>
+            {g === column.games.length - 1 && column.caption && (
+              <div className={classes.note}>{column.caption}</div>
+            )}
           </div>
         ))}
-        {column.caption && <div className={classes.note}>{column.caption}</div>}
+        {column.games.length === 0 && column.caption && (
+          <div
+            className={`${classes.slot} ${classes.extraSlot}`}
+            style={{ "--c": 0.5 } as CSSProperties}
+          >
+            <div className={classes.note}>{column.caption}</div>
+          </div>
+        )}
+        {joinNext && column.games.length > 0 && <JoinOn />}
       </div>
     </div>
   );
@@ -327,7 +396,7 @@ export function TournamentBracket({
         className={classes.scroller}
         style={{ "--first-round-slots": firstRoundSlots } as CSSProperties}
       >
-        {leadingColumns.map((column, i) => renderExtra(column, i))}
+        {leadingColumns.map((column, i) => renderExtra(column, i, false))}
         {tournament.rounds.map((round, r) => {
           const slots = layout[r] ?? [];
           const isLast = r === tournament.rounds.length - 1;
@@ -363,7 +432,12 @@ export function TournamentBracket({
                           />
                         </div>
                       ) : (
-                        <div className={`${glass.card} ${classes.game}`}>
+                        <div
+                          className={[glass.card, classes.game, gameClassName?.(r)]
+                            .filter(Boolean)
+                            .join(" ")}
+                          {...pressable(slot.game.entrants, round.weeks)}
+                        >
                           {slot.game.entrants.map((entrant, index) => (
                             <EntrantRow
                               key={index}
@@ -379,6 +453,7 @@ export function TournamentBracket({
                 )}
                 {/* Each pair's connector: out of both spots, joined in the
                     gap, on into the next round's game level between them. */}
+                {isLast && (extraColumns[0]?.games.length ?? 0) > 0 && <JoinOn />}
                 {!isLast &&
                   pairs.map((q) => (
                     <div
@@ -388,7 +463,19 @@ export function TournamentBracket({
                     >
                       {slots[2 * q] && <span className={classes.joinTop} />}
                       {slots[2 * q + 1] && <span className={classes.joinBottom} />}
-                      <span className={classes.joinVertical} />
+                      {/* Both spots: the full drop between them. Just one (a
+                          losers' round's game, its other team dropping in
+                          from the winners' side): only its half, so nothing
+                          hangs off toward the empty spot. */}
+                      <span
+                        className={[
+                          classes.joinVertical,
+                          !slots[2 * q + 1] && classes.joinHalf,
+                          !slots[2 * q] && classes.joinHalfLow,
+                        ]
+                          .filter(Boolean)
+                          .join(" ")}
+                      />
                       <span className={classes.joinInto} />
                     </div>
                   ))}
@@ -397,9 +484,26 @@ export function TournamentBracket({
           );
         })}
         {extraColumns.map((column, i) =>
-          renderExtra(column, lead + tournament.rounds.length + i),
+          renderExtra(
+            column,
+            lead + tournament.rounds.length + i,
+            (extraColumns[i + 1]?.games.length ?? 0) > 0,
+          ),
         )}
       </div>
     </Stack>
+  );
+}
+
+// A single game's connector on into the next column's first game: out of
+// it, down half its spacing in the gap, and across - level with where the
+// next column (spaced twice as wide) puts its first game.
+function JoinOn() {
+  return (
+    <div className={classes.join} style={{ "--c": 0.5 } as CSSProperties}>
+      <span className={classes.joinTop} />
+      <span className={`${classes.joinVertical} ${classes.joinHalf}`} />
+      <span className={classes.joinInto} />
+    </div>
   );
 }

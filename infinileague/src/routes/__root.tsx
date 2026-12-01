@@ -10,7 +10,7 @@ import { AuthPanel } from "@shared/AuthPanel";
 import { PageContainer } from "@shared/PageContainer";
 import { RouteErrorFallback } from "@shared/RouteErrorFallback";
 import { SignedOutHeader } from "@shared/SignedOutHeader";
-import { LoadingSplash, useLoadingSplash } from "../components/LoadingSplash";
+import { LoadingSplash, useLoadingSplash } from "@shared/LoadingSplash";
 
 export const Route = createRootRoute({
   component: RootComponent,
@@ -32,7 +32,7 @@ function RootComponent() {
   return (
     <>
       <RootContent isLoading={isLoading} isAuthenticated={isAuthenticated} />
-      <LoadingSplash />
+      <LoadingSplash wordmark="league" />
     </>
   );
 }

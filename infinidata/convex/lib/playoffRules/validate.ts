@@ -1,3 +1,4 @@
+import { isPowerOfTwo } from "./doubleElim";
 import {
   stageWeeks,
   type GroupStage,
@@ -80,6 +81,21 @@ export function formatProblem(format: PlayoffFormat, teamCount: number): string 
     if (weeks.length === 0 || !weeks.every(isWeek)) return `${stage.name}: weeks must be 1-18.`;
     if (weeks.some((week) => week <= format.regularSeasonEndWeek)) {
       return `${stage.name} can't start before the regular season ends.`;
+    }
+    if (stage.kind === "doubleElim" && stage.ending === "grandFinal") {
+      const fieldSize = sources.reduce(
+        (count, source) =>
+          count +
+          (source.from === "seeds"
+            ? source.lastSeed - source.firstSeed + 1
+            : "count" in source
+              ? source.count
+              : 0),
+        0,
+      );
+      if (!isPowerOfTwo(fieldSize)) {
+        return `${stage.name}: a grand-final double elimination needs 4, 8 or 16 teams.`;
+      }
     }
     if (stage.kind === "groups" && stage.formation.kind === "matchupDraft") {
       const formation = stage.formation;

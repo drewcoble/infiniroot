@@ -1,7 +1,8 @@
 import { v } from "convex/values";
-import { mutation, query } from "../_generated/server";
-import type { Doc } from "../_generated/dataModel";
+import { mutation, query, type MutationCtx } from "../_generated/server";
+import type { Doc, Id } from "../_generated/dataModel";
 import { requireSeasonViewer } from "../lib/access";
+import { keepsDraft, keepsManualGroups, sameFormat } from "../lib/playoffRules/carryOver";
 import type { ManualGroups, PlayoffFormat } from "../lib/playoffRules/format";
 import { formatProblem, manualGroupsProblem } from "../lib/playoffRules/validate";
 
@@ -13,6 +14,8 @@ export interface PlayoffRules {
   drafts: Doc<"playoffDrafts">[];
   // Group stages the commissioner set by hand.
   manualGroups: Doc<"playoffManualGroups">[];
+  // The commissioner's seeds, best first - null for the standings'.
+  seedOrder: Id<"seasonTeams">[] | null;
 }
 
 // The league's format and drafts - a live query, so a rules edit or a
@@ -40,41 +43,99 @@ export const getRules = query({
       updatedAt: settings?.formatUpdatedAt ?? null,
       drafts,
       manualGroups,
+      seedOrder: settings?.seedOrder ?? null,
     };
   },
 });
 
-// Commissioner only. Null goes back to the platform's playoffs. A changed
-// format discards any draft already under way and any hand-set groups,
-// since their drafters, weeks or teams may no longer hold.
-export const setFormat = mutation({
-  args: { seasonId: v.id("seasons"), format: v.union(v.any(), v.null()) },
+// Commissioner only: the seeds by hand, best first - every team in the
+// league once - or null to go back to the standings.
+export const setSeedOrder = mutation({
+  args: { seasonId: v.id("seasons"), order: v.union(v.array(v.id("seasonTeams")), v.null()) },
   handler: async (ctx, args): Promise<void> => {
-    const { season, isCommissioner } = await requireSeasonViewer(ctx, args.seasonId);
-    if (!isCommissioner) throw new Error("Only the commissioner can change the playoff rules.");
-    const format = args.format as PlayoffFormat | null;
-    if (format) {
-      const problem = formatProblem(format, season.teamCount);
-      if (problem) throw new Error(problem);
+    const { isCommissioner } = await requireSeasonViewer(ctx, args.seasonId);
+    if (!isCommissioner) throw new Error("Only the commissioner can set the seeds.");
+    if (args.order) {
+      const teams = await ctx.db
+        .query("seasonTeams")
+        .withIndex("by_season", (q) => q.eq("seasonId", args.seasonId))
+        .collect();
+      const ids = new Set(teams.map((team) => team._id as string));
+      const given = new Set(args.order as string[]);
+      if (given.size !== args.order.length || given.size !== ids.size) {
+        throw new Error("Seed every team in the league once.");
+      }
+      if ([...given].some((id) => !ids.has(id))) throw new Error("A team isn't in this league.");
     }
     const settings = await ctx.db
       .query("playoffSettings")
       .withIndex("by_season", (q) => q.eq("seasonId", args.seasonId))
       .unique();
-    const patch = { format: format ?? undefined, formatUpdatedAt: Date.now() };
+    const patch = { seedOrder: args.order ?? undefined };
     if (settings) await ctx.db.patch(settings._id, patch);
-    else await ctx.db.insert("playoffSettings", { seasonId: args.seasonId, ...patch });
-
+    else if (args.order) {
+      await ctx.db.insert("playoffSettings", { seasonId: args.seasonId, seedOrder: args.order });
+    }
+    // A matchup draft nobody's started yet reopens with the new seeds'
+    // drafters; one under way stays as it is.
     const drafts = await ctx.db
       .query("playoffDrafts")
       .withIndex("by_season_stage", (q) => q.eq("seasonId", args.seasonId))
       .collect();
-    for (const draft of drafts) await ctx.db.delete(draft._id);
-    const manualGroups = await ctx.db
-      .query("playoffManualGroups")
-      .withIndex("by_season_stage", (q) => q.eq("seasonId", args.seasonId))
-      .collect();
-    for (const row of manualGroups) await ctx.db.delete(row._id);
+    for (const draft of drafts) {
+      const started = draft.slots.length + draft.picks.length + draft.rematches.length > 0;
+      if (!started) await ctx.db.delete(draft._id);
+    }
+  },
+});
+
+// Saves the league's format. Null goes back to the platform's playoffs.
+// Saving the same format changes nothing; otherwise a draft under way or
+// hand-set groups are discarded only when the change moves their group
+// stage (see lib/playoffRules/carryOver.ts). The caller checks the
+// commissioner.
+export async function applyFormat(
+  ctx: MutationCtx,
+  season: Doc<"seasons">,
+  format: PlayoffFormat | null,
+): Promise<void> {
+  if (format) {
+    const problem = formatProblem(format, season.teamCount);
+    if (problem) throw new Error(problem);
+  }
+  const settings = await ctx.db
+    .query("playoffSettings")
+    .withIndex("by_season", (q) => q.eq("seasonId", season._id))
+    .unique();
+  const prev = (settings?.format as PlayoffFormat | undefined) ?? null;
+  if (sameFormat(prev, format)) return;
+  const patch = { format: format ?? undefined, formatUpdatedAt: Date.now() };
+  if (settings) await ctx.db.patch(settings._id, patch);
+  else await ctx.db.insert("playoffSettings", { seasonId: season._id, ...patch });
+
+  const drafts = await ctx.db
+    .query("playoffDrafts")
+    .withIndex("by_season_stage", (q) => q.eq("seasonId", season._id))
+    .collect();
+  for (const draft of drafts) {
+    if (!keepsDraft(prev, format, draft.stageId)) await ctx.db.delete(draft._id);
+  }
+  const manualGroups = await ctx.db
+    .query("playoffManualGroups")
+    .withIndex("by_season_stage", (q) => q.eq("seasonId", season._id))
+    .collect();
+  for (const row of manualGroups) {
+    if (!keepsManualGroups(prev, format, row.stageId)) await ctx.db.delete(row._id);
+  }
+}
+
+// Commissioner only - see applyFormat.
+export const setFormat = mutation({
+  args: { seasonId: v.id("seasons"), format: v.union(v.any(), v.null()) },
+  handler: async (ctx, args): Promise<void> => {
+    const { season, isCommissioner } = await requireSeasonViewer(ctx, args.seasonId);
+    if (!isCommissioner) throw new Error("Only the commissioner can change the playoff rules.");
+    await applyFormat(ctx, season, args.format as PlayoffFormat | null);
   },
 });
 

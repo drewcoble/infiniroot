@@ -1,3 +1,6 @@
+import { bracketRoundCount } from "./bracketMath";
+import { isPowerOfTwo, losersRounds } from "./doubleElim";
+import { serpentineSchedule } from "./serpentine";
 import type {
   BracketStage,
   Bonus,
@@ -35,6 +38,15 @@ export interface SeasonInput {
   // Group stages the commissioner set by hand (stage id -> groups): these
   // replace the stage's formation, and their teams are its entrants.
   manualGroups?: Record<string, ManualGroups> | undefined;
+  // The commissioner's seeds, best first, in place of the standings'
+  // order - and final as soon as they're set (a play-in settled early, a
+  // tiebreak the platform saw differently). Teams left out follow in
+  // standings order.
+  seedOrder?: string[] | undefined;
+  // Weeks past finalThroughWeek a team's score is already final in -
+  // every starter's game over - so its games settle as soon as both
+  // teams are done, not when the week rolls over.
+  doneWeeks?: Record<string, number[]> | undefined;
 }
 
 export interface Standing {
@@ -277,6 +289,22 @@ function record(book: RecordBook, game: GameResult) {
 // A game over `weeks` - points summed over the weeks that have them, final
 // once every week is final. `tieWinner` decides a final tie (brackets: the
 // better seed); without one a tie stands.
+// Whether a team's score for a week is final: the week's over, or every
+// one of its starters has played.
+function teamDone(input: SeasonInput, teamId: string, week: number): boolean {
+  return week <= input.finalThroughWeek || (input.doneWeeks?.[teamId]?.includes(week) ?? false);
+}
+
+// The last week every one of these teams is final through - past
+// finalThroughWeek once they've all finished a week.
+function doneThrough(input: SeasonInput, teamIds: readonly string[]): number {
+  let week = input.finalThroughWeek;
+  while (teamIds.length > 0 && teamIds.every((teamId) => teamDone(input, teamId, week + 1))) {
+    week++;
+  }
+  return week;
+}
+
 function playGame(
   input: SeasonInput,
   id: string,
@@ -299,7 +327,9 @@ function playGame(
   const final =
     teamIds[0] !== null &&
     teamIds[1] !== null &&
-    weeks.every((week) => week <= input.finalThroughWeek) &&
+    weeks.every(
+      (week) => teamDone(input, teamIds[0]!, week) && teamDone(input, teamIds[1]!, week),
+    ) &&
     weeks.every(
       (week) =>
         pointsIn(input, teamIds[0]!, week) !== undefined &&
@@ -339,8 +369,10 @@ function regularSeason(format: PlayoffFormat, input: SeasonInput) {
     .filter((game) => game.weeks.every((week) => week <= end))
     .map((game, i) => playGame(input, `rs${i}`, game.weeks, game.teamIds, [0, 0]));
   for (const game of games) record(book, game);
+  // Final through here league-wide - a week counts once every team's done.
+  const leagueFinal = doneThrough(input, input.teamIds);
   if (input.medianGame) {
-    for (let week = 1; week <= Math.min(end, input.finalThroughWeek); week++) {
+    for (let week = 1; week <= Math.min(end, leagueFinal); week++) {
       const scored = input.teamIds.filter((teamId) => pointsIn(input, teamId, week) !== undefined);
       if (scored.length < 2) continue;
       const sorted = scored.map((teamId) => pointsIn(input, teamId, week)!).sort((a, b) => a - b);
@@ -353,9 +385,13 @@ function regularSeason(format: PlayoffFormat, input: SeasonInput) {
       }
     }
   }
-  const finalWeek = Math.min(end, input.finalThroughWeek);
+  const finalWeek = Math.min(end, leagueFinal);
   const seedOf = new Map<string, number>();
-  const order = rank(input.teamIds, format.seeding, book, { input, seedOf });
+  const ranked = rank(input.teamIds, format.seeding, book, { input, seedOf });
+  const handSet = (input.seedOrder ?? []).filter((teamId) => input.teamIds.includes(teamId));
+  const order = handSet.length
+    ? [...handSet, ...ranked.filter((teamId) => !handSet.includes(teamId))]
+    : ranked;
   order.forEach((teamId, i) => seedOf.set(teamId, i + 1));
   const tierOf = new Map<string, string>();
   for (const tier of format.tiers) {
@@ -373,7 +409,8 @@ function regularSeason(format: PlayoffFormat, input: SeasonInput) {
     pointsFor: rawPoints(input, teamId, 1, finalWeek),
     pointsAgainst: pointsAgainst(input, teamId, 1, finalWeek),
   }));
-  return { standings, seedOf, tierOf, regularSeasonFinal: input.finalThroughWeek >= end };
+  const regularSeasonFinal = handSet.length > 0 || leagueFinal >= end;
+  return { standings, seedOf, tierOf, regularSeasonFinal };
 }
 
 // ---------------------------------------------------------------- sources
@@ -389,8 +426,14 @@ function resolveSource(ctx: Ctx, source: TeamSource): string[] | null {
         .filter((row) => row.seed >= source.firstSeed && row.seed <= source.lastSeed)
         .map((row) => row.teamId);
     case "advancers": {
-      const advancers = ctx.stages[source.stageId]?.advancers ?? null;
-      return advancers && bySeed(advancers);
+      const stage = ctx.stages[source.stageId];
+      const advancers = stage?.advancers ?? null;
+      if (!advancers || source.place === undefined) return advancers && bySeed(advancers);
+      const placed = (stage?.groups ?? []).flatMap((group) => {
+        const row = group.table[source.place! - 1];
+        return row && advancers.includes(row.teamId) ? [row.teamId] : [];
+      });
+      return bySeed(placed);
     }
     case "eliminated": {
       const eliminated = ctx.stages[source.stageId]?.eliminated ?? null;
@@ -402,10 +445,11 @@ function resolveSource(ctx: Ctx, source: TeamSource): string[] | null {
       return ctx.standings.map((row) => row.teamId).filter((teamId) => !entrants.includes(teamId));
     }
     case "pointsLeaders": {
-      if (!ctx.regularSeasonFinal || source.toWeek > ctx.input.finalThroughWeek) return null;
+      if (!ctx.regularSeasonFinal) return null;
       const pool = ctx.standings
         .filter((row) => row.seed >= source.firstSeed && row.seed <= source.lastSeed)
         .map((row) => row.teamId);
+      if (doneThrough(ctx.input, pool) < source.toWeek) return null;
       const ranked = rank(
         pool,
         [{ kind: "pointsFor", fromWeek: source.fromWeek, toWeek: source.toWeek }],
@@ -417,8 +461,8 @@ function resolveSource(ctx: Ctx, source: TeamSource): string[] | null {
     case "wildcards": {
       const pools = source.stageIds.map((id) => ctx.stages[id]?.eliminated ?? null);
       if (pools.some((pool) => pool === null)) return null;
-      if (source.toWeek > ctx.input.finalThroughWeek) return null;
       const pool = pools.flatMap((p) => p!);
+      if (doneThrough(ctx.input, pool) < source.toWeek) return null;
       const ranked = rank(
         pool,
         [{ kind: "pointsFor", fromWeek: source.fromWeek, toWeek: source.toWeek }],
@@ -561,41 +605,13 @@ function matchupDraftGroups(
   };
 }
 
-// Serpentine groups, each a circle-method round robin over the weeks.
+// Serpentine groups (see serpentine.ts), each headed by its top seed.
 function serpentineGroups(stage: GroupStage, entrants: string[]): FormedGroup[] {
-  const groups: FormedGroup[] = Array.from({ length: stage.groupCount }, () => ({
-    headId: null,
-    teamIds: [],
-    pairs: new Map(),
+  return serpentineSchedule(stage.groupCount, entrants, stage.weeks).map((group) => ({
+    headId: group.teamIds[0] ?? null,
+    teamIds: group.teamIds,
+    pairs: group.pairs,
   }));
-  entrants.forEach((teamId, i) => {
-    const lap = Math.floor(i / stage.groupCount);
-    const pos = i % stage.groupCount;
-    groups[lap % 2 === 0 ? pos : stage.groupCount - 1 - pos]!.teamIds.push(teamId);
-  });
-  for (const group of groups) {
-    group.headId = group.teamIds[0] ?? null;
-    const ring: (string | null)[] = [...group.teamIds];
-    if (ring.length % 2 === 1) ring.push(null);
-    stage.weeks.forEach((week, w) => {
-      const pairs: [string, string][] = [];
-      const turn = w % Math.max(ring.length - 1, 1);
-      const rotated = [ring[0]!, ...rotate(ring.slice(1), turn)];
-      for (let i = 0; i < rotated.length / 2; i++) {
-        const a = rotated[i];
-        const b = rotated[rotated.length - 1 - i];
-        if (a && b) pairs.push([a, b]);
-      }
-      group.pairs.set(week, pairs);
-    });
-  }
-  return groups;
-}
-
-function rotate<T>(values: T[], by: number): T[] {
-  if (values.length === 0) return values;
-  const k = by % values.length;
-  return [...values.slice(values.length - k), ...values.slice(0, values.length - k)];
 }
 
 // The commissioner's groups as formed groups.
@@ -699,13 +715,19 @@ export function roundName(round: number, roundCount: number): string {
   return `Round ${round}`;
 }
 
-// Bracket slot order for a power-of-two bracket - 1 v 8, 4 v 5, 2 v 7,
-// 3 v 6 for eight - so the top seeds can only meet in the final.
+// Bracket slot order for a power-of-two bracket - 1 v 8, 4 v 5, 3 v 6,
+// 2 v 7 for eight: the top seeds can only meet in the final, the 2 seed at
+// the far end from the 1. Built by halves (each round's slots flip in every
+// other pair, so the next-best seed lands at the bottom), then each game
+// lists its better seed first.
 export function seedSlotOrder(size: number): number[] {
   let order = [1];
   while (order.length < size) {
     const next = order.length * 2 + 1;
-    order = order.flatMap((seed) => [seed, next - seed]);
+    order = order.flatMap((seed, i) => (i % 2 === 0 ? [seed, next - seed] : [next - seed, seed]));
+  }
+  for (let i = 0; i + 1 < order.length; i += 2) {
+    if (order[i]! > order[i + 1]!) [order[i], order[i + 1]] = [order[i + 1]!, order[i]!];
   }
   return order;
 }
@@ -798,7 +820,22 @@ function pairBestWorst(teams: string[], seedOf: (teamId: string) => number) {
   const byes = sorted.length % 2 === 1 ? [sorted.shift()!] : [];
   const pairs: [string, string][] = [];
   while (sorted.length >= 2) pairs.push([sorted.shift()!, sorted.pop()!]);
-  return { pairs, byes };
+  return { pairs: inBracketOrder(pairs), byes };
+}
+
+// Games listed best first (1 v 8, 2 v 7, 3 v 6, 4 v 5) put in a bracket's
+// order (1 v 8, 4 v 5, 3 v 6, 2 v 7) - where chalk winners would meet next
+// week sit side by side, the 2 seed at the far end from the 1.
+export function inBracketOrder<T>(bestFirst: T[]): T[] {
+  const count = bestFirst.length;
+  if (count < 3) return bestFirst;
+  const slots = seedSlotOrder(2 ** Math.ceil(Math.log2(count * 2)));
+  // Each game's place: where its better seed (its rank in the list) sits.
+  const place = (rank: number) => slots.indexOf(rank);
+  return bestFirst
+    .map((game, i) => ({ game, at: place(i + 1) }))
+    .sort((a, b) => a.at - b.at)
+    .map(({ game }) => game);
 }
 
 function evaluateDoubleElim(ctx: Ctx, stage: DoubleElimStage): StageResult {
@@ -860,8 +897,9 @@ function evaluateDoubleElim(ctx: Ctx, stage: DoubleElimStage): StageResult {
       .sort(
         (a, b) => (b.points ?? -1) - (a.points ?? -1) || seedOf(a.teamId) - seedOf(b.teamId),
       );
-    const rumbleFinal =
-      week <= ctx.input.finalThroughWeek && entries.every((entry) => entry.points !== null);
+    const rumbleFinal = entries.every(
+      (entry) => entry.points !== null && teamDone(ctx.input, entry.teamId, week),
+    );
     const winnerId = rumbleFinal ? (entries[0]?.teamId ?? null) : null;
     rumble = { week, entries, winnerId, final: rumbleFinal };
     if (winnerId !== null) {
@@ -896,6 +934,98 @@ function evaluateDoubleElim(ctx: Ctx, stage: DoubleElimStage): StageResult {
   };
 }
 
+
+// The grand-final double elimination (see doubleElim.ts): a seeded winners
+// bracket, the losers bracket a week behind it, then the two champions -
+// the winners' with finalBonus and the tiebreak.
+function evaluateGrandFinalDoubleElim(ctx: Ctx, stage: DoubleElimStage): StageResult {
+  const entrants = resolveEntrants(ctx, stage.entrants, true);
+  const seeds = Object.fromEntries((entrants ?? []).map((teamId, i) => [teamId, i + 1]));
+  if (!entrants || !isPowerOfTwo(entrants.length)) return unsettled(stage.id, seeds);
+  const seedOf = (teamId: string) => seeds[teamId] ?? Infinity;
+  const better = (a: string, b: string) => (seedOf(a) <= seedOf(b) ? a : b);
+  const bonus = (teamId: string) => bonusFor(ctx, stage.bonus, teamId, seedOf(teamId), 1);
+  const loserOf = (game: GameResult) =>
+    game.winnerId === game.teamIds[0] ? game.teamIds[1]! : game.teamIds[0]!;
+  const play = (id: string, week: number, a: string, b: string) =>
+    playGame(ctx.input, id, [week], [a, b], [bonus(a), bonus(b)], better(a, b));
+
+  const size = entrants.length;
+  const winnersRounds = bracketRoundCount(size);
+  const rounds = losersRounds(size);
+  // Bracket order, so the top seeds can only meet late.
+  let winners = seedSlotOrder(size).map((seed) => entrants[seed - 1]!);
+  let losers: string[] = [];
+  // Winners round -> its losers, in game order.
+  const drops = new Map<number, string[]>();
+  const weeks: DoubleElimWeek[] = [];
+  let decided = true;
+
+  for (const [i, week] of stage.weeks.entries()) {
+    const winnersGames: GameResult[] = [];
+    if (i < winnersRounds) {
+      for (let g = 0; g < winners.length; g += 2) {
+        const id = `${stage.id}Ww${week}g${g / 2 + 1}`;
+        winnersGames.push(play(id, week, winners[g]!, winners[g + 1]!));
+      }
+    }
+    const losersGames: GameResult[] = [];
+    const round = i > 0 ? rounds[i - 1] : undefined;
+    if (round?.kind === "minor") {
+      const field = i === 1 ? (drops.get(1) ?? []) : losers;
+      for (let g = 0; g + 1 < field.length; g += 2) {
+        losersGames.push(play(`${stage.id}Lw${week}g${g / 2 + 1}`, week, field[g]!, field[g + 1]!));
+      }
+    } else if (round?.kind === "major") {
+      // Crossed, so a dropped team doesn't meet who it just beat's side.
+      const dropped = [...(drops.get(round.winnersRound) ?? [])].reverse();
+      losers.forEach((teamId, g) => {
+        const other = dropped[g];
+        if (other) losersGames.push(play(`${stage.id}Lw${week}g${g + 1}`, week, teamId, other));
+      });
+    }
+    weeks.push({
+      week,
+      winners: winnersGames,
+      losers: losersGames,
+      byes: { winners: [], losers: [] },
+    });
+    if ([...winnersGames, ...losersGames].some((game) => !game.final)) {
+      decided = false;
+      break;
+    }
+    if (winnersGames.length) {
+      drops.set(i + 1, winnersGames.map(loserOf));
+      winners = winnersGames.map((game) => game.winnerId!);
+    }
+    if (losersGames.length) losers = losersGames.map((game) => game.winnerId!);
+  }
+
+  let final: GameResult | null = null;
+  let championId: string | null = null;
+  const winnersChamp = winners.length === 1 ? winners[0]! : null;
+  const losersChamp = losers.length === 1 ? losers[0]! : null;
+  if (decided && winnersChamp && losersChamp) {
+    final = playGame(
+      ctx.input,
+      `${stage.id}final`,
+      [stage.finalWeek],
+      [winnersChamp, losersChamp],
+      [bonus(winnersChamp) + (stage.finalBonus ?? 0), bonus(losersChamp)],
+      winnersChamp,
+    );
+    championId = final.final ? final.winnerId : null;
+  }
+
+  return {
+    stageId: stage.id,
+    entrants,
+    advancers: championId ? [championId] : null,
+    eliminated: championId ? entrants.filter((teamId) => teamId !== championId) : null,
+    seeds,
+    doubleElim: { weeks, unbeaten: winners, onceBeaten: losers, rumble: null, final },
+  };
+}
 // ---------------------------------------------------------------- points
 
 function evaluatePoints(ctx: Ctx, stage: PointsStage): StageResult {
@@ -914,7 +1044,7 @@ function evaluatePoints(ctx: Ctx, stage: PointsStage): StageResult {
       ),
     }))
     .sort((a, b) => b.points - a.points || seeds[a.teamId]! - seeds[b.teamId]!);
-  const settled = stage.weeks.every((week) => week <= ctx.input.finalThroughWeek);
+  const settled = doneThrough(ctx.input, entrants) >= Math.max(...stage.weeks);
   const advancers = settled ? table.slice(0, stage.advance).map((row) => row.teamId) : null;
   return {
     stageId: stage.id,
@@ -945,6 +1075,8 @@ function evaluateStage(ctx: Ctx, stage: Stage): StageResult {
     case "points":
       return evaluatePoints(ctx, stage);
     case "doubleElim":
-      return evaluateDoubleElim(ctx, stage);
+      return stage.ending === "grandFinal"
+        ? evaluateGrandFinalDoubleElim(ctx, stage)
+        : evaluateDoubleElim(ctx, stage);
   }
 }

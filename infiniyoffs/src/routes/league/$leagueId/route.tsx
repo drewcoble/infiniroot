@@ -1,13 +1,15 @@
 import type { ReactNode } from "react";
-import { Box, Center, Loader, Stack, Tabs } from "@mantine/core";
-import { createFileRoute, Link, Outlet, useLocation } from "@tanstack/react-router";
+import { Box, Center, Loader, Stack, Tabs, Title } from "@mantine/core";
+import { createFileRoute, Link, Navigate, Outlet, useLocation } from "@tanstack/react-router";
 import type { GenericId as Id } from "convex/values";
 import type { LucideIcon } from "lucide-react";
-import { GitFork, Settings, Ticket, Trophy } from "lucide-react";
+import { LayoutList, Settings, Ticket, Trophy } from "lucide-react";
 import { AppHeader } from "../../../components/AppHeader";
 import { BottomNav } from "@shared/BottomNav";
+import { useLoadingSplash } from "@shared/LoadingSplash";
 import { PageContainer } from "@shared/PageContainer";
 import { useMyViewer } from "../../../hooks/useMyViewer";
+import { useMySeasons } from "../../../hooks/useMySeasons";
 import { SeasonDataProvider, useSeasonData } from "../../../lib/seasonData";
 import { TeamLogosProvider } from "@shared/glass/TeamLogo";
 import { LeagueApiProvider, type LeagueApi } from "@shared/league/LeagueApi";
@@ -50,19 +52,22 @@ function LeagueLayout() {
   const seasonId = leagueId as Id<"seasons">;
   const location = useLocation();
   const viewer = useMyViewer(seasonId);
+  // Who the viewer is in this league, before anything's shown.
+  useLoadingSplash(viewer === undefined);
+  const needsSetup = useMySeasons()?.find((s) => s._id === leagueId)?.needsSetup ?? false;
 
   const tabs: TabItem[] = [
     {
       value: "picture",
-      label: "Picture",
-      icon: Trophy,
+      label: "Teams",
+      icon: LayoutList,
       to: "/league/$leagueId",
       params: { leagueId },
     },
     {
       value: "bracket",
-      label: "Bracket",
-      icon: GitFork,
+      label: "Yoffs",
+      icon: Trophy,
       to: "/league/$leagueId/bracket",
       params: { leagueId },
     },
@@ -73,24 +78,40 @@ function LeagueLayout() {
       to: "/league/$leagueId/matchup",
       params: { leagueId },
     },
-    {
-      value: "settings",
-      label: viewer?.isCommissioner ? "Settings" : "Rules",
-      icon: Settings,
-      to: "/league/$leagueId/settings",
-      params: { leagueId },
-    },
+    // Settings is the commissioner's (owner or co-manager) only.
+    ...(viewer?.isCommissioner
+      ? [
+          {
+            value: "settings" as const,
+            label: "Settings",
+            icon: Settings,
+            to: "/league/$leagueId/settings",
+            params: { leagueId },
+          },
+        ]
+      : []),
   ];
 
   const leaf = location.pathname.replace(`/league/${leagueId}`, "").replace(/^\/|\/$/g, "");
   const activeValue: TabValue | undefined =
     leaf === "" ? "picture" : tabs.find((tab) => tab.value === leaf)?.value;
+  const activeTab = tabs.find((tab) => tab.value === activeValue);
+  // The setup flow takes the whole page - no tabs - and a league still
+  // being set up opens on it.
+  const inSetup = leaf === "setup";
+  if (needsSetup && !inSetup && viewer?.isCommissioner) {
+    return <Navigate to="/league/$leagueId/setup" params={{ leagueId }} replace />;
+  }
 
   return (
-    <PageContainer pb={{ base: "calc(100px + env(safe-area-inset-bottom))", sm: "xl" }}>
+    // Setup has no bottom nav to keep clear of - its preview's spacer is
+    // the only room it needs at the bottom.
+    <PageContainer
+      pb={inSetup ? "md" : { base: "calc(100px + env(safe-area-inset-bottom))", sm: "xl" }}
+    >
       <Stack gap="md">
         <AppHeader />
-        <Box visibleFrom="sm">
+        <Box visibleFrom="sm" hidden={inSetup}>
           <Tabs value={activeValue ?? null}>
             <Tabs.List>
               {tabs.map((tab) => (
@@ -107,6 +128,11 @@ function LeagueLayout() {
             </Tabs.List>
           </Tabs>
         </Box>
+        {/* Every tab's title is its tab's name - Matchup puts its own in a
+            row with its week picker. */}
+        {!inSetup && activeTab && activeTab.value !== "matchup" && (
+          <Title order={3}>{activeTab.label}</Title>
+        )}
         {viewer === undefined ? (
           <Center py="xl">
             <Loader />
@@ -121,7 +147,7 @@ function LeagueLayout() {
           </LeagueApiProvider>
         )}
       </Stack>
-      <BottomNav glass items={tabs} activeValue={activeValue} />
+      {!inSetup && <BottomNav glass items={tabs} activeValue={activeValue} />}
     </PageContainer>
   );
 }

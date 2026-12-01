@@ -7,6 +7,7 @@ import { GlassSegmented } from "@shared/glass/GlassSegmented";
 import { TournamentBracket, type BracketTeam } from "@shared/glass/TournamentBracket";
 import bracketClasses from "@shared/glass/TournamentBracket.module.css";
 import { DoubleElimView } from "../../../components/DoubleElimView";
+import { useOpenMatchup } from "../../../hooks/useOpenMatchup";
 import { GroupSection, type GroupTeam } from "../../../components/GroupSection";
 import { TeamRow } from "../../../components/TeamRow";
 import { ifEndedTodayInput, stageTournament, stageWeeks } from "../../../lib/bracketView";
@@ -129,6 +130,7 @@ function StageView({
   teams: ReadonlyMap<string, GroupTeam & BracketTeam>;
   currentWeek: number;
 }) {
+  const openMatchup = useOpenMatchup();
   if (stage.kind === "groups") {
     return <GroupsView stage={stage} result={result} format={format} teams={teams} />;
   }
@@ -169,6 +171,7 @@ function StageView({
       tournament={tournament}
       teams={teams}
       currentWeek={currentWeek}
+      onGamePress={openMatchup}
     />
   );
 }
@@ -234,6 +237,7 @@ function PlatformBracket({
   data: SeasonData;
   teams: ReadonlyMap<string, BracketTeam>;
 }) {
+  const openMatchup = useOpenMatchup();
   const playoffs = data.platformPlayoffs;
   const tournament = playoffs?.tournaments[0];
   if (!playoffs?.hasPlayoffs || !tournament) {
@@ -253,7 +257,12 @@ function PlatformBracket({
           If the season ended today · starts week {playoffs.regularSeasonEndWeek + 1}
         </div>
       )}
-      <TournamentBracket tournament={tournament} teams={teams} currentWeek={playoffs.currentWeek} />
+      <TournamentBracket
+        tournament={tournament}
+        teams={teams}
+        currentWeek={playoffs.currentWeek}
+        onGamePress={openMatchup}
+      />
     </Stack>
   );
 }

@@ -6,11 +6,13 @@ import type { PlayoffFormat } from "@playoffRules/format";
 import { GlassSectionDivider } from "@shared/glass/GlassSectionDivider";
 import { GlassSegmented } from "@shared/glass/GlassSegmented";
 import classes from "@shared/glass/GlassMatchupCard.module.css";
+import { pillStyle } from "@shared/glass/pills";
 import { TeamRow } from "../../../components/TeamRow";
 import { TierPill } from "../../../components/TierPill";
 import { currentInput } from "../../../lib/engineInput";
 import type { TeamOdds } from "../../../lib/odds";
 import { useSeasonData, type SeasonData } from "../../../lib/seasonData";
+import { playoffStatuses, type PlayoffStatus } from "../../../lib/playoffStatus";
 import { useOdds } from "../../../lib/useOdds";
 
 export const Route = createFileRoute("/league/$leagueId/")({
@@ -71,6 +73,25 @@ function PicturePage() {
   }
 
   const oddsByTeam = new Map(odds?.map((o) => [o.teamId, o]));
+  // Seeds final (the regular season over, or set by hand): who's still
+  // alive and their title odds, instead of playoff odds.
+  const statuses = playoffStatuses(format, state);
+  if (statuses) {
+    return (
+      <Stack gap="md">
+        <span className={classes.sectionLabel}>
+          {state.championId ? "Playoffs final" : `Playoffs · Week ${data.currentWeek}`}
+        </span>
+        <PlayoffList
+          data={data}
+          format={format}
+          standings={state.standings}
+          statuses={statuses}
+          oddsByTeam={oddsByTeam}
+        />
+      </Stack>
+    );
+  }
   const regularSeasonLeft = format.regularSeasonEndWeek - data.finalThroughWeek;
   const showProjected = regularSeasonLeft > 0 && view === "projected";
 
@@ -259,4 +280,117 @@ function ProjectedList({
       };
     });
   return <Rows rows={rows} data={data} format={format} />;
+}
+
+// The playoffs under way: every team still alive by status, then seed,
+// then everyone who's out, by seed. Each row says where the
+// team is (or went out); the alive show their title odds.
+function PlayoffList({
+  data,
+  format,
+  standings,
+  statuses,
+  oddsByTeam,
+}: {
+  data: SeasonData;
+  format: PlayoffFormat;
+  standings: Standing[];
+  statuses: Map<string, PlayoffStatus>;
+  oddsByTeam: Map<string, TeamOdds>;
+}) {
+  const teamById = new Map<string, SeasonData["teams"][number]>(
+    data.teams.map((team) => [team.teamId, team]),
+  );
+  const title = (teamId: string) => oddsByTeam.get(teamId)?.title ?? 0;
+  const byStatus = (alive: boolean) =>
+    standings.filter((row) => (statuses.get(row.teamId)?.alive ?? false) === alive);
+  // By status - the champion, the final, a double elimination's winners
+  // then losers, anyone else alive - then by seed.
+  const statusRank = (teamId: string) => {
+    const status = statuses.get(teamId);
+    if (status?.champion) return 0;
+    if (status?.label === "Final") return 1;
+    if (status?.side === "winners") return 2;
+    if (status?.side === "losers") return 3;
+    return 4;
+  };
+  const alive = byStatus(true).sort(
+    (a, b) => statusRank(a.teamId) - statusRank(b.teamId) || a.seed - b.seed,
+  );
+  const out = byStatus(false);
+
+  const row = (standing: Standing) => {
+    const team = teamById.get(standing.teamId);
+    const status = statuses.get(standing.teamId);
+    const tier = tierForSeed(format, standing.seed);
+    const seasonLine = `${record(standing)} · ${standing.pointsFor.toFixed(1)} PF`;
+    const titleLine =
+      status?.alive && !status.champion && oddsByTeam.has(standing.teamId)
+        ? `${percent(title(standing.teamId))} title`
+        : "";
+    return (
+      <TeamRow
+        key={standing.teamId}
+        data={{
+          teamId: standing.teamId,
+          name: team?.name ?? "Unknown team",
+          rank: standing.seed,
+          isMine: team?.isMine ?? false,
+          ...(tier ? { nameBadges: <TierPill format={format} tier={tier} /> } : {}),
+          ...(status
+            ? { primary: status.label, primaryBadge: <StatusPill status={status} /> }
+            : {}),
+          secondaryLeft: <span className="num">{seasonLine}</span>,
+          secondaryRight: <span className="num">{titleLine}</span>,
+          summary: [status?.label, seasonLine, titleLine].filter(Boolean).join(", "),
+          stats: [
+            {
+              label: "Season",
+              items: [
+                { label: "Seed", value: String(standing.seed) },
+                { label: "Record", value: record(standing) },
+                { label: "For", value: standing.pointsFor.toFixed(1) },
+              ],
+            },
+          ],
+        }}
+      />
+    );
+  };
+
+  return (
+    <Stack gap={8}>
+      {alive.length > 0 && !onlyChampion(alive, statuses) && (
+        <GlassSectionDivider label="Still alive" />
+      )}
+      {alive.map(row)}
+      {out.length > 0 && <GlassSectionDivider label="Out" />}
+      {out.map(row)}
+    </Stack>
+  );
+}
+
+// Just the champion left - no "Still alive" heading over them.
+function onlyChampion(alive: Standing[], statuses: Map<string, PlayoffStatus>): boolean {
+  return alive.length === 1 && statuses.get(alive[0]!.teamId)?.champion === true;
+}
+
+// A playoff status as a glass badge: gold for the champion, the preview's
+// blue and red for a double elimination's winners and losers, green for
+// anyone else alive, gray once out.
+function StatusPill({ status }: { status: PlayoffStatus }) {
+  const color = status.champion
+    ? "yellow"
+    : status.side === "winners"
+      ? "blue"
+      : status.side === "losers"
+        ? "red"
+        : status.alive
+          ? "green"
+          : "gray";
+  return (
+    <span className={classes.pill} style={pillStyle(color)}>
+      {status.label}
+    </span>
+  );
 }

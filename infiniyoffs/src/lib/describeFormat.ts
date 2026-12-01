@@ -1,4 +1,5 @@
 import type { PlayoffFormat, Stage, TeamSource, Tiebreaker } from "@playoffRules/format";
+import { roundRobinWeeks } from "@playoffRules/serpentine";
 import { stageWeeks } from "./bracketView";
 
 // A format in plain lines for the Rules page - one per part: regular
@@ -37,7 +38,9 @@ function sourceText(source: TeamSource, names: Map<string, string>): string {
     case "seeds":
       return seedRange(source.firstSeed, source.lastSeed);
     case "advancers":
-      return `${stage(source.stageId)} winners`;
+      return source.place === undefined
+        ? `${stage(source.stageId)} winners`
+        : `${stage(source.stageId)} ${source.place === 1 ? "winners" : "runners-up"}`;
     case "eliminated":
       return `everyone out of the ${stage(source.stageId)}`;
     case "nonEntrants":
@@ -48,6 +51,15 @@ function sourceText(source: TeamSource, names: Map<string, string>): string {
       return `${source.count} points ${noun} (weeks ${source.fromWeek}-${source.toWeek})`;
     }
   }
+}
+
+// Teams a stage takes straight from the seeds - enough to size its groups.
+function stageEntrantCount(stage: Stage): number {
+  return stage.entrants.reduce(
+    (count, source) =>
+      count + (source.from === "seeds" ? source.lastSeed - source.firstSeed + 1 : 0),
+    0,
+  );
 }
 
 function stageText(stage: Stage, format: PlayoffFormat, names: Map<string, string>): string {
@@ -62,7 +74,13 @@ function stageText(stage: Stage, format: PlayoffFormat, names: Map<string, strin
   switch (stage.kind) {
     case "groups": {
       const formation = stage.formation;
-      let formed = "groups dealt out by seed";
+      // Seeded: a round robin, best seed vs worst first; weeks past it
+      // replay it from the top (a group of four's seeded rematch).
+      const size = Math.ceil(stageEntrantCount(stage) / stage.groupCount);
+      const fullRound = roundRobinWeeks(size);
+      const rematch = stage.weeks.slice(fullRound);
+      let formed = "seeded by regular-season finish, round robin";
+      if (rematch.length) formed += `, then a ${weekRange(rematch)} rematch`;
       if (formation.kind === "matchupDraft") {
         formed = `${formation.drafterTier} teams draft their groups`;
         formed += ` (${weekRange(formation.draftWeeks)})`;
@@ -94,10 +112,20 @@ function stageText(stage: Stage, format: PlayoffFormat, names: Map<string, strin
     case "points":
       return `${stage.name} (${when}): ${from}; top ${stage.advance} in points advance.${bonus}`;
     case "doubleElim":
+      if (stage.ending === "grandFinal") {
+        const bonusText = stage.finalBonus
+          ? `, the winners bracket champion +${stage.finalBonus}`
+          : "";
+        return (
+          `${stage.name} (${weekRange(stage.weeks)}): ${from}. Two losses and you're out; ` +
+          `winners and losers brackets, then the two champions meet in week ` +
+          `${stage.finalWeek}${bonusText}.${bonus}`
+        );
+      }
       return (
         `${stage.name} (${weekRange(stage.weeks)}): ${from}. Two losses and you're out; ` +
         "each week, best seed plays worst. " +
-        `Royal Rumble week ${stage.rumbleWeek}: everyone left plays, top score wins - ` +
+        `InfiniRumble week ${stage.rumbleWeek}: everyone left plays, top score wins - ` +
         "the last unbeaten team is champion if it's them, otherwise the Rumble winner " +
         `plays them in week ${stage.finalWeek}.${bonus}`
       );

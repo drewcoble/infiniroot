@@ -32,7 +32,6 @@ import {
   winProbability,
 } from "@shared/league/lib/matchupSummary";
 import { buildShortNames } from "@shared/league/lib/shortPlayerName";
-import { optimalProjectedPoints } from "@shared/league/lib/lineupSuggestions";
 import {
   isAnyGameLive,
   isGameFinal,
@@ -115,13 +114,12 @@ function MatchupPage() {
   const myTeamId = data?.teams.find((team) => team.isMine)?.teamId ?? null;
   const currentWeek = nflState?.week ?? null;
   const week = search.week !== undefined ? String(search.week) : currentWeek;
-  // A Royal Rumble week has no pairings - everyone left plays everyone -
+  // An InfiniRumble week has no pairings - everyone left plays everyone -
   // so it's one view: your team against the highest projected rival
   // (guillotine's lowest-projected opponent, flipped).
   const rumbleWeek = format && week !== null ? isRumbleWeek(format, Number(week)) : false;
   const leagueView = search.view === "league" && !rumbleWeek;
   const isCurrentWeek = week === currentWeek;
-  const isFutureWeek = week !== null && currentWeek !== null && Number(week) > Number(currentWeek);
   const lastWeek = format ? lastFormatWeek(format) : LAST_NFL_WEEK;
   const goToWeek = (next: number) =>
     void navigate({
@@ -289,7 +287,7 @@ function MatchupPage() {
     bonus: number,
   ): MatchupHeaderTeam => {
     const standing = standings?.find((row) => row.teamId === teamId);
-    const optimal = isFutureWeek && rows ? optimalProjectedPoints(rows) : undefined;
+    // No optimal-lineup projection here (infinileague keeps it).
     const team = matchupHeaderTeam(
       name,
       rows,
@@ -298,7 +296,6 @@ function MatchupPage() {
       (row) => toCardData(row).gameState,
       standing,
       standing?.logoUrl,
-      optimal !== null && optimal !== undefined ? optimal + bonus : undefined,
     );
     // actual and proj already carry the bonus; the pregame projection is
     // summed from the roster, so it needs it too.
@@ -344,7 +341,7 @@ function MatchupPage() {
   return (
     <Stack gap="md">
       <Group justify="space-between" align="center" wrap="nowrap">
-        <Title order={3}>{rumbleWeek ? "Royal Rumble" : (pairing?.label ?? "Matchup")}</Title>
+        <Title order={3}>{rumbleWeek ? "InfiniRumble" : (pairing?.label ?? "Matchup")}</Title>
         {week !== null && (
           <WeekPicker
             week={Number(week)}
@@ -370,7 +367,7 @@ function MatchupPage() {
 
       {rumbleWeek && field === null ? (
         <Text c="dimmed" ta="center" py="xl">
-          The Royal Rumble field is set once the bracket weeks are final.
+          The InfiniRumble field is set once the bracket weeks are final.
         </Text>
       ) : rumbleWeek && rumbleLineups.error ? (
         <Alert color="red">

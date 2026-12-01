@@ -26,8 +26,9 @@ export interface Tier {
 export type TeamSource =
   | { from: "seeds"; firstSeed: number; lastSeed: number }
   // The teams that advance out of an earlier stage (group winners, a
-  // bracket's champion).
-  | { from: "advancers"; stageId: string }
+  // bracket's champion) - with `place`, only the group stage's teams that
+  // finished there in their group (1 = winners, 2 = runners-up).
+  | { from: "advancers"; stageId: string; place?: number }
   // Everyone an earlier stage started with but didn't advance.
   | { from: "eliminated"; stageId: string }
   // Every team that isn't one of an earlier stage's entrants (a toilet
@@ -123,23 +124,35 @@ export interface PointsStage {
   advance: number;
 }
 
-// Double elimination, played as weekly brackets: every week the unbeaten
-// teams and the once-beaten teams each pair off best seed vs worst (the
-// best seed takes the bye in an odd field). A first loss drops a team to
-// the losers' side the next week; a second ends its season. Then a Royal
-// Rumble: everyone left plays one week and only the top score wins - the
-// last unbeaten team is champion if it's them; otherwise the Rumble winner
-// plays that team in a final. Ties go to the better seed.
+// Double elimination, ending one of two ways.
+//
+// "rumble" (absent = this): played as weekly brackets - every week the
+// unbeaten teams and the once-beaten teams each pair off best seed vs
+// worst (the best seed takes the bye in an odd field). A first loss drops
+// a team to the losers' side the next week; a second ends its season.
+// Then an InfiniRumble: everyone left plays one week and only the top score
+// wins - the last unbeaten team is champion if it's them; otherwise the
+// Rumble winner plays that team in a final.
+//
+// "grandFinal": a fixed winners and losers bracket (see doubleElim.ts) for
+// a power-of-two field, then the two brackets' champions meet in the
+// final, the winners bracket's champion getting `finalBonus` points. No
+// rematch if the losers' champion wins.
+//
+// Ties go to the better seed (in the grand final, the winners' champion).
 export interface DoubleElimStage {
   kind: "doubleElim";
   id: string;
   name: string;
   entrants: TeamSource[];
-  // The weekly bracket weeks, before the Rumble.
+  ending?: "rumble" | "grandFinal";
+  // The bracket weeks, before the Rumble or the grand final.
   weeks: number[];
+  // The Rumble's week - unused with a grand final (set to finalWeek).
   rumbleWeek: number;
-  // Only played if a once-beaten team wins the Rumble.
+  // The final: with the Rumble, only played if a once-beaten team wins it.
   finalWeek: number;
+  finalBonus?: number;
   bonus?: Bonus;
 }
 
@@ -165,14 +178,30 @@ export type PresetConfig =
       kind: "doubleElim";
       regularSeasonEndWeek: number;
       playoffTeams: number;
-      // Weekly bracket weeks before the Rumble.
+      // Absent = the InfiniRumble (formats saved before the grand final).
+      ending?: "rumble" | "grandFinal";
+      // Rumble only: weekly bracket weeks before it. A grand final's weeks
+      // follow from the field size.
       bracketWeeks: number;
+      // Grand final only: the winners bracket champion's head start.
+      finalBonus?: number;
       seeding: "record" | "points";
     }
   | {
-      kind: "worldCup";
+      kind: "infiniCup";
       regularSeasonEndWeek: number;
-      tierBonus: [number, number, number, number];
+      // Weekly group-stage bonus per tier, top tier first.
+      tierBonus: number[];
+      // The group layout (see presets.ts's infiniCupLayouts) - absent on
+      // formats saved before they were options: 3 groups of 4.
+      groupCount?: number;
+      groupSize?: number;
+      // Groups of four only: the top tier drafts its group (else seeded).
+      groupDraft?: boolean;
+      // Into the knockout: the top this many of each group, plus points
+      // wildcards from everyone else in the groups. Absent: 1 and 1.
+      advancePerGroup?: number;
+      wildcards?: number;
     };
 
 export interface PlayoffFormat {
@@ -212,8 +241,18 @@ export function stageWeeks(stage: Stage): number[] {
     case "bracket":
       return stage.roundWeeks.flat();
     case "doubleElim":
-      return [...stage.weeks, stage.rumbleWeek, stage.finalWeek];
+      return stage.ending === "grandFinal"
+        ? [...stage.weeks, stage.finalWeek]
+        : [...stage.weeks, stage.rumbleWeek, stage.finalWeek];
     default:
       return stage.weeks;
   }
+}
+
+// The InfiniCup preset was saved with kind "worldCup" before its rename -
+// formats from then read as the InfiniCup.
+export function withCurrentPresetKind(format: PlayoffFormat): PlayoffFormat {
+  const preset = format.preset as { kind: string } | undefined;
+  if (preset?.kind !== "worldCup") return format;
+  return { ...format, preset: { ...preset, kind: "infiniCup" } as PresetConfig };
 }

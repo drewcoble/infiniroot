@@ -1,4 +1,5 @@
 import type { GameResult, SeasonInput, StageResult } from "@playoffRules/evaluate";
+import { grandFinalWeekCounts } from "@playoffRules/doubleElim";
 import { stageWeeks, type DoubleElimStage, type PlayoffFormat } from "@playoffRules/format";
 import type { BracketExtraColumn, BracketTournament } from "@shared/glass/TournamentBracket";
 
@@ -65,15 +66,18 @@ export function doubleElimBrackets(
     teamId !== null ? (result.seeds[teamId] ?? null) : null;
 
   // Games per week on each side, from the field size alone.
+  const grandFinal = stage.ending === "grandFinal";
   let unbeaten = result.entrants?.length ?? 0;
   let onceBeaten = 0;
-  const counts = stage.weeks.map(() => {
-    const winners = Math.floor(unbeaten / 2);
-    const losers = Math.floor(onceBeaten / 2);
-    onceBeaten = losers + (onceBeaten % 2) + winners;
-    unbeaten = winners + (unbeaten % 2);
-    return { winners, losers };
-  });
+  const counts = grandFinal
+    ? grandFinalWeekCounts(unbeaten)
+    : stage.weeks.map(() => {
+        const winners = Math.floor(unbeaten / 2);
+        const losers = Math.floor(onceBeaten / 2);
+        onceBeaten = losers + (onceBeaten % 2) + winners;
+        unbeaten = winners + (unbeaten % 2);
+        return { winners, losers };
+      });
 
   const build = (side: "winners" | "losers"): BracketTournament => {
     const rounds: BracketTournament["rounds"] = [];
@@ -104,7 +108,7 @@ export function doubleElimBrackets(
     });
     return { rounds, championTeamId: null };
   };
-  // The Royal Rumble's field size once the bracket weeks are played.
+  // The InfiniRumble's field size once the bracket weeks are played.
   const rumbleSize = unbeaten + onceBeaten;
   const rumbleEntries = de?.rumble
     ? de.rumble.entries.map(({ teamId, points }) => ({
@@ -116,7 +120,7 @@ export function doubleElimBrackets(
     : Array.from({ length: rumbleSize }, () => tbd(null));
   const rumble: BracketExtraColumn = {
     key: "rumble",
-    name: "Royal Rumble",
+    name: "InfiniRumble",
     weeks: [stage.rumbleWeek],
     games: [{ id: "rumble", entrants: rumbleEntries, winnerTeamId: de?.rumble?.winnerId ?? null }],
     caption: "Top score wins",
@@ -144,11 +148,15 @@ export function doubleElimBrackets(
               }
             : { id: "final", entrants: [tbd(null), tbd(null)], winnerTeamId: null },
         ],
-    caption: unbeatenWonRumble
-      ? "Not needed - the unbeaten team won the Rumble"
-      : finalGame
-        ? undefined
-        : "If a once-beaten team wins the Rumble",
+    caption: grandFinal
+      ? stage.finalBonus
+        ? `Winners bracket champion +${stage.finalBonus}`
+        : undefined
+      : unbeatenWonRumble
+        ? "Not needed - the unbeaten team won the Rumble"
+        : finalGame
+          ? undefined
+          : "If a once-beaten team wins the Rumble",
   };
   // The losers side lines up week for week with the winners side (the
   // two swipe together): a column for each week before its first game,
@@ -162,8 +170,28 @@ export function doubleElimBrackets(
       games: [],
       caption: `Week ${week} losers drop in here next week`,
     }));
+  if (grandFinal) {
+    // The winners bracket is done before the losers': its champion waits
+    // out the losers' last weeks, then both meet in the final.
+    const waiting: BracketExtraColumn[] = stage.weeks
+      .filter((_, i) => (counts[i]?.winners ?? 0) === 0)
+      .map((week) => ({
+        key: `wb-wait-${week}`,
+        name: "Waiting",
+        weeks: [week],
+        games: [],
+        caption: "The champion waits for the final",
+      }));
+    return {
+      winners: build("winners"),
+      losers: build("losers"),
+      winnersExtra: [...waiting, final],
+      losersLeading,
+      losersExtra: [{ ...final, games: [], caption: "The champion goes to the final above" }],
+    };
+  }
   const losersExtra: BracketExtraColumn[] = [
-    { ...rumble, games: [], caption: "Survivors join the Royal Rumble above" },
+    { ...rumble, games: [], caption: "Survivors join the InfiniRumble above" },
     { ...final, games: [], caption: undefined },
   ];
   return {

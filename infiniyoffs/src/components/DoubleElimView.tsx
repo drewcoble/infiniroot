@@ -12,8 +12,10 @@ import {
   TournamentBracket,
   type BracketTeam,
 } from "@shared/glass/TournamentBracket";
+import { useOpenMatchup } from "../hooks/useOpenMatchup";
 import { doubleElimBrackets } from "../lib/bracketView";
 import type { GroupTeam } from "./GroupSection";
+import tints from "./DoubleElimView.module.css";
 import classes from "./GroupSection.module.css";
 
 function Logo({ teamId, name, size }: { teamId: string; name: string; size: number }) {
@@ -22,7 +24,7 @@ function Logo({ teamId, name, size }: { teamId: string; name: string; size: numb
 
 // A double elimination: the champion, then the winners and losers
 // brackets, each swipeable round to round like the Knockout's and running
-// on into the Royal Rumble (and, for the winners, the final).
+// on into the InfiniRumble (and, for the winners, the final).
 export function DoubleElimView({
   stage,
   result,
@@ -36,6 +38,7 @@ export function DoubleElimView({
 }) {
   // The two brackets swipe together, week for week.
   const [sync] = useState(createBracketSync);
+  const openMatchup = useOpenMatchup();
   const de = result.doubleElim;
   const name = (teamId: string) => teams.get(teamId)?.name ?? "Team";
   if (!de) {
@@ -47,6 +50,12 @@ export function DoubleElimView({
   }
   const championId = result.advancers?.[0] ?? null;
   const brackets = doubleElimBrackets(stage, result);
+  // The final in gold - split blue/red when it's the two brackets' champions.
+  const finalClass = stage.ending === "grandFinal" ? tints.grandFinal : tints.championship;
+  const colorFinal = (columns: typeof brackets.winnersExtra) =>
+    columns.map((column) =>
+      column.key === "final" ? { ...column, className: finalClass } : column,
+    );
 
   return (
     <Stack gap="md">
@@ -71,8 +80,16 @@ export function DoubleElimView({
             teams={teams}
             currentWeek={currentWeek}
             leadingColumns={side === "winners" ? [] : brackets.losersLeading}
-            extraColumns={side === "winners" ? brackets.winnersExtra : brackets.losersExtra}
+            extraColumns={colorFinal(
+              side === "winners" ? brackets.winnersExtra : brackets.losersExtra,
+            )}
             sync={sync}
+            // The preview's colors: the winners' side blue past its seeded
+            // first round, the losers' side red.
+            onGamePress={openMatchup}
+            gameClassName={(round) =>
+              side === "losers" ? tints.losers : round > 0 ? tints.winners : undefined
+            }
           />
         </Stack>
       ))}

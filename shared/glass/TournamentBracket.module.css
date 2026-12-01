@@ -2,6 +2,12 @@
    snapping row with no visible scrollbar, the next round peeking in. Game
    cards are the shared glass .card from GlassMatchupCard.module.css. */
 
+/* Rules that override the shared glass .card (GlassMatchupCard.module.css)
+   on the same element double their class: equal specificity would let
+   whichever stylesheet loaded last win - and another page's chunk can
+   re-add .card's after these (the bracket's games grew into each other
+   after a visit to Matchup). */
+
 /* Round 1's full height throughout - later rounds condense within it. */
 .scroller {
   /* Spot height in px, unitless so the transforms below can scale it. */
@@ -55,17 +61,20 @@
 
 /* Spots and connectors sit at the track's top and move by transform only,
    so a swipe never re-lays anything out. */
-/* An extra column (BracketExtraColumn): its games stacked, centered in the
-   bracket's height, not positioned in the game tree. */
-.extraTrack {
-  display: flex;
+/* An extra column's game (BracketExtraColumn - an InfiniRumble, a final)
+   spaced like a next round's, but hung from the top of where a two-team
+   game would sit, so a taller one (the Rumble's whole field) grows down,
+   not up past the top. Its caption goes under it. */
+.slot.extraSlot {
   flex-direction: column;
-  justify-content: center;
-  gap: 10px;
+  gap: 8px;
+  /* Half a two-team game's height: two 38px rows, 4px padding top and
+     bottom, a 1px border each side. */
+  transform: translateY(calc(var(--c) * var(--spacing) - 43px));
 }
 
 /* Game cards grow to fill a tree slot - not here. */
-.extraTrack > .game {
+.slot.extraSlot > .game.game {
   flex: 0 0 auto;
 }
 
@@ -122,13 +131,26 @@
     scaleY(calc(var(--slot) * pow(2, calc(var(--r) - var(--progress)))));
 }
 
+/* Half a pair's drop: from the top spot down to between the two (JoinOn,
+   or a pair with only its top spot)... */
+.joinHalf {
+  transform: translateY(calc(var(--c) * var(--spacing)))
+    scaleY(calc(var(--slot) * pow(2, calc(var(--r) - var(--progress))) * 0.5));
+}
+
+/* ...or from between the two down to the bottom spot. */
+.joinHalfLow {
+  transform: translateY(calc((var(--c) + 0.5) * var(--spacing)))
+    scaleY(calc(var(--slot) * pow(2, calc(var(--r) - var(--progress))) * 0.5));
+}
+
 .joinInto {
   left: calc(var(--column-gap) / 2);
   width: calc(var(--column-gap) / 2);
   transform: translateY(calc((var(--c) + 0.5) * var(--spacing)));
 }
 
-.game {
+.game.game {
   flex: 1;
   min-width: 0;
   gap: 0;
@@ -136,7 +158,7 @@
 }
 
 /* A top seed's bye in round 1 - one quiet row. */
-.bye {
+.bye.bye {
   flex: 1;
   opacity: 0.6;
 }
@@ -175,11 +197,20 @@
   font-weight: 600;
 }
 
+/* A team's score - the matchup scoreboard's dot-matrix font. */
 .points {
   flex-shrink: 0;
-  font-family: var(--font-numeric);
+  font-family: var(--font-scoreboard);
+  font-weight: var(--font-scoreboard-weight);
   font-size: 14px;
-  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The "." - the font centers it in a full-width monospace cell, leaving
+   wide gaps either side; pulled in like the matchup header's. */
+.scorePoint {
+  margin-left: -0.25em;
+  margin-right: -0.1em;
 }
 
 /* Decided game: the winner stays bright, the loser recedes. */
@@ -198,7 +229,7 @@
   font-style: italic;
 }
 
-.champion {
+.champion.champion {
   flex-direction: row;
   align-items: center;
   gap: 12px;

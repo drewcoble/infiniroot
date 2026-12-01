@@ -1,0 +1,345 @@
+/* The bracket sketch: a glass sheet fixed to the bottom of the screen -
+   flush with it, or just above the mobile bottom nav where there is one.
+   A spacer the sheet's height (see FormatPreview.tsx) keeps the page's
+   last content scrollable clear of it. */
+
+/* Rules that override the shared glass .card (GlassMatchupCard.module.css)
+   on the same element double their class: equal specificity would let
+   whichever stylesheet loaded last win - and another page's chunk can
+   re-add .card's after these (the bracket's games grew into each other
+   after a visit to Matchup). */
+
+.dock.dock {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 150;
+  max-width: 720px;
+  margin-inline: auto;
+  padding-bottom: calc(10px + env(safe-area-inset-bottom));
+  border-bottom: 0;
+  border-radius: 16px 16px 0 0;
+  background: color-mix(in srgb, var(--mantine-color-body) 88%, transparent);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+/* Above the mobile bottom nav (58px tall, 7px off the bottom). */
+.aboveNav.aboveNav {
+  bottom: calc(58px + 7px + 6px + env(safe-area-inset-bottom));
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 16px;
+  left: 12px;
+  right: 12px;
+}
+
+@media (min-width: 48em) {
+  .aboveNav.aboveNav {
+    bottom: 0;
+    left: 0;
+    right: 0;
+    padding-bottom: calc(10px + env(safe-area-inset-bottom));
+    border-bottom: 0;
+    border-radius: 16px 16px 0 0;
+  }
+}
+
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 38vh;
+  overflow-y: auto;
+}
+
+/* A stage ("Championship") - the section header. */
+.stageName {
+  font-size: 14px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.columns {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.column {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 0 0 auto;
+  min-width: 72px;
+}
+
+.games {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* A bracket's columns stretch to the tallest (round 1); spreading each
+   column's games evenly puts every game level between its two feeders. */
+.tree {
+  flex: 1;
+  justify-content: space-around;
+  /* A gap would shift each column's pitch off by gap/n - margins on the
+     games themselves keep it exact. */
+  gap: 0;
+}
+
+.tree .game {
+  margin: 2px 0;
+}
+
+/* A losers' week taking in drop-downs: its games pulled together in the
+   middle of the row, between the spread-out ones either side. */
+.inner {
+  justify-content: center;
+}
+
+/* A round's label ("Round 1", "Wk 13") - the subsection header. */
+.week {
+  font-family: var(--font-numeric);
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(248, 250, 252, 0.55);
+}
+
+/* One game: the better seed's badge on the left, the other on the right. */
+.game {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 72px;
+  padding: 3px 4px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  white-space: nowrap;
+}
+
+/* A seeded group: its letter, then its seeds' badges, best first. */
+.group {
+  justify-content: flex-start;
+  gap: 4px;
+}
+
+.groupName {
+  padding: 0 4px 0 2px;
+  font-size: 11px;
+  font-weight: 700;
+  color: rgba(248, 250, 252, 0.6);
+}
+
+/* A double elimination's sides: winners' games blue, losers' red. */
+.winnersSide {
+  background: linear-gradient(150deg, rgba(96, 165, 250, 0.2) 0%, rgba(59, 130, 246, 0.08) 100%);
+  border-color: rgba(96, 165, 250, 0.35);
+}
+
+.losersSide {
+  background: linear-gradient(150deg, rgba(248, 113, 113, 0.2) 0%, rgba(239, 68, 68, 0.08) 100%);
+  border-color: rgba(248, 113, 113, 0.35);
+}
+
+/* Text in a game box whose teams aren't known - the grand final's "Final". */
+.gameLabel {
+  flex: 1;
+  line-height: 18px;
+  text-align: center;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #fde68a;
+}
+
+/* The title game, in gold. */
+.championship {
+  background: linear-gradient(
+    150deg,
+    rgba(250, 204, 21, 0.28) 0%,
+    rgba(234, 179, 8, 0.12) 100%
+  );
+  border-color: rgba(250, 204, 21, 0.6);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+
+/* A double elimination's grand final: half winners' blue, half losers'
+   red, in the title game's gold outline. */
+.championship.grandFinal {
+  background: linear-gradient(
+    90deg,
+    rgba(59, 130, 246, 0.28) 0%,
+    rgba(59, 130, 246, 0.28) 50%,
+    rgba(239, 68, 68, 0.28) 50%,
+    rgba(239, 68, 68, 0.28) 100%
+  );
+}
+
+.seed {
+  height: 18px;
+  padding: 0 6px;
+}
+
+/* A side still to be decided: a "?" badge, dimmed. */
+.unknown {
+  opacity: 0.4;
+}
+
+.bye,
+.vs {
+  font-size: 11px;
+  color: rgba(248, 250, 252, 0.5);
+}
+
+.bye {
+  padding-right: 4px;
+}
+
+.note {
+  font-size: 11px;
+  color: rgba(248, 250, 252, 0.6);
+  max-width: 120px;
+}
+
+/* Double elimination: a column per week, winners' and losers' rows, and
+   the Rumble and final spanning both. */
+.deGrid {
+  display: grid;
+  grid-template-rows: auto auto auto auto;
+  column-gap: 6px;
+  row-gap: 6px;
+  align-items: start;
+}
+
+/* Stays at the left edge while the weeks scroll under it - so stretched
+   to its row, over the page color. */
+.deSide {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  background: var(--mantine-color-body);
+  /* A few pixels of the same color all round, so no sliver of the games
+     scrolling under shows past its edge (the label's rotated, so a
+     one-sided shadow would land on the wrong side). */
+  box-shadow: 0 0 0 3px var(--mantine-color-body);
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(248, 250, 252, 0.55);
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+}
+
+/* Between the winners' and losers' rows, under the bracket weeks only. */
+.deDivider {
+  grid-row: 3;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.deFinish {
+  position: relative;
+  grid-row: 2 / span 3;
+  align-self: center;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* Hung under the box, out of the centering - so the Rumble's box and the
+   final's sit on the same middle line, whatever their notes' lengths. */
+.deFinish .note {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+}
+
+/* The InfiniRumble's note, centered under its box, lines close together. */
+.deFinish .rumbleNote {
+  left: 50%;
+  width: max-content;
+  transform: translateX(-50%);
+  text-align: center;
+  line-height: 1.15;
+}
+
+/* "*if needed" - a footnote to the final, under its right edge. */
+.deFinish .finalNote {
+  left: auto;
+  right: 0;
+  font-style: italic;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* The InfiniRumble's field: a "?" for every team left, in rows - a
+   taller box. */
+/* The "?" columns at the box's sides, the outcome in the middle. */
+.rumbleField {
+  display: grid;
+  flex: 1;
+  gap: 4px;
+  align-items: center;
+}
+
+.rumbleField > span {
+  display: flex;
+}
+
+/* "1 ✓ / 3 ✗" - spans every row, centered between the badges. */
+.rumbleOutcome {
+  grid-row: 1 / -1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-family: var(--font-numeric);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.rumbleAdvance,
+.rumbleOut {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.rumbleAdvance {
+  color: rgba(134, 239, 172, 0.8);
+}
+
+.rumbleOut {
+  color: rgba(252, 165, 165, 0.7);
+}
+
+/* A game box's width, its 3px top and bottom. */
+.rumbleBox {
+  padding: 3px 4px;
+}
