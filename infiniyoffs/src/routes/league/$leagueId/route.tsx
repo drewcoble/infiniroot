@@ -120,8 +120,11 @@ function LeagueLayout() {
             </Tabs.List>
           </Tabs>
         </Box>
-        {/* Every tab's title is its tab's name. */}
-        {!inSetup && activeTab && <Title order={3}>{activeTab.label}</Title>}
+        {/* Every tab's title is its tab's name - Matchup puts its own in a
+            row with its week picker. */}
+        {!inSetup && activeTab && activeTab.value !== "matchup" && (
+          <Title order={3}>{activeTab.label}</Title>
+        )}
         {viewer === undefined ? (
           <Center py="xl">
             <Loader />

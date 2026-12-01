@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useConvexAuth, useQuery } from "convex/react";
 import type { GenericId as Id } from "convex/values";
-import { Alert, Center, Group, Loader, Select, Stack, Text } from "@mantine/core";
+import { Alert, Center, Group, Loader, Select, Stack, Text, Title } from "@mantine/core";
 import { api } from "@infinidata/api";
 import { evaluate } from "@playoffRules/evaluate";
 import { GlassSegmented } from "@shared/glass/GlassSegmented";
@@ -311,6 +311,7 @@ function MatchupPage() {
   if (nflState === undefined || !data || format === undefined || !standings) {
     return (
       <Stack gap="md">
+        <Title order={3}>Matchup</Title>
         <GlassMatchupHeader teamA="loading" teamB="loading" winProbA={null} />
         <Stack gap={10}>
           <MatchupRosterSkeleton />
@@ -343,9 +344,7 @@ function MatchupPage() {
   return (
     <Stack gap="md">
       <Group justify="space-between" align="center" wrap="nowrap">
-        {/* The tab's title is above; this is which game - a round, or the
-            InfiniRumble. */}
-        <Text fw={600}>{rumbleWeek ? "InfiniRumble" : (pairing?.label ?? "")}</Text>
+        <Title order={3}>{rumbleWeek ? "InfiniRumble" : (pairing?.label ?? "Matchup")}</Title>
         {week !== null && (
           <WeekPicker
             week={Number(week)}
