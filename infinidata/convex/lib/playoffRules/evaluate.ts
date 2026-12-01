@@ -690,13 +690,19 @@ export function roundName(round: number, roundCount: number): string {
   return `Round ${round}`;
 }
 
-// Bracket slot order for a power-of-two bracket - 1 v 8, 4 v 5, 2 v 7,
-// 3 v 6 for eight - so the top seeds can only meet in the final.
+// Bracket slot order for a power-of-two bracket - 1 v 8, 4 v 5, 3 v 6,
+// 2 v 7 for eight: the top seeds can only meet in the final, the 2 seed at
+// the far end from the 1. Built by halves (each round's slots flip in every
+// other pair, so the next-best seed lands at the bottom), then each game
+// lists its better seed first.
 export function seedSlotOrder(size: number): number[] {
   let order = [1];
   while (order.length < size) {
     const next = order.length * 2 + 1;
-    order = order.flatMap((seed) => [seed, next - seed]);
+    order = order.flatMap((seed, i) => (i % 2 === 0 ? [seed, next - seed] : [next - seed, seed]));
+  }
+  for (let i = 0; i + 1 < order.length; i += 2) {
+    if (order[i]! > order[i + 1]!) [order[i], order[i + 1]] = [order[i + 1]!, order[i]!];
   }
   return order;
 }
