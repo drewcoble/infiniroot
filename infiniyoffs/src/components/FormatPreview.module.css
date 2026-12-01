@@ -3,7 +3,13 @@
    A spacer the sheet's height (see FormatPreview.tsx) keeps the page's
    last content scrollable clear of it. */
 
-.dock {
+/* Rules that override the shared glass .card (GlassMatchupCard.module.css)
+   on the same element double their class: equal specificity would let
+   whichever stylesheet loaded last win - and another page's chunk can
+   re-add .card's after these (the bracket's games grew into each other
+   after a visit to Matchup). */
+
+.dock.dock {
   position: fixed;
   left: 0;
   right: 0;
@@ -20,7 +26,7 @@
 }
 
 /* Above the mobile bottom nav (58px tall, 7px off the bottom). */
-.aboveNav {
+.aboveNav.aboveNav {
   bottom: calc(58px + 7px + 6px + env(safe-area-inset-bottom));
   padding-bottom: 10px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.12);
@@ -30,7 +36,7 @@
 }
 
 @media (min-width: 48em) {
-  .aboveNav {
+  .aboveNav.aboveNav {
     bottom: 0;
     left: 0;
     right: 0;

@@ -1,5 +1,11 @@
 /* The setup flow's step bar and type options. */
 
+/* Rules that override the shared glass .card (GlassMatchupCard.module.css)
+   on the same element double their class: equal specificity would let
+   whichever stylesheet loaded last win - and another page's chunk can
+   re-add .card's after these (the bracket's games grew into each other
+   after a visit to Matchup). */
+
 .steps {
   display: flex;
   gap: 4px;
@@ -21,20 +27,20 @@
 }
 
 /* A type to pick: a glass card as a radio. */
-.option {
+.option.option {
   width: 100%;
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
 
-.option:disabled,
-.disabled {
+.option.option:disabled,
+.disabled.disabled {
   cursor: default;
   opacity: 0.45;
 }
 
-.selected {
+.selected.selected {
   border-color: color-mix(in srgb, var(--mantine-primary-color-4) 80%, transparent);
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--mantine-primary-color-4) 60%, transparent),
