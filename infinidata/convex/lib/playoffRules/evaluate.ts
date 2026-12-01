@@ -43,6 +43,10 @@ export interface SeasonInput {
   // tiebreak the platform saw differently). Teams left out follow in
   // standings order.
   seedOrder?: string[] | undefined;
+  // Weeks past finalThroughWeek a team's score is already final in -
+  // every starter's game over - so its games settle as soon as both
+  // teams are done, not when the week rolls over.
+  doneWeeks?: Record<string, number[]> | undefined;
 }
 
 export interface Standing {
@@ -285,6 +289,22 @@ function record(book: RecordBook, game: GameResult) {
 // A game over `weeks` - points summed over the weeks that have them, final
 // once every week is final. `tieWinner` decides a final tie (brackets: the
 // better seed); without one a tie stands.
+// Whether a team's score for a week is final: the week's over, or every
+// one of its starters has played.
+function teamDone(input: SeasonInput, teamId: string, week: number): boolean {
+  return week <= input.finalThroughWeek || (input.doneWeeks?.[teamId]?.includes(week) ?? false);
+}
+
+// The last week every one of these teams is final through - past
+// finalThroughWeek once they've all finished a week.
+function doneThrough(input: SeasonInput, teamIds: readonly string[]): number {
+  let week = input.finalThroughWeek;
+  while (teamIds.length > 0 && teamIds.every((teamId) => teamDone(input, teamId, week + 1))) {
+    week++;
+  }
+  return week;
+}
+
 function playGame(
   input: SeasonInput,
   id: string,
@@ -307,7 +327,9 @@ function playGame(
   const final =
     teamIds[0] !== null &&
     teamIds[1] !== null &&
-    weeks.every((week) => week <= input.finalThroughWeek) &&
+    weeks.every(
+      (week) => teamDone(input, teamIds[0]!, week) && teamDone(input, teamIds[1]!, week),
+    ) &&
     weeks.every(
       (week) =>
         pointsIn(input, teamIds[0]!, week) !== undefined &&
@@ -347,8 +369,10 @@ function regularSeason(format: PlayoffFormat, input: SeasonInput) {
     .filter((game) => game.weeks.every((week) => week <= end))
     .map((game, i) => playGame(input, `rs${i}`, game.weeks, game.teamIds, [0, 0]));
   for (const game of games) record(book, game);
+  // Final through here league-wide - a week counts once every team's done.
+  const leagueFinal = doneThrough(input, input.teamIds);
   if (input.medianGame) {
-    for (let week = 1; week <= Math.min(end, input.finalThroughWeek); week++) {
+    for (let week = 1; week <= Math.min(end, leagueFinal); week++) {
       const scored = input.teamIds.filter((teamId) => pointsIn(input, teamId, week) !== undefined);
       if (scored.length < 2) continue;
       const sorted = scored.map((teamId) => pointsIn(input, teamId, week)!).sort((a, b) => a - b);
@@ -361,7 +385,7 @@ function regularSeason(format: PlayoffFormat, input: SeasonInput) {
       }
     }
   }
-  const finalWeek = Math.min(end, input.finalThroughWeek);
+  const finalWeek = Math.min(end, leagueFinal);
   const seedOf = new Map<string, number>();
   const ranked = rank(input.teamIds, format.seeding, book, { input, seedOf });
   const handSet = (input.seedOrder ?? []).filter((teamId) => input.teamIds.includes(teamId));
@@ -385,7 +409,7 @@ function regularSeason(format: PlayoffFormat, input: SeasonInput) {
     pointsFor: rawPoints(input, teamId, 1, finalWeek),
     pointsAgainst: pointsAgainst(input, teamId, 1, finalWeek),
   }));
-  const regularSeasonFinal = handSet.length > 0 || input.finalThroughWeek >= end;
+  const regularSeasonFinal = handSet.length > 0 || leagueFinal >= end;
   return { standings, seedOf, tierOf, regularSeasonFinal };
 }
 
@@ -421,10 +445,11 @@ function resolveSource(ctx: Ctx, source: TeamSource): string[] | null {
       return ctx.standings.map((row) => row.teamId).filter((teamId) => !entrants.includes(teamId));
     }
     case "pointsLeaders": {
-      if (!ctx.regularSeasonFinal || source.toWeek > ctx.input.finalThroughWeek) return null;
+      if (!ctx.regularSeasonFinal) return null;
       const pool = ctx.standings
         .filter((row) => row.seed >= source.firstSeed && row.seed <= source.lastSeed)
         .map((row) => row.teamId);
+      if (doneThrough(ctx.input, pool) < source.toWeek) return null;
       const ranked = rank(
         pool,
         [{ kind: "pointsFor", fromWeek: source.fromWeek, toWeek: source.toWeek }],
@@ -436,8 +461,8 @@ function resolveSource(ctx: Ctx, source: TeamSource): string[] | null {
     case "wildcards": {
       const pools = source.stageIds.map((id) => ctx.stages[id]?.eliminated ?? null);
       if (pools.some((pool) => pool === null)) return null;
-      if (source.toWeek > ctx.input.finalThroughWeek) return null;
       const pool = pools.flatMap((p) => p!);
+      if (doneThrough(ctx.input, pool) < source.toWeek) return null;
       const ranked = rank(
         pool,
         [{ kind: "pointsFor", fromWeek: source.fromWeek, toWeek: source.toWeek }],
@@ -872,8 +897,9 @@ function evaluateDoubleElim(ctx: Ctx, stage: DoubleElimStage): StageResult {
       .sort(
         (a, b) => (b.points ?? -1) - (a.points ?? -1) || seedOf(a.teamId) - seedOf(b.teamId),
       );
-    const rumbleFinal =
-      week <= ctx.input.finalThroughWeek && entries.every((entry) => entry.points !== null);
+    const rumbleFinal = entries.every(
+      (entry) => entry.points !== null && teamDone(ctx.input, entry.teamId, week),
+    );
     const winnerId = rumbleFinal ? (entries[0]?.teamId ?? null) : null;
     rumble = { week, entries, winnerId, final: rumbleFinal };
     if (winnerId !== null) {
@@ -1018,7 +1044,7 @@ function evaluatePoints(ctx: Ctx, stage: PointsStage): StageResult {
       ),
     }))
     .sort((a, b) => b.points - a.points || seeds[a.teamId]! - seeds[b.teamId]!);
-  const settled = stage.weeks.every((week) => week <= ctx.input.finalThroughWeek);
+  const settled = doneThrough(ctx.input, entrants) >= Math.max(...stage.weeks);
   const advancers = settled ? table.slice(0, stage.advance).map((row) => row.teamId) : null;
   return {
     stageId: stage.id,

@@ -61,6 +61,7 @@ export function currentInput(
     draft: draftState(format, rules),
     manualGroups: manualGroupsByStage(rules),
     seedOrder: rules?.seedOrder ?? undefined,
+    doneWeeks: data.doneWeeks,
   };
 }
 

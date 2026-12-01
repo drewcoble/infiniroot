@@ -1,13 +1,20 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useAction, useConvexAuth, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import type { GenericId as Id } from "convex/values";
 import { api } from "@infinidata/api";
 import { getErrorMessage } from "@shared/errors";
 import { withCurrentPresetKind, type PlayoffFormat } from "@playoffRules/format";
+import { isGameFinal, useNow, type WeekGame } from "@shared/league/lib/liveGames";
+import { useWeekLineups } from "../hooks/useWeekLineups";
 import { platformFormat } from "./platformFormat";
 
-export type SeasonData = FunctionReturnType<typeof api.infiniyoffs.season.getSeasonData>;
+export type SeasonData = FunctionReturnType<typeof api.infiniyoffs.season.getSeasonData> & {
+  // Teams already final this week (every starter's game over): teamId ->
+  // weeks past finalThroughWeek - so their games settle before the week
+  // rolls over (see useDoneWeeks).
+  doneWeeks?: Record<string, number[]>;
+};
 export type PlayoffRules = FunctionReturnType<typeof api.infiniyoffs.rules.getRules>;
 
 // Live scores move every few minutes during games.
@@ -77,13 +84,22 @@ export function SeasonDataProvider({
     };
   }, [seasonId, isAuthenticated, getSeasonData, refreshIfStale]);
 
+  const doneWeeks = useDoneWeeks(seasonId, data, isAuthenticated);
+  const withDone = useMemo(
+    () => (data && doneWeeks ? { ...data, doneWeeks } : data),
+    [data, doneWeeks],
+  );
   const saved = (rules?.format ?? null) as PlayoffFormat | null;
   const custom = saved && withCurrentPresetKind(saved);
   const format =
-    rules === undefined || data === undefined ? undefined : (custom ?? platformFormat(data));
+    rules === undefined || withDone === undefined
+      ? undefined
+      : (custom ?? platformFormat(withDone));
 
   return (
-    <SeasonDataContext.Provider value={{ data, error, rules, format, isCustom: custom !== null }}>
+    <SeasonDataContext.Provider
+      value={{ data: withDone, error, rules, format, isCustom: custom !== null }}
+    >
       {children}
     </SeasonDataContext.Provider>
   );
@@ -91,4 +107,48 @@ export function SeasonDataProvider({
 
 export function useSeasonData(): SeasonDataValue {
   return useContext(SeasonDataContext);
+}
+
+// This week's teams whose every starter has played - read from their
+// lineups and the NFL games' status, refreshed with the league's data once
+// any game this week is over. Null while there's nothing to add.
+function useDoneWeeks(
+  seasonId: Id<"seasons">,
+  data: SeasonData | undefined,
+  isAuthenticated: boolean,
+): Record<string, number[]> | null {
+  const nflState = useQuery(api.nflState.getNflState, isAuthenticated ? {} : "skip");
+  const week =
+    data && data.currentWeek > data.finalThroughWeek && data.currentWeek <= 18
+      ? String(data.currentWeek)
+      : null;
+  const weekGames: WeekGame[] | undefined = useQuery(
+    api.sleeper.livePoints.getWeekGames,
+    isAuthenticated && nflState && week ? { season: nflState.season, week } : "skip",
+  );
+  const now = useNow(60 * 1000);
+  const anyOver = (weekGames ?? []).some((game) => isGameFinal(game, now));
+  const { lineups } = useWeekLineups(seasonId, week, RELOAD_MS, anyOver);
+
+  return useMemo(() => {
+    if (!data || !week || !weekGames || !lineups) return null;
+    const gameOf = new Map(weekGames.map((game) => [game.team, game]));
+    const allOver = weekGames.every((game) => isGameFinal(game, now));
+    const done: Record<string, number[]> = {};
+    for (const team of data.teams) {
+      if (data.points[team.teamId]?.[Number(week)] === undefined) continue;
+      const starters = (lineups.get(team.teamId) ?? []).filter(
+        (row) => row.fpid !== undefined && row.slot !== "BENCH",
+      );
+      // A starter on a bye, or with no team, has nothing left to play.
+      const over = starters.length
+        ? starters.every((row) => {
+            const game = row.team ? gameOf.get(row.team) : undefined;
+            return !game || isGameFinal(game, now);
+          })
+        : allOver;
+      if (over) done[team.teamId] = [Number(week)];
+    }
+    return done;
+  }, [data, week, weekGames, lineups, now]);
 }
