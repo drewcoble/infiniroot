@@ -6,8 +6,9 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  /* Solid from its first frame - fading it in let the page behind show
+     through. Only the logo fades in. */
   background: var(--mantine-color-body);
-  animation: splashIn 300ms ease-out both;
   transition: opacity 400ms ease;
 }
 
@@ -20,7 +21,9 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  animation: breathe 1.6s ease-in-out infinite alternate;
+  animation:
+    splashIn 300ms ease-out both,
+    breathe 1.6s ease-in-out 300ms infinite alternate;
 }
 
 .mark {

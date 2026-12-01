@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { Text } from "@mantine/core";
 import logo from "./infini_logo.png";
 import classes from "./LoadingSplash.module.css";
@@ -29,8 +29,10 @@ function getSnapshot() {
   return holds > 0;
 }
 
+// A layout effect, so the hold is in before the browser paints - the page
+// behind never shows for a frame first.
 export function useLoadingSplash(active: boolean) {
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!active) {
       return;
     }
