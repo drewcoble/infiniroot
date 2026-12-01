@@ -1,4 +1,9 @@
-import { useLayoutEffect, useRef, type CSSProperties } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import { Stack } from "@mantine/core";
 import { Trophy } from "lucide-react";
 import { TeamLogo } from "./TeamLogo";
@@ -189,6 +194,7 @@ export function TournamentBracket({
   extraColumns = [],
   sync,
   gameClassName,
+  onGamePress,
 }: {
   tournament: BracketTournament;
   teams: ReadonlyMap<string, BracketTeam>;
@@ -201,7 +207,26 @@ export function TournamentBracket({
   // An extra class on round `index`'s game cards (0 = round 1) - a
   // double elimination colors its sides.
   gameClassName?: ((index: number) => string | undefined) | undefined;
+  // Makes each game with a known team a link - yoffs opens it on its
+  // Matchup tab. Given the game's teams (null for one not known yet) and
+  // its weeks.
+  onGamePress?: ((teamIds: (string | null)[], weeks: number[]) => void) | undefined;
 }) {
+  // A game card's props: pressable when there's a team to open it by.
+  const pressable = (entrants: BracketEntrant[], weeks: number[]) => {
+    const teamIds = entrants.map((entrant) => entrant.teamId);
+    if (!onGamePress || teamIds.every((id) => id === null)) return {};
+    const press = () => onGamePress(teamIds, weeks);
+    return {
+      role: "link",
+      tabIndex: 0,
+      onClick: press,
+      onKeyDown: (event: ReactKeyboardEvent) => {
+        if (event.key === "Enter") press();
+      },
+      style: { cursor: "pointer" },
+    };
+  };
   const lead = leadingColumns.length;
   const gamesById = new Map(
     tournament.rounds.flatMap((round) => round.games.map((game) => [game.id, game] as const)),
@@ -307,7 +332,10 @@ export function TournamentBracket({
             className={`${classes.slot} ${classes.extraSlot}`}
             style={{ "--c": g + 0.5 } as CSSProperties}
           >
-            <div className={[glass.card, classes.game, column.className].filter(Boolean).join(" ")}>
+            <div
+              className={[glass.card, classes.game, column.className].filter(Boolean).join(" ")}
+              {...pressable(game.entrants, column.weeks)}
+            >
               {game.entrants.map((entrant, index) => (
                 <EntrantRow
                   key={index}
@@ -393,6 +421,7 @@ export function TournamentBracket({
                           className={[glass.card, classes.game, gameClassName?.(r)]
                             .filter(Boolean)
                             .join(" ")}
+                          {...pressable(slot.game.entrants, round.weeks)}
                         >
                           {slot.game.entrants.map((entrant, index) => (
                             <EntrantRow
