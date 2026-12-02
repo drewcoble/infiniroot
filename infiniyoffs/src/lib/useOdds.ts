@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { OddsRequest, TeamOdds } from "./odds";
 
-const RUNS = 2000;
+const RUNS = 3000;
 
 // Playoff odds for the request, recomputed in a worker whenever it changes
 // (new scores, a draft pick, a rules edit). Keeps showing the last result
