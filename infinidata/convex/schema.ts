@@ -1166,9 +1166,8 @@ export default defineSchema({
     .index("by_token", ["token"])
     .index("by_season", ["seasonId"]),
 
-  // infiniyoffs' public link: anyone who opens it views the league, no
-  // sign-in needed (an anonymous user is made for them). One active per
-  // season; turning it off cuts off everyone who came in through it.
+  // Deprecated - public links became playoffSettings.isPublic. Emptied by
+  // convex/infiniyoffs/leagues.ts's dropPublicLinks; delete once empty.
   yoffsPublicLinks: defineTable({
     seasonId: v.id("seasons"),
     token: v.string(),
@@ -1187,8 +1186,7 @@ export default defineSchema({
     userId: v.id("users"),
     teamId: v.optional(v.id("seasonTeams")),
     joinedAt: v.number(),
-    // Came in through the public link (yoffsPublicLinks) - watching only,
-    // and only while that link stays on. Absent = the league link.
+    // Deprecated with yoffsPublicLinks - delete once dropPublicLinks ran.
     publicLinkId: v.optional(v.id("yoffsPublicLinks")),
   })
     .index("by_season_user", ["seasonId", "userId"])
@@ -2164,6 +2162,9 @@ export default defineSchema({
     format: v.optional(v.any()),
     formatUpdatedAt: v.optional(v.number()),
     refreshStartedAt: v.optional(v.number()),
+    // The commissioner made it viewable by anyone with a link to it, no
+    // sign-in needed (lib/access.ts's requireSeasonViewer).
+    isPublic: v.optional(v.boolean()),
   }).index("by_season", ["seasonId"]),
 
   // A group stage's matchup draft (convex/infiniyoffs/draft.ts): draft

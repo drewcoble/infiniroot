@@ -6,6 +6,7 @@ import { AppHeader as SharedAppHeader } from "@shared/AppHeader";
 import { groupSeasonsByLeague } from "@shared/leagueGroups";
 import { useIsAnonymous } from "../hooks/useIsAnonymous";
 import { useMySeasons } from "../hooks/useMySeasons";
+import { useWatchedSeasons } from "../hooks/useWatchedSeasons";
 
 // Thin infiniyoffs wrapper around @shared/AppHeader: infinileague's glass
 // chrome, backed by listMySeasons so an invited member sees the leagues
@@ -14,20 +15,27 @@ export function AppHeader() {
   const navigate = useNavigate();
   const { leagueId } = useParams({ strict: false });
   const seasonsList = useMySeasons();
+  const watched = useWatchedSeasons();
   const anonymous = useIsAnonymous();
 
-  const selectedLeague = seasonsList?.find((s) => s._id === leagueId);
-  // Only leagues on infiniyoffs - the rest are a "Connect a league" away.
+  const selectedLeague = [...(seasonsList ?? []), ...(watched ?? [])].find(
+    (s) => s._id === leagueId,
+  );
+  // Only leagues on infiniyoffs - the rest are a "Connect a league" away -
+  // then the public ones this browser watches.
   const leagueGroups = useMemo(
-    () => groupSeasonsByLeague((seasonsList ?? []).filter((s) => s.inYoffs)),
-    [seasonsList],
+    () => [
+      ...groupSeasonsByLeague((seasonsList ?? []).filter((s) => s.inYoffs)),
+      ...groupSeasonsByLeague(watched ?? []),
+    ],
+    [seasonsList, watched],
   );
 
   return (
     <SharedAppHeader
       wordmark="yoffs"
       glass
-      anonymous={anonymous}
+      {...(anonymous ? { onSignIn: () => void navigate({ to: "/sign-in" }) } : {})}
       leagueButtonWidth={{ base: 165, sm: 242 }}
       selectedLeagueLabel={selectedLeague?.name}
       leagueMenuItems={

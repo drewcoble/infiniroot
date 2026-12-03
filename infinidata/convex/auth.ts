@@ -24,9 +24,8 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
         return profile as { email: string };
       },
     }),
-    // infiniyoffs' public link (convex/infiniyoffs/members.ts's
-    // watchLeague): a visitor with no account gets an anonymous user, which
-    // only that link's league lets in.
+    // infiniyoffs' public leagues (playoffSettings.isPublic): a visitor with
+    // no account gets an anonymous user, which only public leagues let in.
     Anonymous,
   ],
 });

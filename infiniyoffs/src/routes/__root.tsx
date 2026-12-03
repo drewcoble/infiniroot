@@ -8,6 +8,7 @@ import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { useAuthActions } from "@convex-dev/auth/react";
 import { api } from "@infinidata/api";
 import { AuthPanel } from "@shared/AuthPanel";
+import { useWatchedLeagueIds } from "../lib/watchedLeagues";
 import { LoadingSplash, useLoadingSplash } from "@shared/LoadingSplash";
 import { PageContainer } from "@shared/PageContainer";
 import { RouteErrorFallback } from "@shared/RouteErrorFallback";
@@ -23,42 +24,56 @@ function RootComponent() {
   const pathname = useLocation().pathname;
   // Invite links mostly bring new people - show them sign-up first.
   const invited = /^\/(invite|join)\//.test(pathname);
-  // The public link signs a visitor in anonymously; that session can view
-  // leagues and nothing else.
-  const watching = pathname.startsWith("/watch/");
-  const viewing = watching || pathname.startsWith("/league/");
   const account = useQuery(api.infiniyoffs.leagues.getAccount, isAuthenticated ? {} : "skip");
   const anonymous = account?.isAnonymous === true;
+  const signedIn = account != null && !anonymous;
+
+  // Public leagues need no account: a league page, or the dashboard with
+  // this browser's watched leagues. Someone signed out there is signed in
+  // anonymously, and that session sees those pages and nothing else.
+  const leagueId = /^\/league\/([^/]+)/.exec(pathname)?.[1];
+  const watchedIds = useWatchedLeagueIds();
+  const candidates = leagueId ? [leagueId] : pathname === "/" ? watchedIds : [];
+  const publicSeasons = useQuery(
+    api.infiniyoffs.leagues.getPublicSeasons,
+    candidates.length > 0 && !signedIn ? { seasonIds: candidates } : "skip",
+  );
+  const publicPending = candidates.length > 0 && !signedIn && publicSeasons === undefined;
+  const canWatch = (publicSeasons?.length ?? 0) > 0;
+
   const { signIn } = useAuthActions();
   const signingIn = useRef(false);
   // Couldn't sign in anonymously - the sign-in form instead.
   const [anonymousFailed, setAnonymousFailed] = useState(false);
   useEffect(() => {
-    if (watching && !isLoading && !isAuthenticated && !signingIn.current) {
+    if (canWatch && !isLoading && !isAuthenticated && !signingIn.current) {
       signingIn.current = true;
       signIn("anonymous")
         .catch(() => setAnonymousFailed(true))
         .finally(() => (signingIn.current = false));
     }
-  }, [watching, isLoading, isAuthenticated, signIn]);
+  }, [canWatch, isLoading, isAuthenticated, signIn]);
+
   // Upserts the shared userProfiles row on sign-in - same call the other
   // apps' __root.tsx make. Not for an anonymous visitor.
   const ensureUser = useMutation(api.users.ensureCurrentUser);
-  const signedIn = account != null && !anonymous;
   useEffect(() => {
     if (signedIn) {
       void ensureUser({});
     }
   }, [ensureUser, signedIn]);
+
   const loading =
-    isLoading || (isAuthenticated ? account === undefined : watching && !anonymousFailed);
+    isLoading ||
+    publicPending ||
+    (isAuthenticated ? account === undefined : canWatch && !anonymousFailed);
   useLoadingSplash(loading);
 
   return (
     <>
       <RootContent
         isLoading={loading}
-        isAuthenticated={isAuthenticated && (!anonymous || viewing)}
+        isAuthenticated={signedIn || (anonymous && canWatch)}
         invited={invited}
       />
       <LoadingSplash wordmark="yoffs" />

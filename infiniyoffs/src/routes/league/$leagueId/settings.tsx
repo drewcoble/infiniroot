@@ -12,7 +12,7 @@ import { FormatPreview } from "../../../components/FormatPreview";
 import { GroupsEditor } from "../../../components/GroupsEditor";
 import { PlayoffTypeCard, PresetCards } from "../../../components/RulesEditor";
 import { LeagueInviteCard } from "../../../components/LeagueInviteCard";
-import { PublicLinkCard } from "../../../components/PublicLinkCard";
+import { PublicCard } from "../../../components/PublicCard";
 import { SeedsCard } from "../../../components/SeedsCard";
 import { useMyViewer } from "../../../hooks/useMyViewer";
 import { describeFormat } from "../../../lib/describeFormat";
@@ -90,6 +90,7 @@ function SettingsPage() {
       format={format}
       saved={isCustom ? format : null}
       summary={summary}
+      isPublic={viewer.isPublic}
     />
   );
 }
@@ -101,6 +102,7 @@ function CommissionerSettings({
   format,
   saved,
   summary,
+  isPublic,
 }: {
   seasonId: Id<"seasons">;
   data: SeasonData;
@@ -110,6 +112,7 @@ function CommissionerSettings({
   // The commissioner's saved rules - null for the platform's.
   saved: PlayoffFormat | null;
   summary: ReactNode;
+  isPublic: boolean;
 }) {
   const current = savedKind(saved);
   // The picked type and the preset's edits, unsaved until their card saves.
@@ -192,7 +195,7 @@ function CommissionerSettings({
           />
         ))}
       <LeagueInviteCard seasonId={seasonId} data={data} />
-      <PublicLinkCard seasonId={seasonId} />
+      <PublicCard seasonId={seasonId} isPublic={isPublic} />
       <TakeOffCard seasonId={seasonId} />
       <FormatPreview
         format={shown}

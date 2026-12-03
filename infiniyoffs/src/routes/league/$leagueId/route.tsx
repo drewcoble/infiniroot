@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { Box, Center, Loader, Stack, Tabs, Title } from "@mantine/core";
 import { createFileRoute, Link, Navigate, Outlet, useLocation } from "@tanstack/react-router";
 import type { GenericId as Id } from "convex/values";
@@ -10,6 +10,7 @@ import { useLoadingSplash } from "@shared/LoadingSplash";
 import { PageContainer } from "@shared/PageContainer";
 import { useMyViewer } from "../../../hooks/useMyViewer";
 import { useMySeasons } from "../../../hooks/useMySeasons";
+import { unwatchLeague, watchLeague } from "../../../lib/watchedLeagues";
 import { SeasonDataProvider, useSeasonData } from "../../../lib/seasonData";
 import { TeamLogosProvider } from "@shared/glass/TeamLogo";
 import { LeagueApiProvider, type LeagueApi } from "@shared/league/LeagueApi";
@@ -54,6 +55,13 @@ function LeagueLayout() {
   const viewer = useMyViewer(seasonId);
   // Who the viewer is in this league, before anything's shown.
   useLoadingSplash(viewer === undefined);
+  // A public league you're not in joins this browser's watched leagues;
+  // one you've since joined leaves them.
+  const watching = viewer?.watching;
+  useEffect(() => {
+    if (watching === true) watchLeague(leagueId);
+    if (watching === false) unwatchLeague(leagueId);
+  }, [watching, leagueId]);
   const needsSetup = useMySeasons()?.find((s) => s._id === leagueId)?.needsSetup ?? false;
 
   const tabs: TabItem[] = [

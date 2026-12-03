@@ -246,23 +246,12 @@ export async function requireTeamAccess(
   return { season, league };
 }
 
-// A yoffsMembers row counts unless it came through a public link that's
-// since been turned off.
-export async function yoffsMemberActive(
-  ctx: QueryCtx | MutationCtx,
-  member: Doc<"yoffsMembers">,
-): Promise<boolean> {
-  if (!member.publicLinkId) return true;
-  const link = await ctx.db.get(member.publicLinkId);
-  return link !== null && link.revokedAt === undefined;
-}
-
 // infiniyoffs' access boundary - read-only, league-wide. The commissioner
 // (owner or leagueCollaborators co-manager), anyone holding a
 // leagueTeamMembers row for this season (infinifaab's per-team invites),
 // anyone who joined through infiniyoffs' league link (yoffsMembers,
-// with a team or just watching), and anyone who opened its public link
-// while it's on may view.
+// with a team or just watching) may view - and, when the commissioner made
+// it public, anyone at all (watching: true, no teams).
 // teamIds is the viewer's own team(s), for "my team" highlighting: the
 // commissioner's seasonTeams.isSelf team, else their membership rows.
 export async function requireSeasonViewer(
@@ -274,6 +263,8 @@ export async function requireSeasonViewer(
   userId: Id<"users">;
   isCommissioner: boolean;
   teamIds: Id<"seasonTeams">[];
+  // In only because the league is public.
+  watching: boolean;
 }> {
   const userId = await getAuthUserId(ctx);
   if (!userId) {
@@ -301,6 +292,7 @@ export async function requireSeasonViewer(
       userId,
       isCommissioner: true,
       teamIds: selfTeam ? [selfTeam._id] : [],
+      watching: false,
     };
   }
 
@@ -316,12 +308,19 @@ export async function requireSeasonViewer(
       q.eq("seasonId", seasonId).eq("userId", userId),
     )
     .unique();
-  if (memberships.length === 0 && !(yoffsMember && (await yoffsMemberActive(ctx, yoffsMember)))) {
-    throw new Error("You don't have access to this league.");
+  if (memberships.length === 0 && !yoffsMember) {
+    const settings = await ctx.db
+      .query("playoffSettings")
+      .withIndex("by_season", (q) => q.eq("seasonId", seasonId))
+      .unique();
+    if (settings?.isPublic !== true) {
+      throw new Error("You don't have access to this league.");
+    }
+    return { season, league, userId, isCommissioner: false, teamIds: [], watching: true };
   }
   const teamIds = memberships.map((m) => m.teamId);
   if (yoffsMember?.teamId && !teamIds.includes(yoffsMember.teamId)) {
     teamIds.push(yoffsMember.teamId);
   }
-  return { season, league, userId, isCommissioner: false, teamIds };
+  return { season, league, userId, isCommissioner: false, teamIds, watching: false };
 }

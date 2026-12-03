@@ -2,8 +2,8 @@ import { useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation } from "convex/react";
 import type { GenericId as Id } from "convex/values";
-import { Button, Group, Modal, SimpleGrid, Stack, Text } from "@mantine/core";
-import { ChevronRight, Plus } from "lucide-react";
+import { ActionIcon, Button, Group, Modal, SimpleGrid, Stack, Text } from "@mantine/core";
+import { ChevronRight, LogIn, Plus, X } from "lucide-react";
 import { api } from "@infinidata/api";
 import { AppHeader } from "../components/AppHeader";
 import { useLoadingSplash } from "@shared/LoadingSplash";
@@ -13,7 +13,10 @@ import glass from "@shared/glass/GlassMatchupCard.module.css";
 import { pillStyle } from "@shared/glass/pills";
 import { TeamLogo } from "@shared/glass/TeamLogo";
 import modal from "../components/GlassModal.module.css";
+import { useIsAnonymous } from "../hooks/useIsAnonymous";
 import { useMySeasons, type YoffsSeason } from "../hooks/useMySeasons";
+import { useWatchedSeasons } from "../hooks/useWatchedSeasons";
+import { unwatchLeague } from "../lib/watchedLeagues";
 
 interface DashboardSearch {
   connect?: boolean;
@@ -35,14 +38,19 @@ const SCORING_LABELS = { STD: "0 PPR", HALF: "0.5 PPR", PPR: "1 PPR" } as const;
 const PLUS_TILE = [glass.teamLogo, glass.teamLogoInitials, glass.leagueLogo, glass.teamCardLogo]
   .join(" ");
 
-// The leagues on infiniyoffs, one card per real-world league. The
-// commissioner's other leagues wait in the connect dialog - most leagues
-// never use custom playoffs, so they stay off this screen until set up.
+// The leagues on infiniyoffs, one card per real-world league, then the
+// public ones this browser watches. The commissioner's other leagues wait
+// in the connect dialog - most leagues never use custom playoffs, so they
+// stay off this screen until set up.
 function Dashboard() {
   const navigate = useNavigate();
   const { connect } = Route.useSearch();
-  const seasonsList = useMySeasons();
-  useLoadingSplash(seasonsList === undefined);
+  const anonymous = useIsAnonymous();
+  const mySeasons = useMySeasons();
+  // An anonymous visitor has no leagues of their own, only watched ones.
+  const seasonsList = anonymous ? [] : mySeasons;
+  const watchedSeasons = useWatchedSeasons();
+  useLoadingSplash(seasonsList === undefined || watchedSeasons === undefined);
   const setInYoffs = useMutation(api.infiniyoffs.leagues.setInYoffs);
   const [connecting, setConnecting] = useState<string | null>(null);
 
@@ -52,6 +60,7 @@ function Dashboard() {
   const onYoffs = groupSeasonsByLeague(seasons.filter((s) => s.inYoffs)).sort(byName);
   const onLeagueIds = new Set(onYoffs.map((group) => group.latest.leagueId));
   // The commissioner's leagues with no season on infiniyoffs yet.
+  const watched = groupSeasonsByLeague(watchedSeasons ?? []).sort(byName);
   const others = groupSeasonsByLeague(
     seasons.filter((s) => s.isCommissioner && !onLeagueIds.has(s.leagueId)),
   ).sort(byName);
@@ -69,7 +78,15 @@ function Dashboard() {
     }
   };
 
-  const connectButton = (
+  const connectButton = anonymous ? (
+    <Button
+      variant="default"
+      leftSection={<LogIn size={16} />}
+      onClick={() => void navigate({ to: "/sign-in" })}
+    >
+      Sign in
+    </Button>
+  ) : (
     <Button variant="default" leftSection={<Plus size={16} />} onClick={() => setConnectOpen(true)}>
       Connect a league
     </Button>
@@ -80,7 +97,9 @@ function Dashboard() {
       <Stack gap="lg">
         <AppHeader />
         {/* The full-screen splash covers the page while leagues load. */}
-        {seasonsList === undefined ? null : onYoffs.length === 0 ? (
+        {seasonsList === undefined || watchedSeasons === undefined ? null : onYoffs.length +
+            watched.length ===
+          0 ? (
           <Stack gap="md" py="xl" align="center">
             <Text c="dimmed" ta="center">
               Run custom playoffs for your league.
@@ -111,6 +130,36 @@ function Dashboard() {
                       {latest.needsSetup ? "Finish setup" : "Commish"}
                     </span>
                   )}
+                  <ChevronRight
+                    className={glass.teamCardChevron}
+                    size={18}
+                    strokeWidth={2.5}
+                    aria-hidden
+                  />
+                </Link>
+              ))}
+              {watched.map(({ latest }) => (
+                <Link
+                  key={latest.leagueId}
+                  to="/league/$leagueId"
+                  params={{ leagueId: latest._id }}
+                  className={`${glass.card} ${glass.wide} ${glass.teamCard}`}
+                >
+                  <LeagueRow season={latest} />
+                  <ActionIcon
+                    variant="subtle"
+                    color="gray"
+                    aria-label={`Stop watching ${latest.name}`}
+                    style={{ gridArea: "points", gridRowEnd: "span 2", justifySelf: "end" }}
+                    onClick={(event) => {
+                      // The card is a link - this button only removes it.
+                      event.preventDefault();
+                      event.stopPropagation();
+                      unwatchLeague(latest._id);
+                    }}
+                  >
+                    <X size={16} />
+                  </ActionIcon>
                   <ChevronRight
                     className={glass.teamCardChevron}
                     size={18}
