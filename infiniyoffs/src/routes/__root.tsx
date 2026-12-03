@@ -74,6 +74,7 @@ function RootComponent() {
       <RootContent
         isLoading={loading}
         isAuthenticated={signedIn || (anonymous && canWatch)}
+        anonymous={anonymous}
         invited={invited}
       />
       <LoadingSplash wordmark="yoffs" />
@@ -84,10 +85,12 @@ function RootComponent() {
 function RootContent({
   isLoading,
   isAuthenticated,
+  anonymous,
   invited,
 }: {
   isLoading: boolean;
   isAuthenticated: boolean;
+  anonymous: boolean;
   invited: boolean;
 }) {
   // The splash covers the whole viewport while auth resolves.
@@ -105,6 +108,7 @@ function RootContent({
             </Text>
             <AuthPanel
               initialMode={invited ? "signUp" : "signIn"}
+              anonymous={anonymous}
               existingAccountHint="if you already have an infinidraft/infinileague/infinifaab account, use that same email and password here."
             />
           </Stack>

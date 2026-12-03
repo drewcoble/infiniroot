@@ -53,6 +53,8 @@ function Dashboard() {
   useLoadingSplash(seasonsList === undefined || watchedSeasons === undefined);
   const setInYoffs = useMutation(api.infiniyoffs.leagues.setInYoffs);
   const [connecting, setConnecting] = useState<string | null>(null);
+  // The watched league whose remove dialog is open.
+  const [removing, setRemoving] = useState<YoffsSeason | null>(null);
 
   const byName = (a: { latest: YoffsSeason }, b: { latest: YoffsSeason }) =>
     a.latest.name.localeCompare(b.latest.name);
@@ -155,7 +157,7 @@ function Dashboard() {
                       // The card is a link - this button only removes it.
                       event.preventDefault();
                       event.stopPropagation();
-                      unwatchLeague(latest._id);
+                      setRemoving(latest);
                     }}
                   >
                     <X size={16} />
@@ -172,6 +174,32 @@ function Dashboard() {
           </>
         )}
       </Stack>
+
+      <Modal
+        opened={removing !== null}
+        onClose={() => setRemoving(null)}
+        title={`Remove ${removing?.name ?? "league"}?`}
+        centered
+        classNames={modal}
+      >
+        <Stack gap="md">
+          <Text size="sm">Open its link again to bring it back.</Text>
+          <Group justify="flex-end" gap="xs">
+            <Button variant="default" onClick={() => setRemoving(null)}>
+              Cancel
+            </Button>
+            <Button
+              color="red"
+              onClick={() => {
+                if (removing) unwatchLeague(removing._id);
+                setRemoving(null);
+              }}
+            >
+              Remove
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
 
       <Modal
         opened={connect === true}
