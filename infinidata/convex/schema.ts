@@ -1166,6 +1166,19 @@ export default defineSchema({
     .index("by_token", ["token"])
     .index("by_season", ["seasonId"]),
 
+  // infiniyoffs' public link: anyone who opens it views the league, no
+  // sign-in needed (an anonymous user is made for them). One active per
+  // season; turning it off cuts off everyone who came in through it.
+  yoffsPublicLinks: defineTable({
+    seasonId: v.id("seasons"),
+    token: v.string(),
+    createdByUserId: v.id("users"),
+    createdAt: v.number(),
+    revokedAt: v.optional(v.number()),
+  })
+    .index("by_token", ["token"])
+    .index("by_season", ["seasonId"]),
+
   // One row per (season, person) who joined infiniyoffs through the league
   // link - teamId absent = watching. infiniyoffs-only on purpose: unlike
   // leagueTeamMembers, a self-claimed team grants nothing in infinifaab.
@@ -1174,6 +1187,9 @@ export default defineSchema({
     userId: v.id("users"),
     teamId: v.optional(v.id("seasonTeams")),
     joinedAt: v.number(),
+    // Came in through the public link (yoffsPublicLinks) - watching only,
+    // and only while that link stays on. Absent = the league link.
+    publicLinkId: v.optional(v.id("yoffsPublicLinks")),
   })
     .index("by_season_user", ["seasonId", "userId"])
     .index("by_season", ["seasonId"])

@@ -246,11 +246,23 @@ export async function requireTeamAccess(
   return { season, league };
 }
 
+// A yoffsMembers row counts unless it came through a public link that's
+// since been turned off.
+export async function yoffsMemberActive(
+  ctx: QueryCtx | MutationCtx,
+  member: Doc<"yoffsMembers">,
+): Promise<boolean> {
+  if (!member.publicLinkId) return true;
+  const link = await ctx.db.get(member.publicLinkId);
+  return link !== null && link.revokedAt === undefined;
+}
+
 // infiniyoffs' access boundary - read-only, league-wide. The commissioner
 // (owner or leagueCollaborators co-manager), anyone holding a
 // leagueTeamMembers row for this season (infinifaab's per-team invites),
-// and anyone who joined through infiniyoffs' league link (yoffsMembers,
-// with a team or just watching) may view.
+// anyone who joined through infiniyoffs' league link (yoffsMembers,
+// with a team or just watching), and anyone who opened its public link
+// while it's on may view.
 // teamIds is the viewer's own team(s), for "my team" highlighting: the
 // commissioner's seasonTeams.isSelf team, else their membership rows.
 export async function requireSeasonViewer(
@@ -304,7 +316,7 @@ export async function requireSeasonViewer(
       q.eq("seasonId", seasonId).eq("userId", userId),
     )
     .unique();
-  if (memberships.length === 0 && !yoffsMember) {
+  if (memberships.length === 0 && !(yoffsMember && (await yoffsMemberActive(ctx, yoffsMember)))) {
     throw new Error("You don't have access to this league.");
   }
   const teamIds = memberships.map((m) => m.teamId);

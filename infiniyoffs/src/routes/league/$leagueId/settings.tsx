@@ -12,6 +12,7 @@ import { FormatPreview } from "../../../components/FormatPreview";
 import { GroupsEditor } from "../../../components/GroupsEditor";
 import { PlayoffTypeCard, PresetCards } from "../../../components/RulesEditor";
 import { LeagueInviteCard } from "../../../components/LeagueInviteCard";
+import { PublicLinkCard } from "../../../components/PublicLinkCard";
 import { SeedsCard } from "../../../components/SeedsCard";
 import { useMyViewer } from "../../../hooks/useMyViewer";
 import { describeFormat } from "../../../lib/describeFormat";
@@ -191,6 +192,7 @@ function CommissionerSettings({
           />
         ))}
       <LeagueInviteCard seasonId={seasonId} data={data} />
+      <PublicLinkCard seasonId={seasonId} />
       <TakeOffCard seasonId={seasonId} />
       <FormatPreview
         format={shown}

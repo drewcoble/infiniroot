@@ -4,6 +4,7 @@ import { Menu } from "@mantine/core";
 import { Check, Plus } from "lucide-react";
 import { AppHeader as SharedAppHeader } from "@shared/AppHeader";
 import { groupSeasonsByLeague } from "@shared/leagueGroups";
+import { useIsAnonymous } from "../hooks/useIsAnonymous";
 import { useMySeasons } from "../hooks/useMySeasons";
 
 // Thin infiniyoffs wrapper around @shared/AppHeader: infinileague's glass
@@ -13,6 +14,7 @@ export function AppHeader() {
   const navigate = useNavigate();
   const { leagueId } = useParams({ strict: false });
   const seasonsList = useMySeasons();
+  const anonymous = useIsAnonymous();
 
   const selectedLeague = seasonsList?.find((s) => s._id === leagueId);
   // Only leagues on infiniyoffs - the rest are a "Connect a league" away.
@@ -25,6 +27,7 @@ export function AppHeader() {
     <SharedAppHeader
       wordmark="yoffs"
       glass
+      anonymous={anonymous}
       leagueButtonWidth={{ base: 165, sm: 242 }}
       selectedLeagueLabel={selectedLeague?.name}
       leagueMenuItems={
@@ -40,13 +43,17 @@ export function AppHeader() {
               {latest.name}
             </Menu.Item>
           ))}
-          <Menu.Divider />
-          <Menu.Item
-            leftSection={<Plus size={16} />}
-            onClick={() => void navigate({ to: "/", search: { connect: true } })}
-          >
-            Connect a league
-          </Menu.Item>
+          {!anonymous && (
+            <>
+              <Menu.Divider />
+              <Menu.Item
+                leftSection={<Plus size={16} />}
+                onClick={() => void navigate({ to: "/", search: { connect: true } })}
+              >
+                Connect a league
+              </Menu.Item>
+            </>
+          )}
         </>
       }
     />

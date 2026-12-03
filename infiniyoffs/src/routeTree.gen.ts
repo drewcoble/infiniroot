@@ -14,6 +14,7 @@ import { Route as AddLeagueRouteImport } from './routes/add-league'
 import { Route as InviteTokenRouteImport } from './routes/invite/$token'
 import { Route as JoinTokenRouteImport } from './routes/join/$token'
 import { Route as LeagueLeagueIdRouteRouteImport } from './routes/league/$leagueId/route'
+import { Route as WatchTokenRouteImport } from './routes/watch/$token'
 import { Route as LeagueLeagueIdIndexRouteImport } from './routes/league/$leagueId/index'
 import { Route as LeagueLeagueIdBracketRouteImport } from './routes/league/$leagueId/bracket'
 import { Route as LeagueLeagueIdMatchupRouteImport } from './routes/league/$leagueId/matchup'
@@ -43,6 +44,11 @@ const JoinTokenRoute = JoinTokenRouteImport.update({
 const LeagueLeagueIdRouteRoute = LeagueLeagueIdRouteRouteImport.update({
   id: '/league/$leagueId',
   path: '/league/$leagueId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WatchTokenRoute = WatchTokenRouteImport.update({
+  id: '/watch/$token',
+  path: '/watch/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LeagueLeagueIdIndexRoute = LeagueLeagueIdIndexRouteImport.update({
@@ -77,6 +83,7 @@ export interface FileRoutesByFullPath {
   '/league/$leagueId': typeof LeagueLeagueIdRouteRouteWithChildren
   '/invite/$token': typeof InviteTokenRoute
   '/join/$token': typeof JoinTokenRoute
+  '/watch/$token': typeof WatchTokenRoute
   '/league/$leagueId/bracket': typeof LeagueLeagueIdBracketRoute
   '/league/$leagueId/matchup': typeof LeagueLeagueIdMatchupRoute
   '/league/$leagueId/settings': typeof LeagueLeagueIdSettingsRoute
@@ -88,6 +95,7 @@ export interface FileRoutesByTo {
   '/add-league': typeof AddLeagueRoute
   '/invite/$token': typeof InviteTokenRoute
   '/join/$token': typeof JoinTokenRoute
+  '/watch/$token': typeof WatchTokenRoute
   '/league/$leagueId/bracket': typeof LeagueLeagueIdBracketRoute
   '/league/$leagueId/matchup': typeof LeagueLeagueIdMatchupRoute
   '/league/$leagueId/settings': typeof LeagueLeagueIdSettingsRoute
@@ -101,6 +109,7 @@ export interface FileRoutesById {
   '/league/$leagueId': typeof LeagueLeagueIdRouteRouteWithChildren
   '/invite/$token': typeof InviteTokenRoute
   '/join/$token': typeof JoinTokenRoute
+  '/watch/$token': typeof WatchTokenRoute
   '/league/$leagueId/bracket': typeof LeagueLeagueIdBracketRoute
   '/league/$leagueId/matchup': typeof LeagueLeagueIdMatchupRoute
   '/league/$leagueId/settings': typeof LeagueLeagueIdSettingsRoute
@@ -115,6 +124,7 @@ export interface FileRouteTypes {
     | '/league/$leagueId'
     | '/invite/$token'
     | '/join/$token'
+    | '/watch/$token'
     | '/league/$leagueId/bracket'
     | '/league/$leagueId/matchup'
     | '/league/$leagueId/settings'
@@ -126,6 +136,7 @@ export interface FileRouteTypes {
     | '/add-league'
     | '/invite/$token'
     | '/join/$token'
+    | '/watch/$token'
     | '/league/$leagueId/bracket'
     | '/league/$leagueId/matchup'
     | '/league/$leagueId/settings'
@@ -138,6 +149,7 @@ export interface FileRouteTypes {
     | '/league/$leagueId'
     | '/invite/$token'
     | '/join/$token'
+    | '/watch/$token'
     | '/league/$leagueId/bracket'
     | '/league/$leagueId/matchup'
     | '/league/$leagueId/settings'
@@ -151,6 +163,7 @@ export interface RootRouteChildren {
   LeagueLeagueIdRouteRoute: typeof LeagueLeagueIdRouteRouteWithChildren
   InviteTokenRoute: typeof InviteTokenRoute
   JoinTokenRoute: typeof JoinTokenRoute
+  WatchTokenRoute: typeof WatchTokenRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -188,6 +201,13 @@ declare module '@tanstack/react-router' {
       path: '/league/$leagueId'
       fullPath: '/league/$leagueId'
       preLoaderRoute: typeof LeagueLeagueIdRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/watch/$token': {
+      id: '/watch/$token'
+      path: '/watch/$token'
+      fullPath: '/watch/$token'
+      preLoaderRoute: typeof WatchTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/league/$leagueId/': {
@@ -253,6 +273,7 @@ const rootRouteChildren: RootRouteChildren = {
   LeagueLeagueIdRouteRoute: LeagueLeagueIdRouteRouteWithChildren,
   InviteTokenRoute: InviteTokenRoute,
   JoinTokenRoute: JoinTokenRoute,
+  WatchTokenRoute: WatchTokenRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

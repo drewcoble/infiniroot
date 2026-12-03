@@ -113,6 +113,95 @@ export const revokeLeagueInvite = mutation({
   },
 });
 
+// ---------------------------------------------------------------- public link
+
+async function activePublicLink(ctx: QueryCtx, seasonId: Id<"seasons">) {
+  const links = await ctx.db
+    .query("yoffsPublicLinks")
+    .withIndex("by_season", (q) => q.eq("seasonId", seasonId))
+    .collect();
+  return links.find((link) => link.revokedAt === undefined) ?? null;
+}
+
+// The public link's token, or null when it's off.
+export const getPublicLink = query({
+  args: { seasonId: v.id("seasons") },
+  handler: async (ctx, args): Promise<string | null> => {
+    await requireSeasonOwner(ctx, args.seasonId);
+    return (await activePublicLink(ctx, args.seasonId))?.token ?? null;
+  },
+});
+
+// A new public link - everyone who came in through the old one loses access.
+export const createPublicLink = mutation({
+  args: { seasonId: v.id("seasons") },
+  handler: async (ctx, args): Promise<string> => {
+    const userId = await requireUserId(ctx);
+    await requireSeasonOwner(ctx, args.seasonId);
+    const old = await activePublicLink(ctx, args.seasonId);
+    if (old) await ctx.db.patch(old._id, { revokedAt: Date.now() });
+    const token = crypto.randomUUID();
+    await ctx.db.insert("yoffsPublicLinks", {
+      seasonId: args.seasonId,
+      token,
+      createdByUserId: userId,
+      createdAt: Date.now(),
+    });
+    return token;
+  },
+});
+
+export const revokePublicLink = mutation({
+  args: { seasonId: v.id("seasons") },
+  handler: async (ctx, args): Promise<void> => {
+    await requireSeasonOwner(ctx, args.seasonId);
+    const old = await activePublicLink(ctx, args.seasonId);
+    if (old) await ctx.db.patch(old._id, { revokedAt: Date.now() });
+  },
+});
+
+// Opening the public link: the caller (usually an anonymous user made for
+// the visit) watches the league. Anyone already in keeps what they have.
+export const watchLeague = mutation({
+  args: { token: v.string() },
+  handler: async (ctx, args): Promise<{ seasonId: Id<"seasons"> }> => {
+    const userId = await requireUserId(ctx);
+    const link = await ctx.db
+      .query("yoffsPublicLinks")
+      .withIndex("by_token", (q) => q.eq("token", args.token))
+      .unique();
+    if (!link || link.revokedAt !== undefined) {
+      throw new Error("This link is no longer valid.");
+    }
+    const seasonId = link.seasonId;
+    const season = await ctx.db.get(seasonId);
+    const league = season ? await ctx.db.get(season.leagueId) : null;
+    if (!league) throw new Error("League not found.");
+    if (await isLeagueAuthorized(ctx, league, userId)) return { seasonId };
+    const teamMember = await ctx.db
+      .query("leagueTeamMembers")
+      .withIndex("by_season_user", (q) => q.eq("seasonId", seasonId).eq("userId", userId))
+      .first();
+    if (teamMember) return { seasonId };
+
+    const member = await ctx.db
+      .query("yoffsMembers")
+      .withIndex("by_season_user", (q) => q.eq("seasonId", seasonId).eq("userId", userId))
+      .unique();
+    if (!member) {
+      await ctx.db.insert("yoffsMembers", {
+        seasonId,
+        userId,
+        joinedAt: Date.now(),
+        publicLinkId: link._id,
+      });
+    } else if (member.publicLinkId && member.publicLinkId !== link._id) {
+      await ctx.db.patch(member._id, { publicLinkId: link._id });
+    }
+    return { seasonId };
+  },
+});
+
 export interface YoffsMemberRow {
   userId: Id<"users">;
   name: string;
@@ -134,6 +223,8 @@ export const listMembers = query({
       .withIndex("by_season", (q) => q.eq("seasonId", args.seasonId))
       .collect();
     for (const member of links) {
+      // Public-link visitors aren't people the commissioner manages.
+      if (member.publicLinkId) continue;
       rows.push({
         userId: member.userId,
         name: await displayName(ctx, member.userId),
@@ -234,8 +325,10 @@ export const getJoinInfo = query({
       .query("leagueTeamMembers")
       .withIndex("by_season_user", (q) => q.eq("seasonId", season._id).eq("userId", userId))
       .first();
+    // A public-link watcher still gets to pick a team here.
     const alreadyIn =
-      member !== null || teamMember !== null || (await isLeagueAuthorized(ctx, league, userId));
+      (member !== null && !member.publicLinkId) ||
+      teamMember !== null || (await isLeagueAuthorized(ctx, league, userId));
 
     const teams = await seasonTeams(ctx, season._id);
     const claimed = await claimedTeamIds(ctx, season._id, teams);
@@ -266,6 +359,7 @@ export const joinLeague = mutation({
   },
   handler: async (ctx, args): Promise<{ seasonId: Id<"seasons"> }> => {
     const userId = await requireUserId(ctx);
+    if ((await ctx.db.get(userId))?.isAnonymous) throw new Error("Sign in to join a league.");
     const invite = await inviteByToken(ctx, args.token);
     const seasonId = invite.seasonId;
     if (args.name !== undefined) await saveName(ctx, userId, args.name);
@@ -282,7 +376,9 @@ export const joinLeague = mutation({
       .query("yoffsMembers")
       .withIndex("by_season_user", (q) => q.eq("seasonId", seasonId).eq("userId", userId))
       .unique();
-    if (member) await ctx.db.patch(member._id, { teamId: args.teamId ?? undefined });
+    if (member) {
+      await ctx.db.patch(member._id, { teamId: args.teamId ?? undefined, publicLinkId: undefined });
+    }
     else {
       await ctx.db.insert("yoffsMembers", {
         seasonId,

@@ -12,6 +12,7 @@ import {
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   ChevronDown,
+  LogIn,
   LogOut,
   Moon,
   MoreHorizontal,
@@ -54,6 +55,9 @@ interface AppHeaderProps {
   // the page, with glass dropdown menus. infinileague opts in; other apps
   // keep the frosted full-width bar.
   glass?: boolean;
+  // An anonymous session (infiniyoffs' public link): "Sign in" in place of
+  // "Sign out" - ending the session lands on the sign-in form.
+  anonymous?: boolean;
 }
 
 // Header row height on mobile when `glass` - plus its top offset, it takes
@@ -87,6 +91,7 @@ export function AppHeader({
   userMenuItems,
   leagueButtonWidth = { base: 150, sm: 220 },
   glass = false,
+  anonymous = false,
 }: AppHeaderProps) {
   const navigate = useNavigate();
   const { signOut } = useAuthActions();
@@ -265,7 +270,7 @@ export function AppHeader({
                 {isDark ? "Light mode" : "Dark mode"}
               </Menu.Item>
               <Menu.Item
-                leftSection={<LogOut size={16} />}
+                leftSection={anonymous ? <LogIn size={16} /> : <LogOut size={16} />}
                 onClick={() => {
                   // Awaited, not fire-and-forget - navigating before the
                   // auth token actually clears left whatever authenticated
@@ -284,7 +289,7 @@ export function AppHeader({
                   })();
                 }}
               >
-                Sign out
+                {anonymous ? "Sign in" : "Sign out"}
               </Menu.Item>
             </Menu.Dropdown>
           </Menu>

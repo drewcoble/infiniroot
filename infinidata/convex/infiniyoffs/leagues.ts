@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { mutation, query, type QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import { requireSeasonOwner, requireSeasonViewer } from "../lib/access";
+import { requireSeasonOwner, requireSeasonViewer, yoffsMemberActive } from "../lib/access";
 import { resolveLeagueType } from "../leagueType";
 
 export interface YoffsSeason {
@@ -142,12 +142,26 @@ export const listMySeasons = query({
       .query("yoffsMembers")
       .withIndex("by_user", (q) => q.eq("userId", userId))
       .collect();
-    for (const { seasonId } of yoffsMemberships) {
+    for (const member of yoffsMemberships) {
+      if (!(await yoffsMemberActive(ctx, member))) continue;
+      const { seasonId } = member;
       const season = await ctx.db.get(seasonId);
       const league = season ? await ctx.db.get(season.leagueId) : null;
       if (season && league) await add(season, league, false, true);
     }
     return result;
+  },
+});
+
+// Whether the caller is an anonymous visitor from a public link - they
+// can only view leagues, never anything that needs an account.
+export const getAccount = query({
+  args: {},
+  handler: async (ctx): Promise<{ isAnonymous: boolean } | null> => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return null;
+    const user = await ctx.db.get(userId);
+    return { isAnonymous: user?.isAnonymous === true };
   },
 });
 

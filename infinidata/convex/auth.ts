@@ -1,4 +1,5 @@
 import { convexAuth } from "@convex-dev/auth/server";
+import { Anonymous } from "@convex-dev/auth/providers/Anonymous";
 import { Password } from "@convex-dev/auth/providers/Password";
 
 export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
@@ -23,5 +24,9 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
         return profile as { email: string };
       },
     }),
+    // infiniyoffs' public link (convex/infiniyoffs/members.ts's
+    // watchLeague): a visitor with no account gets an anonymous user, which
+    // only that link's league lets in.
+    Anonymous,
   ],
 });
