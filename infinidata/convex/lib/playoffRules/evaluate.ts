@@ -33,7 +33,8 @@ export interface SeasonInput {
   finalThroughWeek: number;
   draft: DraftState;
   // Fill undecided draft and rematch picks with the drafter's weakest
-  // option (lower strength = weaker) - simulations only.
+  // option (lower strength = weaker), and hand-set groups' unset weeks
+  // with serpentine pairs - simulations only.
   autoPick?: { strength: Record<string, number> } | undefined;
   // Group stages the commissioner set by hand (stage id -> groups): these
   // replace the stage's formation, and their teams are its entrants.
@@ -614,12 +615,23 @@ function serpentineGroups(stage: GroupStage, entrants: string[]): FormedGroup[] 
   }));
 }
 
-// The commissioner's groups as formed groups.
-function manualFormedGroups(manual: ManualGroups): FormedGroup[] {
+// The commissioner's groups as formed groups. A simulation fills any week
+// still to be set with the group's serpentine pairs (its teams in seed
+// order), so the stage can finish.
+function manualFormedGroups(ctx: Ctx, stage: GroupStage, manual: ManualGroups): FormedGroup[] {
   return manual.groups.map((group) => {
     const pairs = new Map<number, [string, string][]>();
     for (const { week, teamIds } of group.pairs) {
       pairs.set(week, [...(pairs.get(week) ?? []), teamIds]);
+    }
+    if (ctx.input.autoPick && stage.weeks.some((week) => !pairs.has(week))) {
+      const bySeed = [...group.teamIds].sort(
+        (a, b) => (ctx.seedOf.get(a) ?? 0) - (ctx.seedOf.get(b) ?? 0),
+      );
+      const filled = serpentineSchedule(1, bySeed, stage.weeks)[0]!.pairs;
+      for (const week of stage.weeks) {
+        if (!pairs.has(week)) pairs.set(week, filled.get(week) ?? []);
+      }
     }
     return { headId: group.teamIds[0] ?? null, teamIds: group.teamIds, pairs };
   });
@@ -636,7 +648,7 @@ function evaluateGroups(ctx: Ctx, stage: GroupStage): StageResult {
   if (!entrants) return unsettled(stage.id, seeds);
 
   const formed = manual
-    ? { groups: manualFormedGroups(manual), draft: undefined }
+    ? { groups: manualFormedGroups(ctx, stage, manual), draft: undefined }
     : stage.formation.kind === "matchupDraft"
       ? matchupDraftGroups(ctx, stage.formation, entrants)
       : { groups: serpentineGroups(stage, entrants), draft: undefined };
