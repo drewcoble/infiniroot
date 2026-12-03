@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 import { getAuthUserId } from "@convex-dev/auth/server";
-import { internalMutation, mutation, query, type QueryCtx } from "../_generated/server";
+import { mutation, query, type QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { requireSeasonOwner, requireSeasonViewer } from "../lib/access";
 import { resolveLeagueType } from "../leagueType";
@@ -222,43 +222,5 @@ export const getPublicSeasons = query({
       if (row) result.push(row);
     }
     return result;
-  },
-});
-
-// One-off: empties the deprecated public-link tables (schema.ts's
-// yoffsPublicLinks, yoffsMembers.publicLinkId) so the schema can drop them.
-export const dropPublicLinks = internalMutation({
-  args: {},
-  handler: async (ctx): Promise<number> => {
-    let deleted = 0;
-    for (const link of await ctx.db.query("yoffsPublicLinks").collect()) {
-      await ctx.db.delete(link._id);
-      deleted++;
-    }
-    for (const member of await ctx.db.query("yoffsMembers").collect()) {
-      if (member.publicLinkId) {
-        await ctx.db.delete(member._id);
-        deleted++;
-      }
-    }
-    return deleted;
-  },
-});
-
-// Commissioner only: puts the league on infiniyoffs or takes it off (its
-// rules and groups are kept either way). Never a guillotine league.
-export const setInYoffs = mutation({
-  args: { seasonId: v.id("seasons"), inYoffs: v.boolean() },
-  handler: async (ctx, args): Promise<void> => {
-    const { season } = await requireSeasonOwner(ctx, args.seasonId);
-    if (args.inYoffs && resolveLeagueType(season) === "guillotine") {
-      throw new Error("Guillotine leagues don't have playoffs to customize.");
-    }
-    const settings = await ctx.db
-      .query("playoffSettings")
-      .withIndex("by_season", (q) => q.eq("seasonId", args.seasonId))
-      .unique();
-    if (settings) await ctx.db.patch(settings._id, { inYoffs: args.inYoffs });
-    else await ctx.db.insert("playoffSettings", { seasonId: args.seasonId, inYoffs: args.inYoffs });
   },
 });

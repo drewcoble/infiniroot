@@ -1166,18 +1166,6 @@ export default defineSchema({
     .index("by_token", ["token"])
     .index("by_season", ["seasonId"]),
 
-  // Deprecated - public links became playoffSettings.isPublic. Emptied by
-  // convex/infiniyoffs/leagues.ts's dropPublicLinks; delete once empty.
-  yoffsPublicLinks: defineTable({
-    seasonId: v.id("seasons"),
-    token: v.string(),
-    createdByUserId: v.id("users"),
-    createdAt: v.number(),
-    revokedAt: v.optional(v.number()),
-  })
-    .index("by_token", ["token"])
-    .index("by_season", ["seasonId"]),
-
   // One row per (season, person) who joined infiniyoffs through the league
   // link - teamId absent = watching. infiniyoffs-only on purpose: unlike
   // leagueTeamMembers, a self-claimed team grants nothing in infinifaab.
@@ -1186,8 +1174,6 @@ export default defineSchema({
     userId: v.id("users"),
     teamId: v.optional(v.id("seasonTeams")),
     joinedAt: v.number(),
-    // Deprecated with yoffsPublicLinks - delete once dropPublicLinks ran.
-    publicLinkId: v.optional(v.id("yoffsPublicLinks")),
   })
     .index("by_season_user", ["seasonId", "userId"])
     .index("by_season", ["seasonId"])
