@@ -1,16 +1,11 @@
-/* A group-stage group as a page section: header, table, then each week's
-   games. Sections after the first get a rule above. */
+/* A group-stage group as a page section: header, then one card with the
+   table and, under it, each week's games. */
 
 .section {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
   min-width: 0;
-}
-
-.section + .section {
-  padding-top: 20px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .header {
@@ -88,63 +83,6 @@
   color: rgba(248, 250, 252, 0.45);
 }
 
-/* Every week's games on one grid, so the scores line up down the group:
-   each week is its label, then a line per game. */
-.games {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: center;
-  column-gap: 8px;
-  row-gap: 6px;
-}
-
-.week,
-.game {
-  display: contents;
-}
-
-.weekLabel {
-  grid-column: 1 / -1;
-  margin-top: 8px;
-}
-
-.week:first-child .weekLabel {
-  margin-top: 0;
-}
-
-.side,
-.score {
-  font-size: 14px;
-}
-
-.side {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.sideRight {
-  flex-direction: row-reverse;
-  text-align: right;
-}
-
-.sideName {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 600;
-}
-
-.score {
-  font-family: var(--font-numeric);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  text-align: center;
-}
-
 /* W-L / points headers over the last two table columns. */
 .columnLabel {
   text-align: right;
@@ -154,7 +92,62 @@
   grid-column: 4;
 }
 
-.won {
+/* Every week's games under the table: a column per week, spread edge to
+   edge (wrapping to another row when there are more than fit), each its
+   label then a tile per game. */
+.games {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(84px, 150px));
+  justify-content: space-between;
+  gap: 10px 8px;
+  margin-top: 6px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.week {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  cursor: pointer;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.noLogo {
+  width: 18px;
+  height: 18px;
+}
+
+.tileScore {
+  font-family: var(--font-numeric);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.mine .tileScore {
+  color: color-mix(in srgb, #8b4513 25%, #fff);
+}
+
+.won .tileScore {
   font-weight: 750;
 }
 
@@ -163,8 +156,7 @@
 }
 
 .pending {
-  grid-column: 1 / -1;
-  font-size: 14px;
+  font-size: 13px;
   font-style: italic;
   color: rgba(248, 250, 252, 0.45);
 }

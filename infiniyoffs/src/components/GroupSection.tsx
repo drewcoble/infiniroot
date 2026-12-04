@@ -20,10 +20,10 @@ function Logo({ teamId, name, size }: { teamId: string; name: string; size: numb
   return <TeamLogo name={name} logoUrl={useTeamLogoUrl(teamId)} size={size} />;
 }
 
-// One group as a page section under its own header: the table in a card
+// One group as a page section under its own header: one card with the table
 // (record, then the season points that break a tied record), its open
-// spots while the draft runs, and every week's games - scores include the
-// weekly bonus.
+// spots while the draft runs, and under it every week's games as small
+// score tiles, a column per week - scores include the weekly bonus.
 export function GroupSection({
   title,
   group,
@@ -32,6 +32,7 @@ export function GroupSection({
   advancePerGroup,
   teams,
   format,
+  onGamePress,
 }: {
   title: string;
   group: GroupResult;
@@ -40,6 +41,7 @@ export function GroupSection({
   advancePerGroup: number;
   teams: ReadonlyMap<string, GroupTeam>;
   format: PlayoffFormat;
+  onGamePress: (teamIds: (string | null)[], weeks: number[]) => void;
 }) {
   const settled = group.games.length > 0 && group.games.every((game) => game.final);
   const open = groupSize - group.teamIds.length;
@@ -85,49 +87,72 @@ export function GroupSection({
             </span>
           )}
         </div>
-      </div>
-      <div className={classes.games}>
-        {weeks.map((week) => {
-          const games = group.games.filter((game) => game.weeks.includes(week));
-          return (
-            <div key={week} className={classes.week}>
-              <span className={`${glass.sectionLabel} ${classes.weekLabel}`}>Week {week}</span>
-              {games.length === 0 ? (
-                <span className={classes.pending}>Not picked yet</span>
-              ) : (
-                games.map((game) => <GameLine key={game.id} game={game} teams={teams} />)
-              )}
-            </div>
-          );
-        })}
+        {weeks.length > 0 && (
+          <div className={classes.games}>
+            {weeks.map((week) => {
+              const games = group.games.filter((game) => game.weeks.includes(week));
+              return (
+                <div key={week} className={classes.week}>
+                  <span className={glass.sectionLabel}>Wk {week}</span>
+                  {games.length === 0 ? (
+                    <span className={classes.pending}>TBD</span>
+                  ) : (
+                    games.map((game) => (
+                      <GameTile key={game.id} game={game} teams={teams} onPress={onGamePress} />
+                    ))
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </section>
   );
 }
 
-// One game on a line: both teams (no logos - the table above has them) and
-// the score - the winner bold and the
-// loser faded once final, "vs" before any points.
-function GameLine({ game, teams }: { game: GameResult; teams: ReadonlyMap<string, GroupTeam> }) {
-  const side = (index: 0 | 1) => {
+// One game as a small tile: each team's logo and score on its own line (no
+// names - the table above pairs logos with teams), the loser faded once
+// final. Opens the game on the Matchup tab.
+function GameTile({
+  game,
+  teams,
+  onPress,
+}: {
+  game: GameResult;
+  teams: ReadonlyMap<string, GroupTeam>;
+  onPress: (teamIds: (string | null)[], weeks: number[]) => void;
+}) {
+  const line = (index: 0 | 1) => {
     const teamId = game.teamIds[index];
-    const name = (teamId && teams.get(teamId)?.name) ?? "TBD";
+    const team = teamId ? teams.get(teamId) : undefined;
+    const points = game.points[index];
     const outcome =
       game.winnerId === null ? "" : game.winnerId === teamId ? classes.won : classes.lost;
     return (
-      <span className={`${classes.side} ${index === 1 ? classes.sideRight : ""} ${outcome}`}>
-        <span className={classes.sideName}>{name}</span>
+      <span className={`${classes.line} ${outcome} ${team?.isMine ? classes.mine : ""}`}>
+        {teamId ? (
+          <Logo teamId={teamId} name={team?.name ?? "Unknown team"} size={18} />
+        ) : (
+          <span className={classes.noLogo} />
+        )}
+        <span className={classes.tileScore}>{points === null ? "—" : points.toFixed(1)}</span>
       </span>
     );
   };
-  const [a, b] = game.points;
-  const score =
-    a === null && b === null ? "vs" : `${a?.toFixed(1) ?? "—"} – ${b?.toFixed(1) ?? "—"}`;
+  const press = () => onPress(game.teamIds, game.weeks);
   return (
-    <div className={classes.game}>
-      {side(0)}
-      <span className={classes.score}>{score}</span>
-      {side(1)}
+    <div
+      className={classes.tile}
+      role="link"
+      tabIndex={0}
+      onClick={press}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") press();
+      }}
+    >
+      {line(0)}
+      {line(1)}
     </div>
   );
 }

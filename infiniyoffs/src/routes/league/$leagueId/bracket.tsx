@@ -187,6 +187,7 @@ function GroupsView({
   format: PlayoffFormat;
   teams: ReadonlyMap<string, GroupTeam>;
 }) {
+  const openMatchup = useOpenMatchup();
   const groups = result.groups ?? [];
   const groupSize = Math.ceil((result.entrants?.length ?? 0) / Math.max(stage.groupCount, 1));
   const note = draftNote(result.draft, teams);
@@ -221,6 +222,7 @@ function GroupsView({
             advancePerGroup={stage.advancePerGroup}
             teams={teams}
             format={format}
+            onGamePress={openMatchup}
           />
         );
       })}
