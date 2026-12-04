@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import type { GameResult, GroupResult } from "@playoffRules/evaluate";
 import type { PlayoffFormat } from "@playoffRules/format";
 import { TeamLogo } from "@shared/glass/TeamLogo";
@@ -88,12 +89,15 @@ export function GroupSection({
           )}
         </div>
         {weeks.length > 0 && (
-          <div className={classes.games}>
+          <div
+            className={classes.games}
+            style={{ "--columns": Math.min(weeks.length, 4) } as CSSProperties}
+          >
             {weeks.map((week) => {
               const games = group.games.filter((game) => game.weeks.includes(week));
               return (
                 <div key={week} className={classes.week}>
-                  <span className={glass.sectionLabel}>Wk {week}</span>
+                  <span className={`${glass.sectionLabel} ${classes.weekLabel}`}>Week {week}</span>
                   {games.length === 0 ? (
                     <span className={classes.pending}>TBD</span>
                   ) : (
@@ -132,7 +136,7 @@ function GameTile({
     return (
       <span className={`${classes.line} ${outcome} ${team?.isMine ? classes.mine : ""}`}>
         {teamId ? (
-          <Logo teamId={teamId} name={team?.name ?? "Unknown team"} size={18} />
+          <Logo teamId={teamId} name={team?.name ?? "Unknown team"} size={26} />
         ) : (
           <span className={classes.noLogo} />
         )}

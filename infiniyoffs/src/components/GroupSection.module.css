@@ -92,12 +92,12 @@
   grid-column: 4;
 }
 
-/* Every week's games under the table: a column per week, spread edge to
-   edge (wrapping to another row when there are more than fit), each its
-   label then a tile per game. */
+/* Every week's games under the table: a column per week (--columns, up to
+   4 - more weeks wrap to another row), spread edge to edge, each its label
+   then a tile per game. */
 .games {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(84px, 150px));
+  grid-template-columns: repeat(var(--columns), minmax(0, 180px));
   justify-content: space-between;
   gap: 10px 8px;
   margin-top: 6px;
@@ -105,19 +105,23 @@
   border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
 
+.weekLabel {
+  font-size: 11px;
+}
+
 .week {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
 }
 
 .tile {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 6px 8px;
-  border-radius: 10px;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 12px;
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.06);
   cursor: pointer;
@@ -131,13 +135,13 @@
 }
 
 .noLogo {
-  width: 18px;
-  height: 18px;
+  width: 26px;
+  height: 26px;
 }
 
 .tileScore {
   font-family: var(--font-numeric);
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -156,7 +160,7 @@
 }
 
 .pending {
-  font-size: 13px;
+  font-size: 14px;
   font-style: italic;
   color: rgba(248, 250, 252, 0.45);
 }
