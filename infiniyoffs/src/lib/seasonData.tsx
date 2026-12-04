@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useAction, useConvexAuth, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import type { GenericId as Id } from "convex/values";
@@ -6,9 +6,9 @@ import { api } from "@infinidata/api";
 import { getErrorMessage } from "@shared/errors";
 import { useLoadingSplash } from "@shared/LoadingSplash";
 import { withCurrentPresetKind, type PlayoffFormat } from "@playoffRules/format";
-import { isGameFinal, useNow, type WeekGame } from "@shared/league/lib/liveGames";
+import { isAnyGameLive, isGameFinal, useNow, type WeekGame } from "@shared/league/lib/liveGames";
 import { rowGameState } from "@shared/league/lib/matchupCardData";
-import { isSideFinal } from "@shared/league/lib/matchupSummary";
+import { isSideFinal, LIVE_REFRESH_MS } from "@shared/league/lib/matchupSummary";
 import { useWeekLineups } from "../hooks/useWeekLineups";
 import { platformFormat } from "./platformFormat";
 
@@ -19,9 +19,6 @@ export type SeasonData = FunctionReturnType<typeof api.infiniyoffs.season.getSea
   doneWeeks?: Record<string, number[]>;
 };
 export type PlayoffRules = FunctionReturnType<typeof api.infiniyoffs.rules.getRules>;
-
-// Live scores move every few minutes during games.
-const RELOAD_MS = 2 * 60 * 1000;
 
 interface SeasonDataValue {
   data: SeasonData | undefined;
@@ -43,7 +40,7 @@ const SeasonDataContext = createContext<SeasonDataValue>({
 
 // Loads the league's season data once per league visit for every tab -
 // syncing rosters first if they're stale - and reloads it every couple of
-// minutes for live scores.
+// minutes while NFL games are live.
 export function SeasonDataProvider({
   seasonId,
   children,
@@ -57,40 +54,82 @@ export function SeasonDataProvider({
   const rules = useQuery(api.infiniyoffs.rules.getRules, isAuthenticated ? { seasonId } : "skip");
   const [data, setData] = useState<SeasonData | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
+  // Bumped to reload in the background, keeping the current data up.
+  const [reloads, setReloads] = useState(0);
+  const loadedRef = useRef(false);
 
   useEffect(() => {
     if (!isAuthenticated) return;
     let cancelled = false;
-    const load = () =>
-      getSeasonData({ seasonId })
-        .then((result) => {
-          if (!cancelled) {
-            setData(result);
-            setError(null);
-          }
-        })
-        .catch((err) => {
-          if (!cancelled) setError(getErrorMessage(err, "Failed to load the league."));
-        });
+    loadedRef.current = false;
     setData(undefined);
-    void load();
+    getSeasonData({ seasonId })
+      .then((result) => {
+        if (cancelled) return;
+        loadedRef.current = true;
+        setData(result);
+        setError(null);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(getErrorMessage(err, "Failed to load the league."));
+      });
     // A finished sync changes rosters, names and projections.
     refreshIfStale({ seasonId })
       .then((ran) => {
-        if (ran) void load();
+        if (ran && !cancelled) setReloads((n) => n + 1);
       })
       .catch(() => {});
-    const timer = setInterval(() => void load(), RELOAD_MS);
     return () => {
       cancelled = true;
-      clearInterval(timer);
     };
   }, [seasonId, isAuthenticated, getSeasonData, refreshIfStale]);
+
+  // A background reload that fails (often just Safari waking from sleep
+  // with its socket still reconnecting) keeps the last good data showing.
+  useEffect(() => {
+    if (reloads === 0 || !loadedRef.current) return;
+    let cancelled = false;
+    getSeasonData({ seasonId })
+      .then((result) => {
+        if (cancelled) return;
+        setData(result);
+        setError(null);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [reloads, seasonId, getSeasonData]);
+
+  const nflState = useQuery(api.nflState.getNflState, isAuthenticated ? {} : "skip");
+  const week =
+    data && data.currentWeek > data.finalThroughWeek && data.currentWeek <= 18
+      ? String(data.currentWeek)
+      : null;
+  const weekGames: WeekGame[] | undefined = useQuery(
+    api.sleeper.livePoints.getWeekGames,
+    isAuthenticated && nflState && week ? { season: nflState.season, week } : "skip",
+  );
+  const now = useNow(60 * 1000);
+  const anyGameLive = isAnyGameLive(weekGames, now);
+  const wasLive = useRef(false);
+
+  useEffect(() => {
+    // One last reload once the final game ends picks up its final score.
+    if (!anyGameLive) {
+      if (wasLive.current) setReloads((n) => n + 1);
+      wasLive.current = false;
+      return;
+    }
+    wasLive.current = true;
+    const timer = setInterval(() => setReloads((n) => n + 1), LIVE_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [anyGameLive]);
 
   // The full-screen splash stays up through the league's first load, so it
   // lifts once onto a ready page instead of onto a spinner.
   useLoadingSplash((data === undefined || rules === undefined) && error === null);
-  const doneWeeks = useDoneWeeks(seasonId, data, isAuthenticated);
+  const doneWeeks = useDoneWeeks(seasonId, data, week, weekGames, now, anyGameLive);
   const withDone = useMemo(
     () => (data && doneWeeks ? { ...data, doneWeeks } : data),
     [data, doneWeeks],
@@ -122,20 +161,18 @@ export function useSeasonData(): SeasonDataValue {
 function useDoneWeeks(
   seasonId: Id<"seasons">,
   data: SeasonData | undefined,
-  isAuthenticated: boolean,
+  week: string | null,
+  weekGames: WeekGame[] | undefined,
+  now: number,
+  anyGameLive: boolean,
 ): Record<string, number[]> | null {
-  const nflState = useQuery(api.nflState.getNflState, isAuthenticated ? {} : "skip");
-  const week =
-    data && data.currentWeek > data.finalThroughWeek && data.currentWeek <= 18
-      ? String(data.currentWeek)
-      : null;
-  const weekGames: WeekGame[] | undefined = useQuery(
-    api.sleeper.livePoints.getWeekGames,
-    isAuthenticated && nflState && week ? { season: nflState.season, week } : "skip",
-  );
-  const now = useNow(60 * 1000);
   const anyOver = (weekGames ?? []).some((game) => isGameFinal(game, now));
-  const { lineups } = useWeekLineups(seasonId, week, RELOAD_MS, anyOver);
+  const { lineups } = useWeekLineups(
+    seasonId,
+    week,
+    anyGameLive ? LIVE_REFRESH_MS : null,
+    anyOver,
+  );
 
   return useMemo(() => {
     if (!data || !week || !weekGames || !lineups) return null;
