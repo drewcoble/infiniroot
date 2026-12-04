@@ -266,6 +266,7 @@ export const joinLeague = mutation({
   },
   handler: async (ctx, args): Promise<{ seasonId: Id<"seasons"> }> => {
     const userId = await requireUserId(ctx);
+    if ((await ctx.db.get(userId))?.isAnonymous) throw new Error("Sign in to join a league.");
     const invite = await inviteByToken(ctx, args.token);
     const seasonId = invite.seasonId;
     if (args.name !== undefined) await saveName(ctx, userId, args.name);

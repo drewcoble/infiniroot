@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AddLeagueRouteImport } from './routes/add-league'
+import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as InviteTokenRouteImport } from './routes/invite/$token'
 import { Route as JoinTokenRouteImport } from './routes/join/$token'
 import { Route as LeagueLeagueIdRouteRouteImport } from './routes/league/$leagueId/route'
@@ -28,6 +29,11 @@ const IndexRoute = IndexRouteImport.update({
 const AddLeagueRoute = AddLeagueRouteImport.update({
   id: '/add-league',
   path: '/add-league',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SignInRoute = SignInRouteImport.update({
+  id: '/sign-in',
+  path: '/sign-in',
   getParentRoute: () => rootRouteImport,
 } as any)
 const InviteTokenRoute = InviteTokenRouteImport.update({
@@ -74,6 +80,7 @@ const LeagueLeagueIdSetupRoute = LeagueLeagueIdSetupRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/add-league': typeof AddLeagueRoute
+  '/sign-in': typeof SignInRoute
   '/league/$leagueId': typeof LeagueLeagueIdRouteRouteWithChildren
   '/invite/$token': typeof InviteTokenRoute
   '/join/$token': typeof JoinTokenRoute
@@ -86,6 +93,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/add-league': typeof AddLeagueRoute
+  '/sign-in': typeof SignInRoute
   '/invite/$token': typeof InviteTokenRoute
   '/join/$token': typeof JoinTokenRoute
   '/league/$leagueId/bracket': typeof LeagueLeagueIdBracketRoute
@@ -98,6 +106,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/add-league': typeof AddLeagueRoute
+  '/sign-in': typeof SignInRoute
   '/league/$leagueId': typeof LeagueLeagueIdRouteRouteWithChildren
   '/invite/$token': typeof InviteTokenRoute
   '/join/$token': typeof JoinTokenRoute
@@ -112,6 +121,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/add-league'
+    | '/sign-in'
     | '/league/$leagueId'
     | '/invite/$token'
     | '/join/$token'
@@ -124,6 +134,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/add-league'
+    | '/sign-in'
     | '/invite/$token'
     | '/join/$token'
     | '/league/$leagueId/bracket'
@@ -135,6 +146,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/add-league'
+    | '/sign-in'
     | '/league/$leagueId'
     | '/invite/$token'
     | '/join/$token'
@@ -148,6 +160,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AddLeagueRoute: typeof AddLeagueRoute
+  SignInRoute: typeof SignInRoute
   LeagueLeagueIdRouteRoute: typeof LeagueLeagueIdRouteRouteWithChildren
   InviteTokenRoute: typeof InviteTokenRoute
   JoinTokenRoute: typeof JoinTokenRoute
@@ -167,6 +180,13 @@ declare module '@tanstack/react-router' {
       path: '/add-league'
       fullPath: '/add-league'
       preLoaderRoute: typeof AddLeagueRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sign-in': {
+      id: '/sign-in'
+      path: '/sign-in'
+      fullPath: '/sign-in'
+      preLoaderRoute: typeof SignInRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/invite/$token': {
@@ -250,6 +270,7 @@ const LeagueLeagueIdRouteRouteWithChildren =
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AddLeagueRoute: AddLeagueRoute,
+  SignInRoute: SignInRoute,
   LeagueLeagueIdRouteRoute: LeagueLeagueIdRouteRouteWithChildren,
   InviteTokenRoute: InviteTokenRoute,
   JoinTokenRoute: JoinTokenRoute,

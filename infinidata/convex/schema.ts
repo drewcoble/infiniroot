@@ -2148,6 +2148,9 @@ export default defineSchema({
     format: v.optional(v.any()),
     formatUpdatedAt: v.optional(v.number()),
     refreshStartedAt: v.optional(v.number()),
+    // The commissioner made it viewable by anyone with a link to it, no
+    // sign-in needed (lib/access.ts's requireSeasonViewer).
+    isPublic: v.optional(v.boolean()),
   }).index("by_season", ["seasonId"]),
 
   // A group stage's matchup draft (convex/infiniyoffs/draft.ts): draft

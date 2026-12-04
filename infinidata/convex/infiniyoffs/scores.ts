@@ -107,6 +107,9 @@ export async function loadWeeklyPoints(
   const weeks = Array.from({ length: Math.max(throughWeek, 0) }, (_, i) => i + 1);
   const cacheMs = (week: number, liveMs: number) =>
     week < currentWeek ? PAST_WEEK_CACHE_MS : liveMs;
+  // A past week's points are cached under their own key, so a fetch from
+  // while the week was live is never served as its final score.
+  const finality = (week: number) => (week < currentWeek ? "final" : "live");
   let byWeek: Record<number, WeekPoints>;
   let teamIdByProviderId: Map<string, Id<"seasonTeams">>;
 
@@ -116,7 +119,7 @@ export async function loadWeeklyPoints(
       weeks.map((week) =>
         cachedYahoo(
           ctx,
-          `yoffs:points:sleeper:${leagueId}:${week}`,
+          `yoffs:points:sleeper:${leagueId}:${week}:${finality(week)}`,
           cacheMs(week, LIVE_WEEK_CACHE_MS),
           () => sleeperWeek(leagueId, week),
         ),
@@ -133,8 +136,8 @@ export async function loadWeeklyPoints(
         cachedYahoo(
           ctx,
           startersAfterWeek !== undefined && week > startersAfterWeek
-            ? `yoffs:starters:yahoo:${leagueKey}:${week}`
-            : `yoffs:points:yahoo:${leagueKey}:${week}`,
+            ? `yoffs:starters:yahoo:${leagueKey}:${week}:${finality(week)}`
+            : `yoffs:points:yahoo:${leagueKey}:${week}:${finality(week)}`,
           cacheMs(week, YAHOO_LIVE_WEEK_CACHE_MS),
           () =>
             withYahooToken(ctx, league.ownerId, async (token) => {

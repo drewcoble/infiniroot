@@ -1,4 +1,5 @@
 import { convexAuth } from "@convex-dev/auth/server";
+import { Anonymous } from "@convex-dev/auth/providers/Anonymous";
 import { Password } from "@convex-dev/auth/providers/Password";
 
 export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
@@ -23,5 +24,8 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
         return profile as { email: string };
       },
     }),
+    // infiniyoffs' public leagues (playoffSettings.isPublic): a visitor with
+    // no account gets an anonymous user, which only public leagues let in.
+    Anonymous,
   ],
 });

@@ -12,6 +12,7 @@ import {
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   ChevronDown,
+  LogIn,
   LogOut,
   Moon,
   MoreHorizontal,
@@ -54,6 +55,9 @@ interface AppHeaderProps {
   // the page, with glass dropdown menus. infinileague opts in; other apps
   // keep the frosted full-width bar.
   glass?: boolean;
+  // An anonymous session (infiniyoffs' public leagues): "Sign in", calling
+  // this, in place of "Sign out".
+  onSignIn?: () => void;
 }
 
 // Header row height on mobile when `glass` - plus its top offset, it takes
@@ -87,6 +91,7 @@ export function AppHeader({
   userMenuItems,
   leagueButtonWidth = { base: 150, sm: 220 },
   glass = false,
+  onSignIn,
 }: AppHeaderProps) {
   const navigate = useNavigate();
   const { signOut } = useAuthActions();
@@ -264,28 +269,34 @@ export function AppHeader({
               >
                 {isDark ? "Light mode" : "Dark mode"}
               </Menu.Item>
-              <Menu.Item
-                leftSection={<LogOut size={16} />}
-                onClick={() => {
-                  // Awaited, not fire-and-forget - navigating before the
-                  // auth token actually clears left whatever authenticated
-                  // route was still mounted racing the sign-out, so it
-                  // could get invalidated mid-flight and throw "must be
-                  // signed in" - caught by the root error boundary with no
-                  // way back to the sign-in form short of a hard reload.
-                  void (async () => {
-                    await signOut();
-                    // Otherwise the next sign-in (possibly a different
-                    // account on this browser) re-renders whatever route
-                    // was still in the address bar, which fails an owner
-                    // check as "not authorized" if it belonged to whoever
-                    // was signed in before.
-                    await navigate({ to: "/", replace: true });
-                  })();
-                }}
-              >
-                Sign out
-              </Menu.Item>
+              {onSignIn ? (
+                <Menu.Item leftSection={<LogIn size={16} />} onClick={onSignIn}>
+                  Sign in
+                </Menu.Item>
+              ) : (
+                <Menu.Item
+                  leftSection={<LogOut size={16} />}
+                  onClick={() => {
+                    // Awaited, not fire-and-forget - navigating before the
+                    // auth token actually clears left whatever authenticated
+                    // route was still mounted racing the sign-out, so it
+                    // could get invalidated mid-flight and throw "must be
+                    // signed in" - caught by the root error boundary with no
+                    // way back to the sign-in form short of a hard reload.
+                    void (async () => {
+                      await signOut();
+                      // Otherwise the next sign-in (possibly a different
+                      // account on this browser) re-renders whatever route
+                      // was still in the address bar, which fails an owner
+                      // check as "not authorized" if it belonged to whoever
+                      // was signed in before.
+                      await navigate({ to: "/", replace: true });
+                    })();
+                  }}
+                >
+                  Sign out
+                </Menu.Item>
+              )}
             </Menu.Dropdown>
           </Menu>
         </Group>

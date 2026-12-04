@@ -52,12 +52,16 @@ interface AuthPanelProps {
   // the user at their shared-Convex-deployment sibling apps (each app names
   // the *other* apps, not itself); infinidraft omits it.
   existingAccountHint?: string;
+  // The session is anonymous (infiniyoffs' public leagues) - show the form
+  // anyway; signing in replaces that session.
+  anonymous?: boolean;
 }
 
 export function AuthPanel({
   afterAuthChange,
   existingAccountHint,
   initialMode = "signIn",
+  anonymous = false,
 }: AuthPanelProps = {}) {
   const { isAuthenticated, isLoading } = useConvexAuth();
   const { signIn, signOut } = useAuthActions();
@@ -124,7 +128,7 @@ export function AuthPanel({
     return null;
   }
 
-  if (isAuthenticated) {
+  if (isAuthenticated && !anonymous) {
     return (
       <Stack gap="sm">
         <Text c="dimmed">You are signed in.</Text>

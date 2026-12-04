@@ -1,12 +1,14 @@
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createRootRoute, Outlet, useLocation } from "@tanstack/react-router";
 import { Stack, Text } from "@mantine/core";
 // convex/react's useConvexAuth, not @convex-dev/auth/react's - same reason
 // as the other apps' __root.tsx: this one waits for server confirmation
 // of the token, not just "we have some token value in local state".
-import { useConvexAuth, useMutation } from "convex/react";
+import { useConvexAuth, useMutation, useQuery } from "convex/react";
+import { useAuthActions } from "@convex-dev/auth/react";
 import { api } from "@infinidata/api";
 import { AuthPanel } from "@shared/AuthPanel";
+import { useWatchedLeagueIds } from "../lib/watchedLeagues";
 import { LoadingSplash, useLoadingSplash } from "@shared/LoadingSplash";
 import { PageContainer } from "@shared/PageContainer";
 import { RouteErrorFallback } from "@shared/RouteErrorFallback";
@@ -19,21 +21,62 @@ export const Route = createRootRoute({
 
 function RootComponent() {
   const { isAuthenticated, isLoading } = useConvexAuth();
+  const pathname = useLocation().pathname;
   // Invite links mostly bring new people - show them sign-up first.
-  const invited = /^\/(invite|join)\//.test(useLocation().pathname);
+  const invited = /^\/(invite|join)\//.test(pathname);
+  const account = useQuery(api.infiniyoffs.leagues.getAccount, isAuthenticated ? {} : "skip");
+  const anonymous = account?.isAnonymous === true;
+  const signedIn = account != null && !anonymous;
+
+  // Public leagues need no account: a league page, or the dashboard with
+  // this browser's watched leagues. Someone signed out there is signed in
+  // anonymously, and that session sees those pages and nothing else.
+  const leagueId = /^\/league\/([^/]+)/.exec(pathname)?.[1];
+  const watchedIds = useWatchedLeagueIds();
+  const candidates = leagueId ? [leagueId] : pathname === "/" ? watchedIds : [];
+  const publicSeasons = useQuery(
+    api.infiniyoffs.leagues.getPublicSeasons,
+    candidates.length > 0 && !signedIn ? { seasonIds: candidates } : "skip",
+  );
+  const publicPending = candidates.length > 0 && !signedIn && publicSeasons === undefined;
+  const canWatch = (publicSeasons?.length ?? 0) > 0;
+
+  const { signIn } = useAuthActions();
+  const signingIn = useRef(false);
+  // Couldn't sign in anonymously - the sign-in form instead.
+  const [anonymousFailed, setAnonymousFailed] = useState(false);
+  useEffect(() => {
+    if (canWatch && !isLoading && !isAuthenticated && !signingIn.current) {
+      signingIn.current = true;
+      signIn("anonymous")
+        .catch(() => setAnonymousFailed(true))
+        .finally(() => (signingIn.current = false));
+    }
+  }, [canWatch, isLoading, isAuthenticated, signIn]);
+
   // Upserts the shared userProfiles row on sign-in - same call the other
-  // apps' __root.tsx make.
+  // apps' __root.tsx make. Not for an anonymous visitor.
   const ensureUser = useMutation(api.users.ensureCurrentUser);
   useEffect(() => {
-    if (isAuthenticated) {
+    if (signedIn) {
       void ensureUser({});
     }
-  }, [ensureUser, isAuthenticated]);
-  useLoadingSplash(isLoading);
+  }, [ensureUser, signedIn]);
+
+  const loading =
+    isLoading ||
+    publicPending ||
+    (isAuthenticated ? account === undefined : canWatch && !anonymousFailed);
+  useLoadingSplash(loading);
 
   return (
     <>
-      <RootContent isLoading={isLoading} isAuthenticated={isAuthenticated} invited={invited} />
+      <RootContent
+        isLoading={loading}
+        isAuthenticated={signedIn || (anonymous && canWatch)}
+        anonymous={anonymous}
+        invited={invited}
+      />
       <LoadingSplash wordmark="yoffs" />
     </>
   );
@@ -42,10 +85,12 @@ function RootComponent() {
 function RootContent({
   isLoading,
   isAuthenticated,
+  anonymous,
   invited,
 }: {
   isLoading: boolean;
   isAuthenticated: boolean;
+  anonymous: boolean;
   invited: boolean;
 }) {
   // The splash covers the whole viewport while auth resolves.
@@ -63,6 +108,7 @@ function RootContent({
             </Text>
             <AuthPanel
               initialMode={invited ? "signUp" : "signIn"}
+              anonymous={anonymous}
               existingAccountHint="if you already have an infinidraft/infinileague/infinifaab account, use that same email and password here."
             />
           </Stack>

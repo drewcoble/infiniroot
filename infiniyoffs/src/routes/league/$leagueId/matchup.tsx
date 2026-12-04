@@ -1,9 +1,11 @@
 import { useMemo, useState } from "react";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useConvexAuth, useQuery } from "convex/react";
 import type { GenericId as Id } from "convex/values";
 import { Alert, Center, Group, Loader, Select, Stack, Text, Title } from "@mantine/core";
+import { ChevronLeft } from "lucide-react";
 import { api } from "@infinidata/api";
+import glass from "@shared/glass/GlassMatchupCard.module.css";
 import { evaluate } from "@playoffRules/evaluate";
 import { GlassSegmented } from "@shared/glass/GlassSegmented";
 import { useLeagueApi } from "@shared/league/LeagueApi";
@@ -118,7 +120,11 @@ function MatchupPage() {
   // so it's one view: your team against the highest projected rival
   // (guillotine's lowest-projected opponent, flipped).
   const rumbleWeek = format && week !== null ? isRumbleWeek(format, Number(week)) : false;
-  const leagueView = search.view === "league" && !rumbleWeek;
+  // No team here (watching, or the public link): the League view is home -
+  // no Mine toggle - and tapping a game opens it with a way back.
+  const watching = data !== undefined && myTeamId === null;
+  const leagueView =
+    (watching ? search.team === undefined : search.view === "league") && !rumbleWeek;
   const isCurrentWeek = week === currentWeek;
   const lastWeek = format ? lastFormatWeek(format) : LAST_NFL_WEEK;
   const goToWeek = (next: number) =>
@@ -341,7 +347,21 @@ function MatchupPage() {
   return (
     <Stack gap="md">
       <Group justify="space-between" align="center" wrap="nowrap">
-        <Title order={3}>{rumbleWeek ? "InfiniRumble" : (pairing?.label ?? "Matchup")}</Title>
+        <Group gap={10} wrap="nowrap">
+          {watching && search.team !== undefined && (
+            // Round glass button, same as infinileague's other-team page.
+            <Link
+              to="/league/$leagueId/matchup"
+              params={{ leagueId }}
+              search={search.week !== undefined ? { week: search.week } : {}}
+              className={glass.glassIconButton}
+              aria-label="Back to all matchups"
+            >
+              <ChevronLeft size={18} strokeWidth={2.5} />
+            </Link>
+          )}
+          <Title order={3}>{rumbleWeek ? "InfiniRumble" : (pairing?.label ?? "Matchup")}</Title>
+        </Group>
         {week !== null && (
           <WeekPicker
             week={Number(week)}
@@ -352,7 +372,7 @@ function MatchupPage() {
         )}
       </Group>
 
-      {!rumbleWeek && (
+      {!rumbleWeek && !watching && (
         <GlassSegmented
           label="Matchups to show"
           value={viewValue}

@@ -151,9 +151,25 @@ export const listMySeasons = query({
   },
 });
 
+// Whether the caller is an anonymous visitor to a public league - they can
+// only view public leagues, never anything that needs an account.
+export const getAccount = query({
+  args: {},
+  handler: async (ctx): Promise<{ isAnonymous: boolean } | null> => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return null;
+    const user = await ctx.db.get(userId);
+    return { isAnonymous: user?.isAnonymous === true };
+  },
+});
+
 export interface YoffsViewer {
   isCommissioner: boolean;
   teamIds: Id<"seasonTeams">[];
+  // In only because the league is public - the browser keeps it as a
+  // watched league (infiniyoffs/src/lib/watchedLeagues.ts).
+  watching: boolean;
+  isPublic: boolean;
 }
 
 // "Who am I in this league" - gates the commissioner-only controls
@@ -161,8 +177,51 @@ export interface YoffsViewer {
 export const getMyViewer = query({
   args: { seasonId: v.id("seasons") },
   handler: async (ctx, args): Promise<YoffsViewer> => {
-    const { isCommissioner, teamIds } = await requireSeasonViewer(ctx, args.seasonId);
-    return { isCommissioner, teamIds };
+    const { isCommissioner, teamIds, watching } = await requireSeasonViewer(ctx, args.seasonId);
+    const settings = await ctx.db
+      .query("playoffSettings")
+      .withIndex("by_season", (q) => q.eq("seasonId", args.seasonId))
+      .unique();
+    return { isCommissioner, teamIds, watching, isPublic: settings?.isPublic === true };
+  },
+});
+
+// Commissioner only: anyone with a link to the league can view it, no
+// sign-in needed - or not.
+export const setPublic = mutation({
+  args: { seasonId: v.id("seasons"), isPublic: v.boolean() },
+  handler: async (ctx, args): Promise<void> => {
+    await requireSeasonOwner(ctx, args.seasonId);
+    const settings = await ctx.db
+      .query("playoffSettings")
+      .withIndex("by_season", (q) => q.eq("seasonId", args.seasonId))
+      .unique();
+    if (settings) await ctx.db.patch(settings._id, { isPublic: args.isPublic });
+    else await ctx.db.insert("playoffSettings", { seasonId: args.seasonId, isPublic: args.isPublic });
+  },
+});
+
+// The public ones of these seasons, signed in or not - whether a signed-out
+// visitor can open a league, and the browser's watched leagues' cards. Ids
+// come from the browser, so anything that isn't a season is skipped.
+export const getPublicSeasons = query({
+  args: { seasonIds: v.array(v.string()) },
+  handler: async (ctx, args): Promise<YoffsSeason[]> => {
+    const result: YoffsSeason[] = [];
+    for (const raw of args.seasonIds.slice(0, 50)) {
+      const seasonId = ctx.db.normalizeId("seasons", raw);
+      const season = seasonId ? await ctx.db.get(seasonId) : null;
+      const league = season ? await ctx.db.get(season.leagueId) : null;
+      if (!season || !league) continue;
+      const settings = await ctx.db
+        .query("playoffSettings")
+        .withIndex("by_season", (q) => q.eq("seasonId", season._id))
+        .unique();
+      if (settings?.isPublic !== true) continue;
+      const row = toYoffsSeason(season, league, false, { inYoffs: true, needsSetup: false });
+      if (row) result.push(row);
+    }
+    return result;
   },
 });
 

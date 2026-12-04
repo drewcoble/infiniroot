@@ -88,6 +88,7 @@ function PicturePage() {
           standings={state.standings}
           statuses={statuses}
           oddsByTeam={oddsByTeam}
+          championshipSet={Boolean(state.stages[format.championshipStageId]?.entrants)}
         />
       </Stack>
     );
@@ -284,24 +285,27 @@ function ProjectedList({
 
 // The playoffs under way: every team still alive by status, then seed,
 // then everyone who's out, by seed. Each row says where the
-// team is (or went out); the alive show their title odds.
+// team is (or went out); the alive show their title odds, and their odds
+// of reaching the championship stage until its field is set.
 function PlayoffList({
   data,
   format,
   standings,
   statuses,
   oddsByTeam,
+  championshipSet,
 }: {
   data: SeasonData;
   format: PlayoffFormat;
   standings: Standing[];
   statuses: Map<string, PlayoffStatus>;
   oddsByTeam: Map<string, TeamOdds>;
+  championshipSet: boolean;
 }) {
   const teamById = new Map<string, SeasonData["teams"][number]>(
     data.teams.map((team) => [team.teamId, team]),
   );
-  const title = (teamId: string) => oddsByTeam.get(teamId)?.title ?? 0;
+  const championship = format.stages.find((s) => s.id === format.championshipStageId);
   const byStatus = (alive: boolean) =>
     standings.filter((row) => (statuses.get(row.teamId)?.alive ?? false) === alive);
   // By status - the champion, the final, a double elimination's winners
@@ -324,10 +328,17 @@ function PlayoffList({
     const status = statuses.get(standing.teamId);
     const tier = tierForSeed(format, standing.seed);
     const seasonLine = `${record(standing)} · ${standing.pointsFor.toFixed(1)} PF`;
-    const titleLine =
-      status?.alive && !status.champion && oddsByTeam.has(standing.teamId)
-        ? `${percent(title(standing.teamId))} title`
-        : "";
+    const odds = status?.alive && !status.champion ? oddsByTeam.get(standing.teamId) : undefined;
+    const reachLabel = !championshipSet && championship ? championship.name : null;
+    const oddsItems = odds
+      ? [
+          ...(reachLabel ? [{ label: reachLabel, value: percent(odds.playoffs) }] : []),
+          { label: "Title", value: percent(odds.title) },
+        ]
+      : [];
+    const titleLine = oddsItems
+      .map((item) => `${item.value} ${item.label.toLowerCase()}`)
+      .join(" · ");
     return (
       <TeamRow
         key={standing.teamId}
@@ -352,6 +363,7 @@ function PlayoffList({
                 { label: "For", value: standing.pointsFor.toFixed(1) },
               ],
             },
+            ...(oddsItems.length > 0 ? [{ label: "Odds", items: oddsItems }] : []),
           ],
         }}
       />
