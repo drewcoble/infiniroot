@@ -61,7 +61,9 @@ export function SeasonDataProvider({
   useEffect(() => {
     if (!isAuthenticated) return;
     let cancelled = false;
-    const load = () =>
+    // A background reload that fails (often just Safari waking from sleep
+    // with its socket still reconnecting) keeps the last good data showing.
+    const load = (isRefresh: boolean) =>
       getSeasonData({ seasonId })
         .then((result) => {
           if (!cancelled) {
@@ -70,17 +72,18 @@ export function SeasonDataProvider({
           }
         })
         .catch((err) => {
-          if (!cancelled) setError(getErrorMessage(err, "Failed to load the league."));
+          if (cancelled || isRefresh) return;
+          setError(getErrorMessage(err, "Failed to load the league."));
         });
     setData(undefined);
-    void load();
+    void load(false);
     // A finished sync changes rosters, names and projections.
     refreshIfStale({ seasonId })
       .then((ran) => {
-        if (ran) void load();
+        if (ran) void load(true);
       })
       .catch(() => {});
-    const timer = setInterval(() => void load(), RELOAD_MS);
+    const timer = setInterval(() => void load(true), RELOAD_MS);
     return () => {
       cancelled = true;
       clearInterval(timer);
