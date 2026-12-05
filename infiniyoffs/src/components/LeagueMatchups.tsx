@@ -7,11 +7,12 @@ import type { StandingsRow } from "@shared/league/types/season";
 import { useWeekLineups } from "../hooks/useWeekLineups";
 import type { WeekPairing } from "../lib/weekPairings";
 import keyClasses from "./KeyGame.module.css";
+import { KeyLegend } from "./KeyLegend";
 
 // Every matchup in the league for one week - infinileague's League view,
 // with the pairings from the league's own format. One score card per
-// game, your own first, key group games ringed in burlywood; tapping one
-// opens it in the Mine view.
+// game, your own first, key group games in burlywood (with the legend
+// above); tapping one opens it in the Mine view.
 export function LeagueMatchups({
   leagueId,
   leagueName,
@@ -84,14 +85,16 @@ export function LeagueMatchups({
     };
   };
 
+  const anyKey = ordered.some(({ gameId }) => gameId !== undefined && keyGames.has(gameId));
   return (
     <Stack gap="sm">
+      {anyKey && <KeyLegend />}
       {ordered.map(({ teamAId, teamBId, label, bonus, gameId }) => {
         const teamA = side(teamAId, bonus[0]);
         const teamB = side(teamBId, bonus[1]);
         const isKey = gameId !== undefined && keyGames.has(gameId);
         return (
-          <div key={`${teamAId}:${teamBId}`} className={isKey ? keyClasses.ring : undefined}>
+          <div key={`${teamAId}:${teamBId}`} className={isKey ? keyClasses.card : undefined}>
             <MatchupScoreCard
               leagueId={leagueId}
               search={{

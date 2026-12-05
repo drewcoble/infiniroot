@@ -140,29 +140,6 @@
   cursor: pointer;
 }
 
-/* A key game (see odds.ts): burlywood glass. */
-.keyTile {
-  border-color: color-mix(in srgb, var(--mantine-color-burlywood-text) 55%, transparent);
-  background: color-mix(in srgb, var(--mantine-color-burlywood-text) 12%, transparent);
-}
-
-/* The groups' legend for the key-game highlight: a tiny key tile and its
-   label. */
-.legend {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-}
-
-.legendSwatch {
-  width: 14px;
-  height: 10px;
-  border-width: 1px;
-  border-style: solid;
-  border-radius: 3px;
-}
-
 .line {
   display: flex;
   align-items: center;

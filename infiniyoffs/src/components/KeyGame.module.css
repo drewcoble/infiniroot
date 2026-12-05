@@ -1,15 +1,31 @@
-/* A key group game (see odds.ts) on the Matchup tab: a burlywood ring
-   around its card - the header's 20px corners. */
+/* Key group games (see odds.ts) in burlywood glass - the group view's game
+   tiles, the Matchup tab's cards around them, and the legend saying what
+   the highlight means. */
 
-.ring {
-  border-radius: 20px;
-  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--mantine-color-burlywood-text) 70%, transparent);
+.tint {
+  border-color: color-mix(in srgb, var(--mantine-color-burlywood-text) 55%, transparent);
+  background: color-mix(in srgb, var(--mantine-color-burlywood-text) 12%, transparent);
 }
 
-.label {
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--mantine-color-burlywood-text);
+/* Behind a Matchup tab card: its glass is see-through, so the tint shows
+   through it - the header's 20px corners, with a burlywood edge. */
+.card {
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--mantine-color-burlywood-text) 12%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--mantine-color-burlywood-text) 55%, transparent);
+}
+
+.legend {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.swatch {
+  width: 14px;
+  height: 10px;
+  border-width: 1px;
+  border-style: solid;
+  border-radius: 3px;
 }

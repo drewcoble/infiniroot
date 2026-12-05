@@ -45,6 +45,7 @@ import {
 import type { RosVorRow, TeamRosterRow } from "@shared/league/types/season";
 import { LeagueMatchups } from "../../../components/LeagueMatchups";
 import keyClasses from "../../../components/KeyGame.module.css";
+import { KeyLegend } from "../../../components/KeyLegend";
 import { TeamRow } from "../../../components/TeamRow";
 import { currentInput, lastFormatWeek } from "../../../lib/engineInput";
 import { useSeasonData } from "../../../lib/seasonData";
@@ -365,7 +366,6 @@ function MatchupPage() {
             </Link>
           )}
           <Title order={3}>{rumbleWeek ? "InfiniRumble" : (pairing?.label ?? "Matchup")}</Title>
-          {isKeyGame && !leagueView && <span className={keyClasses.label}>Key game</span>}
         </Group>
         {week !== null && (
           <WeekPicker
@@ -455,7 +455,8 @@ function MatchupPage() {
             />
           )}
 
-          <div className={isKeyGame ? keyClasses.ring : undefined}>
+          {isKeyGame && <KeyLegend />}
+          <div className={isKeyGame ? keyClasses.card : undefined}>
             <GlassMatchupHeader
               teamA={
                 teamARoster.rows === undefined

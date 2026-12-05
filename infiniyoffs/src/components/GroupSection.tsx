@@ -6,6 +6,7 @@ import { useTeamLogoUrl } from "@shared/glass/teamLogos";
 import glass from "@shared/glass/GlassMatchupCard.module.css";
 import { keyGameId } from "../lib/odds";
 import { TierPill } from "./TierPill";
+import keyClasses from "./KeyGame.module.css";
 import classes from "./GroupSection.module.css";
 
 export interface GroupTeam {
@@ -160,7 +161,7 @@ function GameTile({
   const press = () => onPress(game.teamIds, game.weeks);
   return (
     <div
-      className={`${classes.tile} ${isKey ? classes.keyTile : ""}`}
+      className={`${classes.tile} ${isKey ? keyClasses.tint : ""}`}
       role="link"
       tabIndex={0}
       onClick={press}
