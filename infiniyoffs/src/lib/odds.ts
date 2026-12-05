@@ -30,9 +30,9 @@ export interface TeamOdds {
 // this much. Relative, not a fixed bar: a league whose wildcard runs on
 // season points can be mostly settled with every group game still open.
 const KEY_GAME_SWING = 0.15;
-// ...and each side wins it in at least this share of runs - a near-lock
-// decides nothing in practice.
-const KEY_GAME_MIN_SHARE = 0.05;
+// ...among games each side wins in at least this share of runs: a real
+// contest, not a good team that only goes out on an upset by a bad one.
+const KEY_GAME_MIN_SHARE = 0.3;
 
 export interface OddsResult {
   teams: TeamOdds[];
