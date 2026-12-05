@@ -63,7 +63,11 @@ const queryClient = new QueryClient({
 });
 convexQueryClient.connect(queryClient);
 
-const router = createRouter({ routeTree });
+// Tabs are code-split: preload a route's code as soon as a link to it is on
+// screen (the bottom nav / tab bar always is), so the first tap after a
+// reload doesn't wait on the download. No route has a loader, so this
+// fetches code only.
+const router = createRouter({ routeTree, defaultPreload: "viewport" });
 
 declare module "@tanstack/react-router" {
   interface Register {
