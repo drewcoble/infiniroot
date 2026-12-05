@@ -1,0 +1,15 @@
+/* A key group game (see odds.ts) on the Matchup tab: a burlywood ring
+   around its card - the header's 20px corners. */
+
+.ring {
+  border-radius: 20px;
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--mantine-color-burlywood-text) 70%, transparent);
+}
+
+.label {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mantine-color-burlywood-text);
+}

@@ -4,6 +4,7 @@ import type { PlayoffFormat } from "@playoffRules/format";
 import { TeamLogo } from "@shared/glass/TeamLogo";
 import { useTeamLogoUrl } from "@shared/glass/teamLogos";
 import glass from "@shared/glass/GlassMatchupCard.module.css";
+import { keyGameId } from "../lib/odds";
 import { TierPill } from "./TierPill";
 import classes from "./GroupSection.module.css";
 
@@ -33,6 +34,7 @@ export function GroupSection({
   advancePerGroup,
   teams,
   format,
+  keyGames,
   onGamePress,
 }: {
   title: string;
@@ -42,6 +44,8 @@ export function GroupSection({
   advancePerGroup: number;
   teams: ReadonlyMap<string, GroupTeam>;
   format: PlayoffFormat;
+  // Games whose winner looks decisive, highlighted (see odds.ts).
+  keyGames: ReadonlySet<string>;
   onGamePress: (teamIds: (string | null)[], weeks: number[]) => void;
 }) {
   const settled = group.games.length > 0 && group.games.every((game) => game.final);
@@ -103,7 +107,13 @@ export function GroupSection({
                   <span className={classes.pending}>TBD</span>
                 ) : (
                   games.map((game) => (
-                    <GameTile key={game.id} game={game} teams={teams} onPress={onGamePress} />
+                    <GameTile
+                    key={game.id}
+                    game={game}
+                    teams={teams}
+                    isKey={keyGames.has(keyGameId(game.weeks, game.teamIds))}
+                    onPress={onGamePress}
+                  />
                   ))
                 )}
               </div>
@@ -117,14 +127,17 @@ export function GroupSection({
 
 // One game as a small tile: each team's logo and score on its own line (no
 // names - the table above pairs logos with teams), the loser faded once
-// final. Opens the game on the Matchup tab.
+// final, and burlywood when it's a key game. Opens the game on the Matchup
+// tab.
 function GameTile({
   game,
   teams,
+  isKey,
   onPress,
 }: {
   game: GameResult;
   teams: ReadonlyMap<string, GroupTeam>;
+  isKey: boolean;
   onPress: (teamIds: (string | null)[], weeks: number[]) => void;
 }) {
   const line = (index: 0 | 1) => {
@@ -147,7 +160,7 @@ function GameTile({
   const press = () => onPress(game.teamIds, game.weeks);
   return (
     <div
-      className={classes.tile}
+      className={`${classes.tile} ${isKey ? classes.keyTile : ""}`}
       role="link"
       tabIndex={0}
       onClick={press}

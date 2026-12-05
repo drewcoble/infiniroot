@@ -58,7 +58,7 @@ function PicturePage() {
         : null,
     [data, format, rules],
   );
-  const odds = useOdds(oddsRequest);
+  const odds = useOdds(oddsRequest)?.teams;
 
   if (error) return <Alert color="red">{error}</Alert>;
   if (!data || format === undefined || !state) {

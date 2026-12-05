@@ -1,6 +1,7 @@
 import type { PlayoffState } from "@playoffRules/evaluate";
 import type { PlayoffFormat } from "@playoffRules/format";
 import type { StandingsRow } from "@shared/league/types/season";
+import { keyGameId } from "./odds";
 import type { SeasonData } from "./seasonData";
 
 export interface WeekPairing {
@@ -10,6 +11,8 @@ export interface WeekPairing {
   label?: string;
   // Each side's bonus for the week.
   bonus: [number, number];
+  // A group game's keyGameId, to match it to the key games.
+  gameId?: string;
 }
 
 // The week's head-to-head games: the platform schedule in the regular
@@ -82,6 +85,7 @@ export function weekPairings(
         teamBId: b,
         label,
         bonus: [perWeek(game.bonus[0]), perWeek(game.bonus[1])],
+        ...(stage.kind === "groups" ? { gameId: keyGameId(game.weeks, game.teamIds) } : {}),
       });
     }
   }

@@ -140,6 +140,12 @@
   cursor: pointer;
 }
 
+/* A key game (see odds.ts): burlywood glass. */
+.keyTile {
+  border-color: color-mix(in srgb, var(--mantine-color-burlywood-text) 55%, transparent);
+  background: color-mix(in srgb, var(--mantine-color-burlywood-text) 12%, transparent);
+}
+
 .line {
   display: flex;
   align-items: center;

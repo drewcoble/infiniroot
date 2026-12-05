@@ -8,6 +8,8 @@ import { TournamentBracket, type BracketTeam } from "@shared/glass/TournamentBra
 import bracketClasses from "@shared/glass/TournamentBracket.module.css";
 import { DoubleElimView } from "../../../components/DoubleElimView";
 import { useOpenMatchup } from "../../../hooks/useOpenMatchup";
+import { keyGameId } from "../../../lib/odds";
+import { useKeyGames } from "../../../lib/useOdds";
 import { GroupSection, type GroupTeam } from "../../../components/GroupSection";
 import { TeamRow } from "../../../components/TeamRow";
 import { ifEndedTodayInput, stageTournament, stageWeeks } from "../../../lib/bracketView";
@@ -201,6 +203,7 @@ function GroupsView({
   teams: ReadonlyMap<string, GroupTeam>;
 }) {
   const openMatchup = useOpenMatchup();
+  const keyGames = useKeyGames();
   const groups = result.groups ?? [];
   const groupSize = Math.ceil((result.entrants?.length ?? 0) / Math.max(stage.groupCount, 1));
   const note = draftNote(result.draft, teams);
@@ -215,12 +218,23 @@ function GroupsView({
   if (groups.length === 0) {
     return <div className={bracketClasses.note}>Groups are set when the regular season ends.</div>;
   }
+  const anyKey = groups.some((group) =>
+    group.games.some((game) => keyGames.has(keyGameId(game.weeks, game.teamIds))),
+  );
   return (
     <Stack gap={36}>
-      {(note || bonusLine) && (
+      {(note || bonusLine || anyKey) && (
         <Stack gap={4}>
           {note && <div className={bracketClasses.note}>{note}</div>}
           {bonusLine && <div className={bracketClasses.note}>{bonusLine}</div>}
+          {anyKey && (
+            <div
+              className={bracketClasses.note}
+              style={{ color: "var(--mantine-color-burlywood-text)" }}
+            >
+              Highlighted games could decide who advances
+            </div>
+          )}
         </Stack>
       )}
       {groups.map((group, index) => {
@@ -235,6 +249,7 @@ function GroupsView({
             advancePerGroup={stage.advancePerGroup}
             teams={teams}
             format={format}
+            keyGames={keyGames}
             onGamePress={openMatchup}
           />
         );
