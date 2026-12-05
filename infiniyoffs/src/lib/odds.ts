@@ -24,10 +24,12 @@ export interface TeamOdds {
   title: number;
 }
 
-// A group game is key when its winner swings some team in the group's
-// playoff chance (reaching the championship stage - for an InfiniCup, the
-// knockout, wildcards included) by at least this much.
-const KEY_GAME_SWING = 0.4;
+// Each group's key game: the unplayed one whose winner swings some team in
+// the group's playoff chance (reaching the championship stage - for an
+// InfiniCup, the knockout, wildcards included) the most - if by at least
+// this much. Relative, not a fixed bar: a league whose wildcard runs on
+// season points can be mostly settled with every group game still open.
+const KEY_GAME_SWING = 0.2;
 // ...and each side wins it in at least this share of runs - a near-lock
 // decides nothing in practice.
 const KEY_GAME_MIN_SHARE = 0.05;
@@ -184,8 +186,10 @@ export function simulateOdds({ format, input, projected, runs }: OddsRequest): O
     }
   }
 
-  const keyGames = [...open].flatMap(([id, { teamIds, wins, advanced }]) => {
-    if (Math.min(...wins) < KEY_GAME_MIN_SHARE * runs) return [];
+  // The biggest swing per group (by its teams), then each group's top game.
+  const best = new Map<string, { id: string; swing: number }>();
+  for (const [id, { teamIds, wins, advanced }] of open) {
+    if (Math.min(...wins) < KEY_GAME_MIN_SHARE * runs) continue;
     const swing = Math.max(
       ...teamIds.map((teamId) =>
         Math.abs(
@@ -193,8 +197,12 @@ export function simulateOdds({ format, input, projected, runs }: OddsRequest): O
         ),
       ),
     );
-    return swing >= KEY_GAME_SWING ? [id] : [];
-  });
+    const group = teamIds.join(",");
+    if (swing >= KEY_GAME_SWING && swing > (best.get(group)?.swing ?? 0)) {
+      best.set(group, { id, swing });
+    }
+  }
+  const keyGames = [...best.values()].map((game) => game.id);
 
   const teams = [...tally].map(([teamId, t]) => ({
     teamId,
