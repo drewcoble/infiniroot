@@ -29,7 +29,7 @@ export interface TeamOdds {
 // InfiniCup, the knockout, wildcards included) the most - if by at least
 // this much. Relative, not a fixed bar: a league whose wildcard runs on
 // season points can be mostly settled with every group game still open.
-const KEY_GAME_SWING = 0.2;
+const KEY_GAME_SWING = 0.15;
 // ...and each side wins it in at least this share of runs - a near-lock
 // decides nothing in practice.
 const KEY_GAME_MIN_SHARE = 0.05;
