@@ -52,9 +52,12 @@ function BracketPage() {
 
   const evaluated = useMemo(() => {
     if (!data || !format) return undefined;
-    const input = currentInput(data, format, rules);
+    const input = ifEndedTodayInput(format, currentInput(data, format, rules));
     return {
-      state: evaluate(format, ifEndedTodayInput(format, input)),
+      state: evaluate(format, input),
+      // Stages after the groups as if the groups ended today - shown for a
+      // stage whose field isn't set yet.
+      provisional: evaluate(format, { ...input, provisionalGroups: true }),
       ifEndedToday: data.finalThroughWeek < format.regularSeasonEndWeek,
     };
   }, [data, format, rules]);
@@ -87,7 +90,12 @@ function BracketPage() {
 
   const stageId = manualStage ?? defaultStage(format, data.currentWeek);
   const stage = format.stages.find((s) => s.id === stageId) ?? format.stages[0];
-  const result = stage && evaluated.state.stages[stage.id];
+  const actual = stage && evaluated.state.stages[stage.id];
+  const provisional = stage && evaluated.provisional.stages[stage.id];
+  // Its field still waiting on the groups: the field they'd send today.
+  const groupsPending =
+    stage?.kind !== "groups" && !actual?.entrants && !!provisional?.entrants;
+  const result = groupsPending ? provisional : actual;
 
   return (
     <Stack gap="md">
@@ -102,6 +110,11 @@ function BracketPage() {
       {evaluated.ifEndedToday && (
         <div className={bracketClasses.note}>
           If the season ended today · regular season ends week {format.regularSeasonEndWeek}
+        </div>
+      )}
+      {!evaluated.ifEndedToday && groupsPending && stage && (
+        <div className={bracketClasses.note}>
+          If the groups ended today · starts week {Math.min(...stageWeeks(stage))}
         </div>
       )}
       {stage && result && (
