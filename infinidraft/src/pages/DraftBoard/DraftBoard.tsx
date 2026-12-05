@@ -1,3 +1,5 @@
+import glass from "@shared/glass/GlassMatchupCard.module.css";
+import { pillStyle } from "@shared/glass/pills";
 import {
   Badge,
   Box,
@@ -402,12 +404,12 @@ export function DraftBoard({ seasonId }: DraftBoardProps) {
                 radius="lg"
                 bd={
                   team._id === highlightedTeamId
-                    ? "3px solid var(--mantine-color-blue-7)"
+                    ? "2px solid #ca8d3e"
                     : undefined
                 }
                 shadow={
                   team._id === highlightedTeamId
-                    ? "0px 0px 15px 5px rgba(0, 0, 255, 0.05)"
+                    ? "0 0 18px 4px rgba(202, 141, 62, 0.18)"
                     : "inherit"
                 }
               >
@@ -458,15 +460,17 @@ export function DraftBoard({ seasonId }: DraftBoardProps) {
                           wrap="nowrap"
                           justify="space-between"
                         >
-                          <Badge
-                            size="sm"
-                            variant="light"
-                            color={positionColorOrDefault(slot.label)}
-                            w={65}
-                            style={{ flexShrink: 0 }}
+                          <span
+                            className={glass.pill}
+                            style={{
+                              ...pillStyle(positionColorOrDefault(slot.label)),
+                              width: 58,
+                              justifyContent: "center",
+                              flexShrink: 0,
+                            }}
                           >
                             {slot.label}
-                          </Badge>
+                          </span>
                           {/* flex: 1 (not a fixed width calc'd against the
                           other cells) so this absorbs whatever space is
                           left instead of assuming a fixed sibling total.
