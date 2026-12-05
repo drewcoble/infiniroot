@@ -1,20 +1,13 @@
-import { useMemo } from "react";
-import {
-  ActionIcon,
-  Anchor,
-  Badge,
-  Group,
-  Popover,
-  Progress,
-  Stack,
-  Text,
-  Tooltip,
-} from "@mantine/core";
+import { useMemo, type CSSProperties } from "react";
+import { Anchor, Group, Popover, Stack, Text, Tooltip } from "@mantine/core";
+import { GlassSlotChip } from "@shared/league/components/cards/GlassMatchupCard";
+import { pillStyle } from "@shared/glass/pills";
+import glass from "@shared/glass/GlassMatchupCard.module.css";
 import { CircleAlert, CircleCheck, RotateCcw } from "lucide-react";
 import type { SlotDescriptor } from "../../lib/rosterSlots";
 import { categoryForSlot } from "../../lib/budgetCategories";
 import { CATEGORY_COLORS } from "../../constants/budget";
-import { POSITION_COLORS } from "@shared/positionColors";
+import { positionColorOrDefault } from "@shared/positionColors";
 import { useHoldRepeat } from "@shared/useHoldRepeat";
 import { useRookieFpids } from "../../hooks/useRookieFpids";
 import { RookieBadge } from "@shared/RookieBadge";
@@ -123,169 +116,190 @@ export function SlotRow({
     return [...primaryPool, ...fallbackPool].slice(0, CLOSEST_PLAYERS_COUNT);
   }, [availablePlayers, eligiblePositions, amount, isFilled]);
 
+  // Filled slots read as green-tinted glass, a price that doesn't match
+  // the budget as orange - the card itself carries the state, like
+  // infinileague's live cards.
+  const tint = mismatch ? "251, 146, 60" : isFilled ? "74, 222, 128" : null;
+  const fillPct = maxAmount > 0 ? Math.min((amount / maxAmount) * 100, 100) : 0;
+
   return (
-    <Group
-      gap="xs"
-      wrap="nowrap"
-      p={6}
-      style={{
-        borderRadius: "var(--mantine-radius-sm)",
-        backgroundColor: mismatch
-          ? "var(--mantine-color-orange-light)"
-          : isFilled
-            ? "var(--mantine-color-green-light)"
-            : undefined,
-      }}
-    >
-      <Group gap={4} wrap="nowrap" w={70}>
+    <div className={glass.rosterRow}>
+      <GlassSlotChip label={slot.label} />
+      <div
+        className={glass.card}
+        style={{
+          flex: 1,
+          minWidth: 0,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 8,
+          padding: "8px 8px 8px 12px",
+          ...(tint
+            ? {
+                background: `linear-gradient(150deg, rgba(${tint}, 0.16) 0%, rgba(${tint}, 0.06) 100%)`,
+              }
+            : {}),
+        }}
+      >
         {mismatch && filledPlayer ? (
           <Tooltip
             label={`Spent $${filledPlayer.price} vs. $${amount} budgeted - update the amount to match`}
             withArrow
           >
-            <CircleAlert
-              size={14}
-              color="var(--mantine-color-orange-6)"
-              aria-label="Budget mismatch"
-            />
+            <CircleAlert size={15} color="var(--mantine-color-orange-4)" aria-label="Budget mismatch" />
           </Tooltip>
         ) : (
           isFilled && (
-            <Tooltip label="Slot filled" withArrow>
-              <CircleCheck
-                size={14}
-                color="var(--mantine-color-green-6)"
-                aria-label="Slot filled"
-              />
-            </Tooltip>
+            <CircleCheck size={15} color="var(--mantine-color-green-4)" aria-label="Slot filled" />
           )
         )}
-        <Text size="sm" {...(isFilled ? { c: "dimmed" } : {})} truncate>
-          {slot.label}
-        </Text>
-      </Group>
-      <Popover withArrow shadow="md" width={260} position="bottom" withinPortal>
-        <Popover.Target>
-          <Progress
-            value={maxAmount > 0 ? (amount / maxAmount) * 100 : 0}
-            color={mismatch ? "orange" : isFilled ? "green" : color}
-            size="lg"
-            flex={1}
-            style={{ cursor: "pointer" }}
-          />
-        </Popover.Target>
-        <Popover.Dropdown>
-          <Stack gap={6}>
-            <Text size="xs" fw={600} c="dimmed">
-              {filledPlayer ? "Assigned" : `Closest to $${amount}`}
-            </Text>
-            {filledPlayer ? (
-              <Group justify="space-between" wrap="nowrap" gap={8}>
-                <Group gap={6} wrap="nowrap" style={{ flex: 1, minWidth: 0 }}>
-                  <Badge
-                    size="xs"
-                    variant="light"
-                    color={POSITION_COLORS[filledPlayer.position]}
-                  >
-                    {filledPlayer.position}
-                  </Badge>
-                  <Anchor
-                    component="button"
-                    type="button"
-                    size="xs"
-                    truncate
-                    style={{ flex: 1, minWidth: 0, textAlign: "left" }}
-                    onClick={() => onSelectPlayer(filledPlayer.fpid)}
-                  >
-                    {filledPlayer.name}
-                  </Anchor>
-                  {rookieFpids.has(filledPlayer.fpid) && <RookieBadge />}
-                </Group>
-                <Text size="xs" fw={600} style={{ whiteSpace: "nowrap" }}>
-                  ${filledPlayer.price}
-                </Text>
-              </Group>
-            ) : closestPlayers.length === 0 ? (
-              <Text size="xs" c="dimmed">
-                No available players found.
+        <Popover withArrow shadow="md" width={260} position="bottom" withinPortal>
+          <Popover.Target>
+            <button
+              type="button"
+              className={glass.meter}
+              aria-label={filledPlayer ? `${slot.label}: ${filledPlayer.name}` : `Players near $${amount}`}
+              style={{ flex: 1, margin: 0, height: 8, border: "none", padding: 0, cursor: "pointer" }}
+            >
+              <span
+                className={glass.meterFill}
+                style={{
+                  width: `${fillPct}%`,
+                  background: mismatch
+                    ? "var(--mantine-color-orange-4)"
+                    : isFilled
+                      ? "var(--mantine-color-green-4)"
+                      : `var(--mantine-color-${color}-5)`,
+                }}
+              />
+            </button>
+          </Popover.Target>
+          <Popover.Dropdown>
+            <Stack gap={6}>
+              <Text size="xs" fw={600} c="dimmed">
+                {filledPlayer ? "Assigned" : `Closest to $${amount}`}
               </Text>
-            ) : (
-              closestPlayers.map((player) => (
-                <Group
-                  key={player.fpid}
-                  justify="space-between"
-                  wrap="nowrap"
-                  gap={8}
-                >
-                  <Group gap={6} wrap="nowrap" style={{ flex: 1, minWidth: 0 }}>
-                    <Badge
-                      size="xs"
-                      variant="light"
-                      color={POSITION_COLORS[player.position]}
-                    >
-                      {player.position}
-                    </Badge>
-                    <Anchor
-                      component="button"
-                      type="button"
-                      size="xs"
-                      truncate
-                      style={{ flex: 1, minWidth: 0, textAlign: "left" }}
-                      onClick={() => onSelectPlayer(player.fpid)}
-                    >
-                      {player.name}
-                    </Anchor>
-                    {rookieFpids.has(player.fpid) && <RookieBadge />}
-                  </Group>
-                  <Text size="xs" c="dimmed" style={{ whiteSpace: "nowrap" }}>
-                    {player.points.toFixed(1)} pts
-                  </Text>
-                  <Text size="xs" fw={600} style={{ whiteSpace: "nowrap" }}>
-                    ${Math.round(player.dollarValue)}
-                  </Text>
-                </Group>
-              ))
-            )}
-          </Stack>
-        </Popover.Dropdown>
-      </Popover>
-      <Group gap={4} wrap="nowrap" justify="flex-end" w={148}>
-        <ActionIcon
-          variant="default"
-          size={40}
+              {filledPlayer ? (
+                <PlayerLine
+                  fpid={filledPlayer.fpid}
+                  name={filledPlayer.name}
+                  position={filledPlayer.position}
+                  isRookie={rookieFpids.has(filledPlayer.fpid)}
+                  right={`$${filledPlayer.price}`}
+                  onSelectPlayer={onSelectPlayer}
+                />
+              ) : closestPlayers.length === 0 ? (
+                <Text size="xs" c="dimmed">
+                  No available players found.
+                </Text>
+              ) : (
+                closestPlayers.map((player) => (
+                  <PlayerLine
+                    key={player.fpid}
+                    fpid={player.fpid}
+                    name={player.name}
+                    position={player.position}
+                    isRookie={rookieFpids.has(player.fpid)}
+                    detail={`${player.points.toFixed(1)} pts`}
+                    right={`$${Math.round(player.dollarValue)}`}
+                    onSelectPlayer={onSelectPlayer}
+                  />
+                ))
+              )}
+            </Stack>
+          </Popover.Dropdown>
+        </Popover>
+        <button
+          type="button"
+          className={glass.actionButton}
+          style={{ flex: "0 0 36px", height: 36, padding: 0, fontSize: 18 }}
+          aria-label={`Lower ${slot.label} budget`}
           onClick={() => onChange(Math.max(amount - 1, 0))}
           {...decrementHold}
         >
           −
-        </ActionIcon>
-        <Text size="sm" w={36} ta="center">
+        </button>
+        <span className="num" style={{ width: 38, textAlign: "center", fontSize: 15 }}>
           ${amount}
-        </Text>
-        <ActionIcon
-          variant="default"
-          size={40}
+        </span>
+        <button
+          type="button"
+          className={glass.actionButton}
+          style={{ flex: "0 0 36px", height: 36, padding: 0, fontSize: 18 }}
+          aria-label={`Raise ${slot.label} budget`}
           onClick={() => onChange(amount + 1)}
           {...incrementHold}
         >
           +
-        </ActionIcon>
-      </Group>
-      {onRevert && (
-        <ActionIcon
-          variant={isOverridden ? "light" : "subtle"}
-          color={isOverridden ? "orange" : "gray"}
-          size={40}
-          disabled={!isOverridden}
-          onClick={onRevert}
-          title={
-            isOverridden
-              ? "Revert to original amount"
-              : "Following original budget"
-          }
+        </button>
+        {onRevert && (
+          <button
+            type="button"
+            className={`${glass.actionButton} ${isOverridden ? glass.actionButtonTinted : ""}`}
+            style={
+              {
+                flex: "0 0 36px",
+                height: 36,
+                padding: 0,
+                "--pill-tint": "var(--mantine-color-orange-6)",
+              } as CSSProperties
+            }
+            disabled={!isOverridden}
+            onClick={onRevert}
+            aria-label={isOverridden ? "Revert to original amount" : "Following original budget"}
+            title={isOverridden ? "Revert to original amount" : "Following original budget"}
+          >
+            <RotateCcw size={14} />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function PlayerLine({
+  fpid,
+  name,
+  position,
+  isRookie,
+  detail,
+  right,
+  onSelectPlayer,
+}: {
+  fpid: number;
+  name: string;
+  position: Position;
+  isRookie: boolean;
+  detail?: string;
+  right: string;
+  onSelectPlayer: (fpid: number) => void;
+}) {
+  return (
+    <Group justify="space-between" wrap="nowrap" gap={8}>
+      <Group gap={6} wrap="nowrap" style={{ flex: 1, minWidth: 0 }}>
+        <span className={`${glass.pill} ${glass.nameBadge}`} style={pillStyle(positionColorOrDefault(position))}>
+          {position}
+        </span>
+        <Anchor
+          component="button"
+          type="button"
+          size="xs"
+          truncate
+          style={{ flex: 1, minWidth: 0, textAlign: "left" }}
+          onClick={() => onSelectPlayer(fpid)}
         >
-          <RotateCcw size={14} />
-        </ActionIcon>
+          {name}
+        </Anchor>
+        {isRookie && <RookieBadge />}
+      </Group>
+      {detail && (
+        <Text size="xs" c="dimmed" style={{ whiteSpace: "nowrap" }}>
+          {detail}
+        </Text>
       )}
+      <Text size="xs" fw={600} style={{ whiteSpace: "nowrap" }}>
+        {right}
+      </Text>
     </Group>
   );
 }

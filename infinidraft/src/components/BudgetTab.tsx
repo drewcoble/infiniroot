@@ -1,14 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { useMutation, useQuery } from "convex/react";
+import glass from "@shared/glass/GlassMatchupCard.module.css";
+import { pillStyle } from "@shared/glass/pills";
 import {
-  Badge,
   Box,
-  Button,
-  Card,
   Grid,
   Group,
   Stack,
   Text,
+  Title,
 } from "@mantine/core";
 import { api } from "@infinidata/api";
 import type { Id } from "@infinidata/dataModel";
@@ -473,11 +473,7 @@ export function BudgetTab({ seasonId, mode }: BudgetTabProps) {
           document flow - mobile only, matching UnallocatedBar's own
           hiddenFrom="sm". */}
       <Box hiddenFrom="sm" h={BUDGET_UNALLOCATED_BAR_HEIGHT} />
-      <Stack gap={2}>
-        <Text fw={700} size="lg">
-          {mode === "live" ? "Live Budget" : "Draft Budget"}
-        </Text>
-      </Stack>
+      <Title order={3}>{mode === "live" ? "Live budget" : "Draft budget"}</Title>
 
       {/* Two columns from "md" up - side panel (presets/overspend/sanity
           checks) on the left, save controls + breakdown + slot list on the
@@ -509,77 +505,49 @@ export function BudgetTab({ seasonId, mode }: BudgetTabProps) {
             {/* Stacked full-width below "sm", inline fit-content buttons above
               it - same responsive split used elsewhere (e.g.
               KeeperSearchForm.tsx). */}
-            <Stack gap="xs" hiddenFrom="sm">
-              <Button
-                onClick={handleSave}
-                loading={isSaving}
-                disabled={!isDirty}
-                fullWidth
+            <div className={glass.actionRow} style={{ flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className={`${glass.actionButton} ${glass.actionButtonTinted}`}
+                style={{ "--pill-tint": "var(--mantine-color-saddlebrown-6)" } as CSSProperties}
+                onClick={() => void handleSave()}
+                disabled={!isDirty || isSaving}
               >
-                Save Budget
-              </Button>
+                {isSaving ? "Saving…" : "Save budget"}
+              </button>
               {mode === "live" && (
-                <Button
-                  variant="default"
-                  color="orange"
-                  onClick={handleReset}
-                  loading={isResetting}
-                  fullWidth
+                <button
+                  type="button"
+                  className={glass.actionButton}
+                  onClick={() => void handleReset()}
+                  disabled={isResetting}
                 >
-                  Revert to original budget
-                </Button>
+                  {isResetting ? "Reverting…" : "Revert to original"}
+                </button>
               )}
-              {/* Mobile's dirty-state badge lives in the fixed UnallocatedBar
-                instead, both modes - see above. */}
-            </Stack>
+            </div>
+            {/* Mobile shows these two in the floating UnallocatedBar. */}
             <Group justify="space-between" visibleFrom="sm">
-              <Group gap="xs">
-                <Button
-                  onClick={handleSave}
-                  loading={isSaving}
-                  disabled={!isDirty}
-                  w="fit-content"
-                >
-                  Save Budget
-                </Button>
-                {mode === "live" && (
-                  <Button
-                    variant="default"
-                    color="orange"
-                    onClick={handleReset}
-                    loading={isResetting}
-                    w="fit-content"
-                  >
-                    Revert to original budget
-                  </Button>
-                )}
-                <Badge
-                  variant="light"
-                  color={isDirty ? "yellow" : "teal"}
-                  size="lg"
-                >
-                  {isDirty ? "Unsaved changes" : "All changes saved"}
-                </Badge>
-              </Group>
-              {/* Mobile's copy lives in the fixed UnallocatedBar instead -
-                  this row is already visibleFrom="sm". */}
-              <Badge
-                variant="light"
-                color={unallocatedBadgeColor(unallocated)}
-                size="lg"
+              <span
+                className={glass.pill}
+                style={pillStyle(isDirty ? "yellow" : "teal")}
               >
+                {isDirty ? "Unsaved changes" : "All changes saved"}
+              </span>
+              <span className={glass.pill} style={pillStyle(unallocatedBadgeColor(unallocated))}>
                 {unallocatedBadgeLabel(unallocated)}
-              </Badge>
+              </span>
             </Group>
             {usingGenericValues && <GenericValuesNotice />}
 
-            <Card padding="md">
-              <Stack gap="md">
-                <CategoryBreakdown
-                  categoryTotals={categoryTotals}
-                  salaryCap={effectiveSalaryCap}
-                />
-                <Stack gap={6}>
+            <Stack gap="md">
+                <div className={glass.card} style={{ padding: 12 }}>
+                  <CategoryBreakdown
+                    categoryTotals={categoryTotals}
+                    salaryCap={effectiveSalaryCap}
+                  />
+                </div>
+                <Stack gap={8}>
                   {slots.map((slot) => (
                     <SlotRow
                       key={slot.key}
@@ -606,8 +574,7 @@ export function BudgetTab({ seasonId, mode }: BudgetTabProps) {
                     />
                   ))}
                 </Stack>
-              </Stack>
-            </Card>
+            </Stack>
           </Stack>
         </Grid.Col>
       </Grid>

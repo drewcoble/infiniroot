@@ -1,4 +1,6 @@
-import { Box, Group, Stack, Text } from "@mantine/core";
+import { Box, Group, Stack } from "@mantine/core";
+import { pillStyle } from "@shared/glass/pills";
+import glass from "@shared/glass/GlassMatchupCard.module.css";
 import { CATEGORY_COLORS, CATEGORY_LABELS, CATEGORY_ORDER } from "../../constants/budget";
 
 interface CategoryBreakdownProps {
@@ -18,7 +20,8 @@ export function CategoryBreakdown({
         style={{
           display: "flex",
           height: 10,
-          borderRadius: 6,
+          borderRadius: 999,
+          background: "rgba(255, 255, 255, 0.12)",
           overflow: "hidden",
         }}
       >
@@ -41,16 +44,20 @@ export function CategoryBreakdown({
           <Box
             style={{
               width: `${(remaining / salaryCap) * 100}%`,
-              backgroundColor: "var(--mantine-color-dark-4)",
+              backgroundColor: "transparent",
             }}
           />
         )}
       </Box>
-      <Group gap="md">
+      <Group gap={6}>
         {categoryTotals.map(({ category, total }) => (
-          <Text key={category} size="xs" c="dimmed">
+          <span
+            key={category}
+            className={`${glass.pill} ${glass.nameBadge}`}
+            style={pillStyle(CATEGORY_COLORS[category])}
+          >
             {CATEGORY_LABELS[category]} ${total}
-          </Text>
+          </span>
         ))}
       </Group>
     </Stack>
