@@ -42,7 +42,15 @@ import {
   type ValueGap,
 } from "../../types";
 import { AiInsightsCard } from "./components/AiInsightsCard";
-import type { KeeperInfo } from "./components/PlayerRow";
+
+// The keeper cost/year actually entered on the Keepers tab (KeepersTab.tsx's
+// addKeeper) for a player's current-season keeper pick - not a projected
+// cost. Price is optional like draftPicks.price (auction-only in practice);
+// an undefined streak reads as 1, like draftPicks.keeperStreak.
+interface KeeperInfo {
+  price: number | undefined;
+  streak: number | undefined;
+}
 
 interface PlayersTableProps {
   week: string;
