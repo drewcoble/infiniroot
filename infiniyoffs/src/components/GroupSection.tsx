@@ -92,7 +92,7 @@ export function GroupSection({
       {weeks.length > 0 && (
         <div
           className={classes.games}
-          style={{ "--columns": Math.min(weeks.length, 4) } as CSSProperties}
+          style={{ "--columns": weeks.length } as CSSProperties}
         >
           {weeks.map((week) => {
             const games = group.games.filter((game) => game.weeks.includes(week));

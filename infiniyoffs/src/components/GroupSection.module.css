@@ -92,15 +92,23 @@
   grid-column: 4;
 }
 
-/* Every week's games below the table: a column per week (--columns, up to
-   4 - more weeks wrap to another row), spread edge to edge. Each week is
-   its label over a stack of game cards - tight within a week, a wider gap
-   between weeks so the games read down a week rather than across. */
+/* Every week's games below the table: a column per week (--columns) in one
+   row, spread edge to edge, scrolling sideways when they don't fit. Each
+   week is its label over a stack of game cards - tight within a week, a
+   wider gap between weeks so the games read down a week rather than
+   across. */
 .games {
   display: grid;
-  grid-template-columns: repeat(var(--columns), minmax(0, 180px));
+  grid-template-columns: repeat(var(--columns), minmax(104px, 180px));
   justify-content: space-between;
-  gap: 14px;
+  gap: 6px 22px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+.games::-webkit-scrollbar {
+  display: none;
 }
 
 .weekLabel {
@@ -109,6 +117,7 @@
 }
 
 .week {
+  scroll-snap-align: start;
   display: flex;
   flex-direction: column;
   gap: 6px;
