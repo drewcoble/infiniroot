@@ -21,10 +21,10 @@ function Logo({ teamId, name, size }: { teamId: string; name: string; size: numb
   return <TeamLogo name={name} logoUrl={useTeamLogoUrl(teamId)} size={size} />;
 }
 
-// One group as a page section under its own header: one card with the table
-// (record, then the season points that break a tied record), its open
-// spots while the draft runs, and under it every week's games as small
-// score tiles, a column per week - scores include the weekly bonus.
+// One group as a page section under its own header: the table in a card
+// (record, then the season points that break a tied record) with its open
+// spots while the draft runs, then every week's games as a panel per week
+// below it - scores include the weekly bonus.
 export function GroupSection({
   title,
   group,
@@ -88,29 +88,29 @@ export function GroupSection({
             </span>
           )}
         </div>
-        {weeks.length > 0 && (
-          <div
-            className={classes.games}
-            style={{ "--columns": Math.min(weeks.length, 4) } as CSSProperties}
-          >
-            {weeks.map((week) => {
-              const games = group.games.filter((game) => game.weeks.includes(week));
-              return (
-                <div key={week} className={classes.week}>
-                  <span className={`${glass.sectionLabel} ${classes.weekLabel}`}>Week {week}</span>
-                  {games.length === 0 ? (
-                    <span className={classes.pending}>TBD</span>
-                  ) : (
-                    games.map((game) => (
-                      <GameTile key={game.id} game={game} teams={teams} onPress={onGamePress} />
-                    ))
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
       </div>
+      {weeks.length > 0 && (
+        <div
+          className={classes.games}
+          style={{ "--columns": Math.min(weeks.length, 4) } as CSSProperties}
+        >
+          {weeks.map((week) => {
+            const games = group.games.filter((game) => game.weeks.includes(week));
+            return (
+              <div key={week} className={classes.week}>
+                <span className={`${glass.sectionLabel} ${classes.weekLabel}`}>Week {week}</span>
+                {games.length === 0 ? (
+                  <span className={classes.pending}>TBD</span>
+                ) : (
+                  games.map((game) => (
+                    <GameTile key={game.id} game={game} teams={teams} onPress={onGamePress} />
+                  ))
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
     </section>
   );
 }

@@ -1,5 +1,5 @@
-/* A group-stage group as a page section: header, then one card with the
-   table and, under it, each week's games. */
+/* A group-stage group as a page section: header, the table in a card,
+   then a panel per week of its games. */
 
 .section {
   display: flex;
@@ -100,10 +100,7 @@
   display: grid;
   grid-template-columns: repeat(var(--columns), minmax(0, 180px));
   justify-content: space-between;
-  gap: 12px;
-  margin-top: 6px;
-  padding-top: 10px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  gap: 10px;
 }
 
 .weekLabel {
