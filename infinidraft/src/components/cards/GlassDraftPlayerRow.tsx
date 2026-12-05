@@ -1,4 +1,4 @@
-import type { CSSProperties, KeyboardEvent, ReactNode } from "react";
+import { useEffect, type CSSProperties, type ReactNode } from "react";
 import {
   BanknoteArrowDown,
   BatteryLow,
@@ -15,9 +15,12 @@ import { positionColorOrDefault, type Position } from "@shared/positionColors";
 import { FittedName } from "@shared/glass/FittedName";
 import { pillStyle, rankPillStyle } from "@shared/glass/pills";
 import { PlayerHeadshot } from "@shared/league/components/cards/PlayerHeadshot";
+import { useExpandableCard } from "@shared/glass/useExpandableCard";
+import type { StatGroup } from "@shared/glass/StatGroups";
 import classes from "@shared/glass/GlassMatchupCard.module.css";
 import { consistencyColor, type ConsistencyLabel } from "../../lib/consistency";
 import type { PlayerTag, ValueGap } from "../../types";
+import { GlassDraftPlayerPopover, type GlassDraftPlayerActions } from "./GlassDraftPlayerPopover";
 
 export interface GlassDraftPlayerRowData {
   fpid: number;
@@ -81,12 +84,22 @@ function IconPill({ color, label, children }: { color: string; label: string; ch
 // One player in infinidraft's Players list, in infinileague's full-width
 // glass player card layout: rank chip | headshot, name with badges | value,
 // then position rank + NFL team + tier + signals | vs the market. Tap (or
-// Enter/Space) opens the player's detail.
+// Enter/Space) opens the full player detail; long-press opens the glass
+// detail card with Target / Avoid (and live Nominate / Draft).
 export function GlassDraftPlayerRow({
   data,
+  stats,
+  actions,
   onSelect,
+  onExpandedChange,
 }: {
   data: GlassDraftPlayerRowData;
+  // Lets a virtualized list keep this row mounted while its detail card is
+  // open (see useOpenRowRange).
+  onExpandedChange?: (expanded: boolean) => void;
+  // Only built when the detail card opens - see GlassDraftPlayerPopover.
+  stats: () => StatGroup[];
+  actions: GlassDraftPlayerActions | undefined;
   onSelect: (fpid: number) => void;
 }) {
   const valueGap = data.valueGap ? VALUE_GAP_META[data.valueGap.direction] : undefined;
@@ -110,12 +123,12 @@ export function GlassDraftPlayerRow({
     .filter(Boolean)
     .join(", ");
 
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      onSelect(data.fpid);
-    }
-  };
+  const { cardProps, anchor, expanded, pressing, close } = useExpandableCard(label, {
+    onTap: () => onSelect(data.fpid),
+  });
+  useEffect(() => {
+    onExpandedChange?.(expanded);
+  }, [expanded, onExpandedChange]);
 
   return (
     <div className={classes.rosterRow}>
@@ -127,18 +140,19 @@ export function GlassDraftPlayerRow({
         {data.rank ?? ""}
       </span>
       <div
+        {...cardProps}
         role="button"
-        tabIndex={0}
-        aria-label={label}
-        onClick={() => onSelect(data.fpid)}
-        onKeyDown={onKeyDown}
         className={[
           classes.card,
           classes.wide,
           classes.playerRow,
           classes.withHeadshot,
           classes.pressable,
-        ].join(" ")}
+          pressing && classes.pressing,
+          expanded && classes.hidden,
+        ]
+          .filter(Boolean)
+          .join(" ")}
         style={{ cursor: "pointer", ...(data.tag === "avoid" ? { opacity: 0.55 } : {}) }}
       >
         <PlayerHeadshot fpid={data.fpid} position={data.position} team={data.team} />
@@ -223,6 +237,15 @@ export function GlassDraftPlayerRow({
           {data.versus?.label ?? ""}
         </div>
       </div>
+      {anchor && (
+        <GlassDraftPlayerPopover
+          data={data}
+          stats={stats()}
+          actions={actions}
+          anchor={anchor}
+          onClose={close}
+        />
+      )}
     </div>
   );
 }

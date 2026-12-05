@@ -10,6 +10,8 @@ import {
   GlassDraftPlayerRow,
   type GlassDraftPlayerRowData,
 } from "../../components/cards/GlassDraftPlayerRow";
+import { draftPlayerStats } from "../../components/cards/draftPlayerStats";
+import { useOpenRowRange } from "../../components/cards/useOpenRowRange";
 import { api } from "@infinidata/api";
 import type { Doc, Id } from "@infinidata/dataModel";
 import {
@@ -158,6 +160,13 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
     api.infinidraft.draft.nominationOrder.getCurrentNominator,
     nominationConfig?.nominationOrder ? { seasonId } : "skip",
   );
+  // Snake/linear only - who's on the clock right now, so the detail
+  // card's Draft action credits the right team (same resolution the TV
+  // board and SnakeDraftTab.tsx use, keeper-aware).
+  const snakeBoard = useQuery(
+    api.infinidraft.draft.pickSlots.getSnakeBoardPublic,
+    isAuction ? "skip" : { seasonId },
+  );
   // Same "stable for the live draft" reasoning as tieredValues/allRankings
   // above - last season's stats and this season's projections don't change
   // mid-draft, so this is its own subscription rather than folded into
@@ -194,6 +203,7 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
   );
   const setPlayerTag = useMutation(api.infinidraft.draft.tags.setPlayerTag);
   const nominate = useMutation(api.infinidraft.draft.picks.nominate);
+  const draftPick = useMutation(api.infinidraft.draft.picks.draftPick);
   const stats = useTeamBudget(seasonId, selfTeamId);
   const planSlots = usePlanSlots(seasonId, selfTeamId);
 
@@ -365,16 +375,15 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
       : [];
     const query = search.trim().toLowerCase();
     const map = new Map<Position, DraftBoardRow[]>();
-    // Rank among everyone still available - $ order for auction, our
-    // value rank for snake/linear - taken before the search narrows
-    // anything, so a player's rank chip doesn't change as you type.
-    const available = relevant.filter((row) => !row.drafted);
-    available.sort((a, b) =>
-      isAuction
-        ? b.dollarValue - a.dollarValue || a.tierRank - b.tierRank
-        : (ourRankByFpid.get(a.fpid) ?? Infinity) - (ourRankByFpid.get(b.fpid) ?? Infinity),
-    );
-    const availableRank = new Map(available.map((row, index) => [row.fpid, index + 1]));
+    // This league's overall rank over every draft-relevant player,
+    // drafted or not, so the best player left reads 180, not 1 (same as
+    // infinileague's Players board, whose ranks are global too). Auction:
+    // $ order, as on the pre-draft list; snake/linear use ourRankByFpid
+    // straight (see rowData).
+    const ranked = isAuction
+      ? [...relevant].sort((a, b) => b.dollarValue - a.dollarValue || a.tierRank - b.tierRank)
+      : [];
+    const overallRank = new Map(ranked.map((row, index) => [row.fpid, index + 1]));
     for (const row of relevant) {
       if (row.drafted) continue;
       if (query && !row.name.toLowerCase().includes(query)) continue;
@@ -385,10 +394,10 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
     for (const list of map.values()) {
       list.sort((a, b) => a.tierRank - b.tierRank);
     }
-    return { map, availableRank };
-  }, [board, settings, activePositions, adpByFpid, search, isAuction, ourRankByFpid]);
+    return { map, overallRank };
+  }, [board, settings, activePositions, adpByFpid, search, isAuction]);
   const rowsByPosition = positionRows.map;
-  const availableRankByFpid = positionRows.availableRank;
+  const overallRankByFpid = positionRows.overallRank;
 
   // Across the whole board, not just whatever positions selectedPositions
   // currently has toggled visible - see lib/draftRecommendation.ts's
@@ -554,6 +563,13 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
     });
   };
 
+  const handleDraft = (fpid: number) => {
+    setActionError(null);
+    draftPick({ seasonId, fpid, teamId: snakeBoard?.onClockTeamId ?? selfTeamId }).catch((err) => {
+      setActionError(getErrorMessage(err, "Failed to draft player."));
+    });
+  };
+
   const handleNominate = (fpid: number) => {
     setActionError(null);
     nominate({
@@ -567,11 +583,15 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
   };
 
   const listRef = useRef<HTMLDivElement>(null);
+  const { rangeExtractor, onExpandedChange } = useOpenRowRange(
+    tableRows.map((row) => row.fpid),
+  );
   const virtualizer = useWindowVirtualizer({
     count: view === "table" ? tableRows.length : 0,
     estimateSize: () => PLAYER_ROW_ESTIMATE,
     overscan: 10,
     scrollMargin: listRef.current?.offsetTop ?? 0,
+    rangeExtractor,
   });
 
   // The splash and the layout already cover the first load; this only
@@ -615,7 +635,7 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
     const isNominated = activeNomination?.fpid === row.fpid;
     return {
       fpid: row.fpid,
-      rank: availableRankByFpid.get(row.fpid),
+      rank: isAuction ? overallRankByFpid.get(row.fpid) : ourRankByFpid.get(row.fpid),
       name: row.name,
       position: row.position,
       positionRank: row.positionRank,
@@ -829,7 +849,35 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
                   transform: `translateY(${item.start - virtualizer.options.scrollMargin}px)`,
                 }}
               >
-                <GlassDraftPlayerRow data={rowData(row)} onSelect={setSelectedFpid} />
+                <GlassDraftPlayerRow
+                  data={rowData(row)}
+                  stats={() =>
+                    draftPlayerStats({
+                      isAuction,
+                      position: row.position,
+                      dollarValue: row.dollarValue,
+                      marketValue: standardValueByFpid.get(row.fpid)?.auctionValue,
+                      ourRank: ourRankByFpid.get(row.fpid),
+                      adp: blendedAdpByFpid.get(row.fpid),
+                      points: row.points,
+                      valueGap: valueGapByFpid.get(row.fpid),
+                      consistency: consistencyByFpid.get(row.fpid),
+                    })
+                  }
+                  actions={{
+                    onSetTag: (tag) => handleSetTag(row.fpid, tag),
+                    // Auction: one player on the block at a time.
+                    primary: isAuction
+                      ? {
+                          label: "Nominate",
+                          onClick: () => handleNominate(row.fpid),
+                          disabled: !!activeNomination,
+                        }
+                      : { label: "Draft", onClick: () => handleDraft(row.fpid) },
+                  }}
+                  onSelect={setSelectedFpid}
+                  onExpandedChange={onExpandedChange(row.fpid)}
+                />
               </div>
             );
           })}

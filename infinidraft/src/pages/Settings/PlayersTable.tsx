@@ -2,7 +2,7 @@ import { convexQuery } from "@convex-dev/react-query";
 import { Group, Loader, Stack, Text } from "@mantine/core";
 import { useQuery as useTanStackQuery } from "@tanstack/react-query";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
-import { useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { useMemo, useRef, useState } from "react";
 import { api } from "@infinidata/api";
 import type { Doc, Id } from "@infinidata/dataModel";
@@ -14,6 +14,8 @@ import {
   GlassDraftPlayerRow,
   type GlassDraftPlayerRowData,
 } from "../../components/cards/GlassDraftPlayerRow";
+import { draftPlayerStats } from "../../components/cards/draftPlayerStats";
+import { useOpenRowRange } from "../../components/cards/useOpenRowRange";
 import { GenericValuesNotice } from "../../components/GenericValuesNotice";
 import { PlayerDetailModal } from "../../components/PlayerDetailModal";
 import { useRookieFpids } from "../../hooks/useRookieFpids";
@@ -157,6 +159,7 @@ export function PlayersTable({ week, selectedLeagueId }: PlayersTableProps) {
     api.infinidraft.draft.tags.listPlayerTags,
     seasonId ? { seasonId } : "skip",
   );
+  const setPlayerTag = useMutation(api.infinidraft.draft.tags.setPlayerTag);
   const tagByFpid = useMemo(() => {
     const map = new Map<number, PlayerTag>();
     for (const row of playerTags ?? []) map.set(row.fpid, row.tag);
@@ -489,12 +492,31 @@ export function PlayersTable({ week, selectedLeagueId }: PlayersTableProps) {
     };
   };
 
+  const statsFor = (row: Doc<"projections">) => () => {
+    const draftValue = draftValueByFpid.get(row.fpid);
+    return draftPlayerStats({
+      isAuction,
+      position: row.position,
+      dollarValue: draftValue?.dollarValue,
+      marketValue: standardValueByFpid.get(row.fpid)?.auctionValue,
+      ourRank: ourRankByFpid.get(row.fpid),
+      adp: blendedAdpByFpid.get(row.fpid),
+      points: pointsForScoringConfig(row, scoringConfig),
+      valueGap: valueGapByFpid.get(row.fpid),
+      consistency: selectedSettings ? consistencyByFpid.get(row.fpid) : undefined,
+    });
+  };
+
   const listRef = useRef<HTMLDivElement>(null);
+  const { rangeExtractor, onExpandedChange } = useOpenRowRange(
+    sortedRows.map((row) => row.fpid),
+  );
   const virtualizer = useWindowVirtualizer({
     count: sortedRows.length,
     estimateSize: () => PLAYER_ROW_ESTIMATE,
     overscan: 10,
     scrollMargin: listRef.current?.offsetTop ?? 0,
+    rangeExtractor,
   });
 
   const isLoading =
@@ -599,7 +621,17 @@ export function PlayersTable({ week, selectedLeagueId }: PlayersTableProps) {
                   transform: `translateY(${item.start - virtualizer.options.scrollMargin}px)`,
                 }}
               >
-                <GlassDraftPlayerRow data={rowData(row)} onSelect={setSelectedFpid} />
+                <GlassDraftPlayerRow
+                  data={rowData(row)}
+                  stats={statsFor(row)}
+                  actions={
+                    seasonId
+                      ? { onSetTag: (tag) => void setPlayerTag({ seasonId, fpid: row.fpid, tag }) }
+                      : undefined
+                  }
+                  onSelect={setSelectedFpid}
+                  onExpandedChange={onExpandedChange(row.fpid)}
+                />
               </div>
             );
           })}
