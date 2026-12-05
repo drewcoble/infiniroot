@@ -12,7 +12,7 @@ import { groupSeasonsByLeague } from "@shared/leagueGroups";
 import glass from "@shared/glass/GlassMatchupCard.module.css";
 import { pillStyle } from "@shared/glass/pills";
 import { TeamLogo } from "@shared/glass/TeamLogo";
-import modal from "../components/GlassModal.module.css";
+import modal from "@shared/glass/GlassModal.module.css";
 import { useIsAnonymous } from "../hooks/useIsAnonymous";
 import { useMySeasons, type YoffsSeason } from "../hooks/useMySeasons";
 import { useWatchedSeasons } from "../hooks/useWatchedSeasons";

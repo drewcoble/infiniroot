@@ -1,6 +1,6 @@
 import { ConvexAuthProvider } from "@convex-dev/auth/react";
 import { ConvexQueryClient } from "@convex-dev/react-query";
-import { MantineProvider, mergeThemeOverrides } from "@mantine/core";
+import { Card, MantineProvider, Modal, SegmentedControl, mergeThemeOverrides } from "@mantine/core";
 import "@mantine/core/styles.css";
 import "@mantine/charts/styles.css";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -23,6 +23,8 @@ import { authCookieStorage } from "./lib/authStorage";
 import { routeTree } from "./routeTree.gen";
 import { cssVariablesResolver, theme } from "@shared/theme";
 import { installStaleChunkReload } from "@shared/errors";
+import glassMantine from "@shared/glass/GlassMantine.module.css";
+import glassModal from "@shared/glass/GlassModal.module.css";
 
 // A stale JS chunk after a deploy replaces this tab's already-loaded build -
 // see shared/errors.ts's own comment. Installed before the router even
@@ -31,12 +33,34 @@ installStaleChunkReload();
 
 // The glass apps' text font (Barlow), overriding the shared theme's
 // Inter / Space Grotesk. Read from index.css's --app-font-* variables so
-// the font is defined in one place.
+// the font is defined in one place. Every Mantine Card, SegmentedControl
+// and Modal is
+// glass too (shared/glass's Mantine skins), so the form-heavy pages
+// (Settings, Keepers, Billing) read as glass without each one being
+// rebuilt from the glass card primitives.
 const draftTheme = mergeThemeOverrides(theme, {
   fontFamily: "var(--app-font-body)",
   headings: {
     fontFamily: "var(--app-font-heading)",
     fontWeight: "var(--app-heading-weight)",
+  },
+  components: {
+    Card: Card.extend({ classNames: { root: glassMantine.card ?? "" } }),
+    SegmentedControl: SegmentedControl.extend({
+      classNames: {
+        root: glassMantine.segmentedRoot ?? "",
+        indicator: glassMantine.segmentedIndicator ?? "",
+        label: glassMantine.segmentedLabel ?? "",
+      },
+    }),
+    Modal: Modal.extend({
+      classNames: {
+        content: glassModal.content ?? "",
+        header: glassModal.header ?? "",
+        title: glassModal.title ?? "",
+        overlay: glassModal.overlay ?? "",
+      },
+    }),
   },
 });
 

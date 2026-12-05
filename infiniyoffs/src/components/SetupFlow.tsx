@@ -30,7 +30,7 @@ import {
   type StepId,
 } from "../lib/setupFlow";
 import { FormatPreview } from "./FormatPreview";
-import modal from "./GlassModal.module.css";
+import modal from "@shared/glass/GlassModal.module.css";
 import {
   BracketWeeksInput,
   DoubleElimStyle,
