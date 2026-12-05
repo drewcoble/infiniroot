@@ -1690,7 +1690,7 @@
 
 @media (max-width: 47.99em) {
   .filterRow {
-    top: calc(53px + 6px + env(safe-area-inset-top));
+    top: calc(53px + 6px + var(--filter-row-mobile-offset, 0px) + env(safe-area-inset-top));
   }
 }
 

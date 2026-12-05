@@ -15,10 +15,14 @@ export function GlassPositionFilter({
   positions,
   selected,
   onChange,
+  mobileStickyOffset = 0,
 }: {
   positions: readonly Position[];
   selected: Position[];
   onChange: (positions: Position[]) => void;
+  // Extra px to stick below on mobile, for a bar docked under the header
+  // (infinidraft's live-auction stats row).
+  mobileStickyOffset?: number;
 }) {
   const allSelected = positions.every((position) => selected.includes(position));
 
@@ -34,7 +38,16 @@ export function GlassPositionFilter({
   };
 
   return (
-    <div className={classes.filterRow} role="group" aria-label="Filter by position">
+    <div
+      className={classes.filterRow}
+      role="group"
+      aria-label="Filter by position"
+      style={
+        mobileStickyOffset
+          ? ({ "--filter-row-mobile-offset": `${mobileStickyOffset}px` } as CSSProperties)
+          : undefined
+      }
+    >
       <button
         type="button"
         className={`${classes.filterChip} ${allSelected ? classes.filterChipSelected : ""}`}

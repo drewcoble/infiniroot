@@ -36,6 +36,10 @@ export interface GlassDraftPlayerRowData {
   consistency: ConsistencyLabel | undefined;
   // Set once he's entered as a keeper (Keepers tab) - "Kept $12" / "Kept R3".
   keeperLabel: string | undefined;
+  // Live-draft state worth a badge beside the name ("On the block").
+  status?: { label: string; color: string } | undefined;
+  // Tints the big value - green when the price fits your budget plan.
+  valueColor?: string | undefined;
   // Big on the name's row: the price ($57) for auction, ADP for snake -
   // projected points when the list is sorted by them.
   value: string;
@@ -95,6 +99,7 @@ export function GlassDraftPlayerRow({
     data.tierLabel,
     data.isRookie ? "rookie" : null,
     data.injury?.status,
+    data.status?.label,
     data.tag,
     data.keeperLabel,
     valueGap?.label,
@@ -139,6 +144,14 @@ export function GlassDraftPlayerRow({
         <PlayerHeadshot fpid={data.fpid} position={data.position} team={data.team} />
         <div className={`${classes.wideName} ${classes.teamCardName}`}>
           <FittedName name={data.name} shorten={data.position !== "DST"} />
+          {data.status && (
+            <span
+              className={`${classes.pill} ${classes.nameBadge}`}
+              style={pillStyle(data.status.color)}
+            >
+              {data.status.label}
+            </span>
+          )}
           {data.tag === "target" && (
             <IconPill color="green" label="Target">
               <Crosshair size={11} strokeWidth={2.5} />
@@ -168,7 +181,14 @@ export function GlassDraftPlayerRow({
             </span>
           )}
         </div>
-        <div className={`${classes.widePoints} ${classes.points}`}>{data.value}</div>
+        <div
+          className={`${classes.widePoints} ${classes.points}`}
+          style={
+            data.valueColor ? { color: `var(--mantine-color-${data.valueColor}-4)` } : undefined
+          }
+        >
+          {data.value}
+        </div>
         <div className={classes.wideDetail}>
           <span className={classes.pill} style={pillStyle(positionColorOrDefault(data.position))}>
             {data.position}
