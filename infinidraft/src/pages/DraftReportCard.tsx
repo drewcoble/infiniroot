@@ -11,15 +11,12 @@ import {
   Paper,
   SimpleGrid,
   Stack,
-  Table,
   Text,
   Title,
 } from "@mantine/core";
 import { RadarChart } from "@mantine/charts";
 import { api } from "@infinidata/api";
 import type { Id } from "@infinidata/dataModel";
-import { POSITION_COLORS } from "@shared/positionColors";
-import { consistencyColor } from "../lib/consistency";
 import { formatSignedNumber } from "../lib/keeperValue";
 import {
   buildLeagueSummary,
@@ -30,7 +27,13 @@ import {
   type TeamCard,
 } from "../lib/reportCardSummary";
 import { PlayerDetailModal } from "../components/PlayerDetailModal";
-import { RookieBadge } from "@shared/RookieBadge";
+import { StatGroups } from "@shared/glass/StatGroups";
+import { pillStyle } from "@shared/glass/pills";
+import glass from "@shared/glass/GlassMatchupCard.module.css";
+import {
+  GlassDraftPlayerRow,
+  type GlassDraftPlayerRowData,
+} from "../components/cards/GlassDraftPlayerRow";
 import { UpgradePrompt } from "../components/UpgradePrompt";
 import { scoringConfigFromSeason } from "@shared/relevantPlayers";
 import { WEEK } from "../constants/general";
@@ -44,10 +47,6 @@ function formatSigned(amount: number): string {
   return amount >= 0 ? `+$${amount.toFixed(0)}` : `-$${Math.abs(amount).toFixed(0)}`;
 }
 
-function surplusColor(amount: number): string {
-  return amount > 0 ? "green" : amount < 0 ? "red" : "inherit";
-}
-
 // Only three bands, reusing colors already in the theme (green/gold/red -
 // see theme.ts) rather than inventing a new ramp for a one-page feature:
 // green for the top half of grades, gold for the middle, red for the
@@ -57,6 +56,47 @@ function gradeColor(gradeScore: number): string {
   if (gradeScore >= 70) return "green";
   if (gradeScore >= 40) return "gold";
   return "red";
+}
+
+// A report card pick as a glass player card - the price (auction) or pick
+// number (snake) big, its value against the market small and tinted, who
+// it is on the detail line. Read-only: tap for the player's detail.
+function pickCardData(
+  pick: PickRow,
+  isAuction: boolean,
+  rookieFpids: Set<number>,
+  value: number | null,
+  surplus: number | null,
+  detailText?: string,
+): GlassDraftPlayerRowData {
+  return {
+    fpid: pick.fpid,
+    rank: undefined,
+    name: pick.name,
+    position: pick.position,
+    positionRank: undefined,
+    team: pick.team,
+    tierLabel: undefined,
+    detailText:
+      detailText ??
+      [pick.team, isAuction ? (value == null ? null : `Value $${value.toFixed(0)}`) : value == null ? null : `ADP ${value.toFixed(1)}`]
+        .filter(Boolean)
+        .join(" · "),
+    isRookie: rookieFpids.has(pick.fpid),
+    injury: undefined,
+    tag: undefined,
+    valueGap: undefined,
+    consistency: pick.consistencyLabel ?? undefined,
+    keeperLabel: pick.isKeeper ? "Keeper" : undefined,
+    value: isAuction ? `$${pick.price}` : `Pick ${pick.slot}`,
+    versus:
+      surplus == null
+        ? undefined
+        : {
+            label: isAuction ? formatSigned(surplus) : `${formatSignedNumber(surplus)} vs ADP`,
+            diff: surplus,
+          },
+  };
 }
 
 // Shareable, no-sign-in-required page (see src/routes/reportCard/
@@ -422,46 +462,22 @@ function PickCallouts({
     getSurplus ?? ((pick) => (isAuction ? pick.surplus : pick.adpSurplus));
   return (
     <Card padding="md">
-      <Stack gap="xs">
-        <Title order={5}>{title}</Title>
+      <Stack gap={8}>
+        <span className={glass.sectionLabel}>{title}</span>
         {picks.length === 0 && (
           <Text size="sm" c="dimmed">
             Not enough data yet.
           </Text>
         )}
-        {picks.map((pick) => {
-          const value = resolveValue(pick);
-          const surplus = resolveSurplus(pick);
-          return (
-            <Group key={pick.pickId} justify="space-between" wrap="nowrap">
-              <Group gap={6} wrap="nowrap">
-                <Badge color={POSITION_COLORS[pick.position]} size="sm">
-                  {pick.position}
-                </Badge>
-                <Text
-                  size="sm"
-                  style={{ cursor: "pointer" }}
-                  onClick={() => onSelectPlayer(pick.fpid)}
-                >
-                  {pick.name}
-                </Text>
-                {rookieFpids.has(pick.fpid) && <RookieBadge />}
-              </Group>
-              <Group gap={6} wrap="nowrap">
-                <Text size="sm" c="dimmed">
-                  {isAuction
-                    ? `$${pick.price} vs $${(value ?? 0).toFixed(0)}`
-                    : `Pick #${pick.slot} vs ADP ${value == null ? "—" : value.toFixed(1)}`}
-                </Text>
-                <Text size="sm" fw={700} c={surplusColor(surplus ?? 0)}>
-                  {isAuction
-                    ? formatSigned(surplus ?? 0)
-                    : formatSignedNumber(surplus ?? 0)}
-                </Text>
-              </Group>
-            </Group>
-          );
-        })}
+        {picks.map((pick) => (
+          <GlassDraftPlayerRow
+            key={pick.pickId}
+            data={pickCardData(pick, isAuction, rookieFpids, resolveValue(pick), resolveSurplus(pick))}
+            stats={() => []}
+            actions={[]}
+            onSelect={onSelectPlayer}
+          />
+        ))}
       </Stack>
     </Card>
   );
@@ -488,9 +504,9 @@ function RosterAwardCard({
         {award ? (
           <Group justify="space-between" mt={4}>
             <Text fw={700}>{award.teamName}</Text>
-            <Badge color={color} size="lg">
+            <span className={glass.pill} style={{ ...pillStyle(color), fontSize: 14, height: 26 }}>
               {award.count}
-            </Badge>
+            </span>
           </Group>
         ) : (
           <Text size="sm" c="dimmed" mt={4}>
@@ -602,40 +618,39 @@ function TeamReportCard({
             {team.teamName}
             {team.isSelf ? " (you)" : ""}
           </Text>
-          <Badge color={gradeColor(team.gradeScore)} size="lg">
+          <span className={glass.pill} style={{ ...pillStyle(gradeColor(team.gradeScore)), fontSize: 14, height: 26 }}>
             {team.letter}
-          </Badge>
+          </span>
         </Group>
         <Text size="sm">
           {team.aiSummary ?? buildTeamSummary(team, totalTeams, isAuction)}
         </Text>
         <PositionalRadarChart team={team} totalTeams={totalTeams} />
-        <Group justify="space-between">
-          <Text size="sm" c="dimmed">
-            {isAuction ? "Value surplus" : "Surplus vs expected round"}
-          </Text>
-          <Text size="sm" fw={700} c={surplusColor(team.surplusTotal)}>
-            {formatValue(team.surplusTotal)}
-          </Text>
-        </Group>
-        <Group justify="space-between">
-          <Text size="sm" c="dimmed">
-            Points above replacement
-          </Text>
-          <Text size="sm">{team.vorTotal.toFixed(0)}</Text>
-        </Group>
-        {isAuction && (
-          <Group justify="space-between">
-            <Text size="sm" c="dimmed">
-              $ / VOR point
-            </Text>
-            <Text size="sm">
-              {team.efficiencyDollarsPerVor === null
-                ? "—"
-                : `$${team.efficiencyDollarsPerVor.toFixed(2)}`}
-            </Text>
-          </Group>
-        )}
+        <StatGroups
+          groups={[
+            {
+              label: "Draft",
+              items: [
+                {
+                  label: isAuction ? "Value surplus" : "Vs expected round",
+                  value: formatValue(team.surplusTotal),
+                },
+                { label: "Pts above repl.", value: team.vorTotal.toFixed(0) },
+                ...(isAuction
+                  ? [
+                      {
+                        label: "$ / VOR pt",
+                        value:
+                          team.efficiencyDollarsPerVor === null
+                            ? "—"
+                            : `$${team.efficiencyDollarsPerVor.toFixed(2)}`,
+                      },
+                    ]
+                  : []),
+              ],
+            },
+          ]}
+        />
         {team.bestPick && (
           <Text size="xs" c="dimmed">
             Best pick: {team.bestPick.name} ({formatValue(pickSurplus(team.bestPick) ?? 0)})
@@ -660,83 +675,28 @@ function TeamReportCard({
         )}
 
         {expanded && (
-          <Table
-            withRowBorders={false}
-            fz="xs"
-            mt="xs"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th>Player</Table.Th>
-                <Table.Th>{isAuction ? "Price" : "Slot"}</Table.Th>
-                <Table.Th>{isAuction ? "Value" : "ADP"}</Table.Th>
-                <Table.Th>{isAuction ? "Surplus" : "vs ADP"}</Table.Th>
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {[...team.picks]
-                .sort((a, b) => a.sequence - b.sequence)
-                .map((pick) => {
-                  // Keepers have no real dollarValue - fall back to the
-                  // interpolated keeper estimate so the table isn't just
-                  // dashes for every kept player. Snake/linear needs no such
-                  // fallback: adp/adpSurplus are already set for keepers the
-                  // same way as any other pick.
-                  const value = isAuction
-                    ? (pick.dollarValue ?? pick.keeperEstimatedValue)
-                    : pick.adp;
-                  const surplus = isAuction
-                    ? (pick.surplus ?? pick.keeperSurplus)
-                    : pick.adpSurplus;
-                  return (
-                    <Table.Tr key={pick.pickId}>
-                      <Table.Td>
-                        <Group gap={4} wrap="nowrap">
-                          <Badge
-                            color={POSITION_COLORS[pick.position]}
-                            size="xs"
-                          >
-                            {pick.position}
-                          </Badge>
-                          <Text
-                            size="xs"
-                            style={{ cursor: "pointer" }}
-                            onClick={() => onSelectPlayer(pick.fpid)}
-                          >
-                            {pick.name}
-                            {pick.isKeeper ? " (K)" : ""}
-                          </Text>
-                          {rookieFpids.has(pick.fpid) && <RookieBadge />}
-                          {pick.consistencyLabel && (
-                            <Badge
-                              color={consistencyColor(pick.consistencyLabel)}
-                              size="xs"
-                              variant="light"
-                            >
-                              {pick.consistencyLabel}
-                            </Badge>
-                          )}
-                        </Group>
-                      </Table.Td>
-                      <Table.Td>
-                        {isAuction ? `$${pick.price}` : `#${pick.slot}`}
-                      </Table.Td>
-                      <Table.Td>
-                        {value == null
-                          ? "—"
-                          : isAuction
-                            ? `$${value.toFixed(0)}`
-                            : value.toFixed(1)}
-                      </Table.Td>
-                      <Table.Td c={surplusColor(surplus ?? 0)}>
-                        {surplus == null ? "—" : formatValue(surplus)}
-                      </Table.Td>
-                    </Table.Tr>
-                  );
-                })}
-            </Table.Tbody>
-          </Table>
+          <Stack gap={8} mt="xs" onClick={(e) => e.stopPropagation()}>
+            {[...team.picks]
+              .sort((a, b) => a.sequence - b.sequence)
+              .map((pick) => {
+                // Keepers have no real dollarValue - fall back to the
+                // interpolated keeper estimate so they aren't just dashes.
+                // Snake/linear's adp/adpSurplus are already set for keepers.
+                const value = isAuction
+                  ? (pick.dollarValue ?? pick.keeperEstimatedValue)
+                  : pick.adp;
+                const surplus = isAuction ? (pick.surplus ?? pick.keeperSurplus) : pick.adpSurplus;
+                return (
+                  <GlassDraftPlayerRow
+                    key={pick.pickId}
+                    data={pickCardData(pick, isAuction, rookieFpids, value, surplus)}
+                    stats={() => []}
+                    actions={[]}
+                    onSelect={onSelectPlayer}
+                  />
+                );
+              })}
+          </Stack>
         )}
       </Stack>
     </Card>
