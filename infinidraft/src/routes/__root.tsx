@@ -5,7 +5,7 @@ import {
   useLocation,
   useNavigate,
 } from "@tanstack/react-router";
-import { Center, Loader, Stack, Text } from "@mantine/core";
+import { Stack, Text } from "@mantine/core";
 // convex/react's useConvexAuth, NOT @convex-dev/auth/react's - the latter's
 // isAuthenticated only means "we have some token value in local state"
 // (tokenState !== null), true the instant a token is read from storage or a
@@ -20,6 +20,7 @@ import { AuthPanel } from "@shared/AuthPanel";
 import { PageContainer } from "@shared/PageContainer";
 import { RouteErrorFallback } from "@shared/RouteErrorFallback";
 import { SignedOutHeader } from "@shared/SignedOutHeader";
+import { LoadingSplash, useLoadingSplash } from "@shared/LoadingSplash";
 
 export const Route = createRootRoute({
   component: RootComponent,
@@ -47,21 +48,40 @@ function RootComponent() {
     }
   }, [ensureUser, isAuthenticated]);
 
+  // Public pages never wait on auth, so they never hold the splash.
+  useLoadingSplash(isLoading && !isPublicRoute);
+
+  return (
+    <>
+      <RootContent
+        isPublicRoute={isPublicRoute}
+        isLoading={isLoading}
+        isAuthenticated={isAuthenticated}
+        onAuthChange={() => void navigate({ to: "/", replace: true })}
+      />
+      <LoadingSplash wordmark="draft" />
+    </>
+  );
+}
+
+function RootContent({
+  isPublicRoute,
+  isLoading,
+  isAuthenticated,
+  onAuthChange,
+}: {
+  isPublicRoute: boolean;
+  isLoading: boolean;
+  isAuthenticated: boolean;
+  onAuthChange: () => void;
+}) {
   if (isPublicRoute) {
     return <Outlet />;
   }
 
+  // The splash covers the whole viewport while auth resolves.
   if (isLoading) {
-    return (
-      <PageContainer>
-        <Stack gap="md">
-          <SignedOutHeader wordmark="draft" />
-          <Center>
-            <Loader />
-          </Center>
-        </Stack>
-      </PageContainer>
-    );
+    return null;
   }
 
   if (!isAuthenticated) {
@@ -71,9 +91,7 @@ function RootComponent() {
           <SignedOutHeader wordmark="draft" />
           <Stack gap="md" maw={420} mx="auto">
             <Text c="dimmed">Sign in to view projections and draft.</Text>
-            <AuthPanel
-              afterAuthChange={() => void navigate({ to: "/", replace: true })}
-            />
+            <AuthPanel afterAuthChange={onAuthChange} />
           </Stack>
         </Stack>
       </PageContainer>

@@ -1,4 +1,4 @@
-import { Box, Button, Center, Group, Loader, Stack, Tabs } from "@mantine/core";
+import { Box, Button, Group, Stack, Tabs } from "@mantine/core";
 import {
   createFileRoute,
   Link,
@@ -22,6 +22,7 @@ import { api } from "@infinidata/api";
 import type { Id } from "@infinidata/dataModel";
 import { AppHeader } from "../../../components/AppHeader";
 import { BottomNav } from "@shared/BottomNav";
+import { useLoadingSplash } from "@shared/LoadingSplash";
 import { PageContainer } from "@shared/PageContainer";
 import { MOBILE_STATS_ROW_HEIGHT } from "../../../constants/general";
 import { MOBILE_HEADER_HEIGHT } from "@shared/constants";
@@ -155,17 +156,18 @@ function LeagueLayout() {
 
   const activeTab = location.pathname.split("/").pop();
 
+  // The splash covers the page until the league list (and so this
+  // league's settings and draft phase) and your team are in - so the tabs,
+  // the stats row, and the nominate button all arrive together. Only waits
+  // on teams for a league that's actually in the list, so a stale or
+  // mistyped league URL never holds the splash open.
+  useLoadingSplash(
+    settingsList === undefined ||
+      (settings !== undefined && selfTeamResult === undefined),
+  );
+
   if (settingsList === undefined) {
-    return (
-      <>
-        <AppHeader />
-        <PageContainer>
-          <Center>
-            <Loader />
-          </Center>
-        </PageContainer>
-      </>
-    );
+    return null;
   }
 
   // Absent means "auction" (see convex/draftType.ts's resolveDraftType,
@@ -342,6 +344,7 @@ function LeagueLayout() {
           more={{ label: "More", items: bottomNavMoreItems }}
           activeValue={activeTab}
           hasFab={isStarted}
+          glass
         />
         {/* Snake/linear's mobile counterpart to the auction FAB above -
             BottomNav already reserves its center notch for any started

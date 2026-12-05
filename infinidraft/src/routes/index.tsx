@@ -8,9 +8,7 @@ import {
   Badge,
   Button,
   Card,
-  Center,
   Group,
-  Loader,
   SimpleGrid,
   Stack,
   Text,
@@ -18,6 +16,7 @@ import {
 import { Plus } from "lucide-react";
 import { api } from "@infinidata/api";
 import { AppHeader } from "../components/AppHeader";
+import { useLoadingSplash } from "@shared/LoadingSplash";
 import { PageContainer } from "@shared/PageContainer";
 import { DRAFT_STATUS_META, type DraftStatus } from "../lib/draftStatus";
 import { groupSeasonsByLeague } from "@shared/leagueGroups";
@@ -150,15 +149,13 @@ function Dashboard() {
     );
   };
 
+  useLoadingSplash(seasonsList === undefined);
+
   return (
     <PageContainer>
       <Stack gap="lg">
         <AppHeader hideLeagueControls />
-        {seasonsList === undefined ? (
-          <Center py="xl">
-            <Loader />
-          </Center>
-        ) : leagueGroups.length === 0 ? (
+        {seasonsList === undefined ? null : leagueGroups.length === 0 ? (
           <Stack gap="md" py="xl" align="center">
             <Text c="dimmed">You don't have any leagues yet.</Text>
             <Link to="/league/$leagueId/settings" params={{ leagueId: "new" }}>

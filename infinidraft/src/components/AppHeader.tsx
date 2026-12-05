@@ -167,6 +167,7 @@ export function AppHeader({ hideLeagueControls = false }: AppHeaderProps = {}) {
   return (
     <SharedAppHeader
       wordmark="draft"
+      glass
       hideLeagueControls={hideLeagueControls}
       selectedLeagueLabel={selectedLeague?.name}
       leagueMenuItems={leagueMenuItems}
