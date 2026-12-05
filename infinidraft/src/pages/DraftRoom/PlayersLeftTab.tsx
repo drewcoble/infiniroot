@@ -1,11 +1,12 @@
 import { useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
-import { Badge, Box, Group, Stack, Text } from "@mantine/core";
+import { Box, Group, Stack, Text } from "@mantine/core";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import { GlassPositionFilter } from "@shared/glass/GlassPositionFilter";
 import { GlassSearch } from "@shared/glass/GlassSearch";
 import { GlassSegmented } from "@shared/glass/GlassSegmented";
 import glass from "@shared/glass/GlassMatchupCard.module.css";
+import { pillStyle } from "@shared/glass/pills";
 import {
   GlassDraftPlayerRow,
   type GlassDraftPlayerRowData,
@@ -751,20 +752,19 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
                     py={2}
                     pr="md"
                   >
-                    <Badge
-                      size="lg"
-                      variant="light"
-                      color={POSITION_COLORS[pos]}
+                    <span
+                      className={glass.pill}
+                      style={{ ...pillStyle(POSITION_COLORS[pos]), height: 24, fontSize: 13 }}
                     >
                       {pos}
-                    </Badge>
+                    </span>
                     <Text size="sm" c="dimmed" style={{ whiteSpace: "nowrap" }}>
                       {remainingTopTiers} left in tiers 1-2 - {openSlots} slot
                       {openSlots === 1 ? "" : "s"} to fill
                     </Text>
-                    <Badge color={recommendation.color} variant="light">
+                    <span className={glass.pill} style={pillStyle(recommendation.color)}>
                       {recommendation.label}
-                    </Badge>
+                    </span>
                   </Group>
                   <Group gap="lg" align="flex-end" wrap="nowrap">
                     {tierGroups.map((group) => (
