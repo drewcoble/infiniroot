@@ -52,6 +52,7 @@ import {
 } from "../../lib/consistency";
 import { PlayerBar } from "./components/PlayerBar";
 import { getErrorMessage } from "@shared/errors";
+import { GlassSkeletonList } from "../../components/cards/GlassSkeletonList";
 
 type BoardView = "bar" | "table";
 
@@ -598,13 +599,7 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
   // The splash and the layout already cover the first load; this only
   // shows for a moment if the board itself is slower.
   if (!board || !settings) {
-    return (
-      <Stack gap={8} py="sm">
-        {Array.from({ length: 8 }, (_, index) => (
-          <span key={index} className={glass.skeletonBar} style={{ height: 58 }} />
-        ))}
-      </Stack>
-    );
+    return <GlassSkeletonList />;
   }
 
   const sortKeyShown: SortKey = sortKey ?? (isAuction ? "dollar" : "rank");

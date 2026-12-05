@@ -26,6 +26,7 @@ import {
   computeTeamBudgetStats,
   resolveTeamSalaryCap,
 } from "../../lib/teamBudget";
+import { GlassSkeletonList } from "../../components/cards/GlassSkeletonList";
 
 interface LeagueTabProps {
   seasonId: Id<"seasons">;
@@ -226,7 +227,7 @@ export function LeagueTab({ seasonId, teams, selfTeamId }: LeagueTabProps) {
     });
   };
 
-  if (!settings || !picks) return null;
+  if (!settings || !picks) return <GlassSkeletonList />;
 
   const thisSeason = settings.year;
 

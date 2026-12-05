@@ -6,6 +6,7 @@ import type { Id } from "@infinidata/dataModel";
 import { DraftTab } from "../../../pages/DraftRoom/DraftTab";
 import { SnakeDraftTab } from "../../../pages/DraftRoom/SnakeDraftTab";
 import { useSelfTeam } from "../../../hooks/useSelfTeam";
+import { GlassSkeletonList } from "../../../components/cards/GlassSkeletonList";
 
 export const Route = createFileRoute("/league/$leagueId/draft")({
   component: DraftRouteLeaf,
@@ -32,7 +33,7 @@ function DraftRouteLeaf() {
     );
   }
   if (!selfTeamResult) {
-    return null;
+    return <GlassSkeletonList />;
   }
 
   // Absent means "auction" (see convex/draftType.ts's resolveDraftType).

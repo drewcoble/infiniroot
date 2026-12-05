@@ -42,6 +42,7 @@ import {
   type ValueGap,
 } from "../../types";
 import { AiInsightsCard } from "./components/AiInsightsCard";
+import { GlassSkeletonList } from "../../components/cards/GlassSkeletonList";
 
 // The keeper cost/year actually entered on the Keepers tab (KeepersTab.tsx's
 // addKeeper) for a player's current-season keeper pick - not a projected
@@ -598,11 +599,7 @@ export function PlayersTable({ week, selectedLeagueId }: PlayersTableProps) {
       </Group>
 
       {isLoading ? (
-        <Stack gap={8}>
-          {Array.from({ length: 8 }, (_, index) => (
-            <span key={index} className={glass.skeletonBar} style={{ height: 58 }} />
-          ))}
-        </Stack>
+        <GlassSkeletonList />
       ) : sortedRows.length === 0 ? (
         <Text c="dimmed" ta="center" py="lg">
           {search.trim()
