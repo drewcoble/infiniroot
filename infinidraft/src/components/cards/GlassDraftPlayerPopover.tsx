@@ -1,5 +1,5 @@
 import { useId, type CSSProperties } from "react";
-import { Crosshair, ThumbsDown, X } from "lucide-react";
+import { X } from "lucide-react";
 import { injuryColor } from "@shared/injuryColor";
 import { positionColorOrDefault } from "@shared/positionColors";
 import { GlassPopover } from "@shared/glass/GlassPopover";
@@ -7,17 +7,8 @@ import { pillStyle } from "@shared/glass/pills";
 import { StatGroups, type StatGroup } from "@shared/glass/StatGroups";
 import { PlayerHeadshot } from "@shared/league/components/cards/PlayerHeadshot";
 import classes from "@shared/glass/GlassMatchupCard.module.css";
-import type { PlayerTag } from "../../types";
+import type { DraftCardAction } from "./draftCardActions";
 import type { GlassDraftPlayerRowData } from "./GlassDraftPlayerRow";
-
-export interface GlassDraftPlayerActions {
-  // Same tag again clears it (convex/infinidraft/draft/tags.ts's
-  // setPlayerTag).
-  onSetTag: (tag: PlayerTag) => void;
-  // The live draft's main action - Nominate (auction) or Draft (snake/
-  // linear). Absent before the draft starts.
-  primary?: { label: string; onClick: () => void; disabled?: boolean } | undefined;
-}
 
 function tintStyle(color: string): CSSProperties {
   return {
@@ -39,7 +30,7 @@ export function GlassDraftPlayerPopover({
 }: {
   data: GlassDraftPlayerRowData;
   stats: StatGroup[];
-  actions: GlassDraftPlayerActions | undefined;
+  actions: DraftCardAction[];
   anchor: HTMLElement;
   onClose: () => void;
 }) {
@@ -94,42 +85,25 @@ export function GlassDraftPlayerPopover({
 
       <StatGroups groups={stats} />
 
-      {actions && (
+      {actions.length > 0 && (
         <div className={classes.actionRow}>
-          <button
-            type="button"
-            className={`${classes.actionButton} ${data.tag === "target" ? classes.actionButtonTinted : ""}`}
-            style={tintStyle("green")}
-            aria-pressed={data.tag === "target"}
-            onClick={() => actions.onSetTag("target")}
-          >
-            <Crosshair size={15} strokeWidth={2.5} />
-            Target
-          </button>
-          <button
-            type="button"
-            className={`${classes.actionButton} ${data.tag === "avoid" ? classes.actionButtonTinted : ""}`}
-            style={tintStyle("red")}
-            aria-pressed={data.tag === "avoid"}
-            onClick={() => actions.onSetTag("avoid")}
-          >
-            <ThumbsDown size={15} strokeWidth={2.5} />
-            Avoid
-          </button>
-          {actions.primary && (
+          {actions.map((action) => (
             <button
+              key={action.key}
               type="button"
-              className={`${classes.actionButton} ${classes.actionButtonTinted}`}
-              style={tintStyle("saddlebrown")}
-              disabled={actions.primary.disabled}
+              className={`${classes.actionButton} ${action.tinted ? classes.actionButtonTinted : ""}`}
+              style={tintStyle(action.color)}
+              {...(action.pressed !== undefined ? { "aria-pressed": action.pressed } : {})}
+              disabled={action.disabled}
               onClick={() => {
-                actions.primary?.onClick();
-                onClose();
+                action.onClick();
+                if (!action.keepOpen) onClose();
               }}
             >
-              {actions.primary.label}
+              {action.icon && <action.icon size={15} strokeWidth={2.5} />}
+              {action.label}
             </button>
-          )}
+          ))}
         </div>
       )}
     </GlassPopover>

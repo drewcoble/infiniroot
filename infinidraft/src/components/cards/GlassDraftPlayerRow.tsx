@@ -20,7 +20,8 @@ import type { StatGroup } from "@shared/glass/StatGroups";
 import classes from "@shared/glass/GlassMatchupCard.module.css";
 import { consistencyColor, type ConsistencyLabel } from "../../lib/consistency";
 import type { PlayerTag, ValueGap } from "../../types";
-import { GlassDraftPlayerPopover, type GlassDraftPlayerActions } from "./GlassDraftPlayerPopover";
+import { GlassDraftPlayerPopover } from "./GlassDraftPlayerPopover";
+import type { DraftCardAction } from "./draftCardActions";
 
 export interface GlassDraftPlayerRowData {
   fpid: number;
@@ -39,6 +40,10 @@ export interface GlassDraftPlayerRowData {
   consistency: ConsistencyLabel | undefined;
   // Set once he's entered as a keeper (Keepers tab) - "Kept $12" / "Kept R3".
   keeperLabel: string | undefined;
+  // Replaces the rank in the chip - a pick number ("3.07", "#28").
+  chip?: string | undefined;
+  // Replaces the "team · tier" line - who drafted him, why to nominate him.
+  detailText?: string | undefined;
   // Live-draft state worth a badge beside the name ("On the block").
   status?: { label: string; color: string } | undefined;
   // Tints the big value - green when the price fits your budget plan.
@@ -99,7 +104,7 @@ export function GlassDraftPlayerRow({
   onExpandedChange?: (expanded: boolean) => void;
   // Only built when the detail card opens - see GlassDraftPlayerPopover.
   stats: () => StatGroup[];
-  actions: GlassDraftPlayerActions | undefined;
+  actions: DraftCardAction[];
   onSelect: (fpid: number) => void;
 }) {
   const valueGap = data.valueGap ? VALUE_GAP_META[data.valueGap.direction] : undefined;
@@ -123,7 +128,7 @@ export function GlassDraftPlayerRow({
     .filter(Boolean)
     .join(", ");
 
-  const { cardProps, anchor, expanded, pressing, close } = useExpandableCard(label, {
+  const { cardProps, anchor, expanded, pressing, open, close } = useExpandableCard(label, {
     onTap: () => onSelect(data.fpid),
   });
   useEffect(() => {
@@ -137,11 +142,17 @@ export function GlassDraftPlayerRow({
         style={rankPillStyle(false)}
         aria-hidden
       >
-        {data.rank ?? ""}
+        {data.chip ?? data.rank ?? ""}
       </span>
       <div
         {...cardProps}
         role="button"
+        // Desktop: a right-click opens the detail card too - a long-press
+        // with a mouse is hard to discover.
+        onContextMenu={(event) => {
+          event.preventDefault();
+          open();
+        }}
         className={[
           classes.card,
           classes.wide,
@@ -210,7 +221,7 @@ export function GlassDraftPlayerRow({
           </span>
           <span className={`${classes.gameLine} ${classes.wideGameLine}`}>
             <span className={classes.gameLineText}>
-              {[data.team, data.tierLabel].filter(Boolean).join(" · ")}
+              {data.detailText ?? [data.team, data.tierLabel].filter(Boolean).join(" · ")}
             </span>
           </span>
           {valueGap && (

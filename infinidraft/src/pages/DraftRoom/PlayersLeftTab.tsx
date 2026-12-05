@@ -11,6 +11,7 @@ import {
   type GlassDraftPlayerRowData,
 } from "../../components/cards/GlassDraftPlayerRow";
 import { draftPlayerStats } from "../../components/cards/draftPlayerStats";
+import { tagActions } from "../../components/cards/draftCardActions";
 import { useOpenRowRange } from "../../components/cards/useOpenRowRange";
 import { api } from "@infinidata/api";
 import type { Doc, Id } from "@infinidata/dataModel";
@@ -864,17 +865,26 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
                       consistency: consistencyByFpid.get(row.fpid),
                     })
                   }
-                  actions={{
-                    onSetTag: (tag) => handleSetTag(row.fpid, tag),
+                  actions={[
+                    ...tagActions(tagByFpid.get(row.fpid), (tag) => handleSetTag(row.fpid, tag)),
                     // Auction: one player on the block at a time.
-                    primary: isAuction
+                    isAuction
                       ? {
+                          key: "nominate",
                           label: "Nominate",
-                          onClick: () => handleNominate(row.fpid),
+                          color: "saddlebrown",
+                          tinted: true,
                           disabled: !!activeNomination,
+                          onClick: () => handleNominate(row.fpid),
                         }
-                      : { label: "Draft", onClick: () => handleDraft(row.fpid) },
-                  }}
+                      : {
+                          key: "draft",
+                          label: "Draft",
+                          color: "saddlebrown",
+                          tinted: true,
+                          onClick: () => handleDraft(row.fpid),
+                        },
+                  ]}
                   onSelect={setSelectedFpid}
                   onExpandedChange={onExpandedChange(row.fpid)}
                 />

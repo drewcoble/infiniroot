@@ -15,6 +15,7 @@ import {
   type GlassDraftPlayerRowData,
 } from "../../components/cards/GlassDraftPlayerRow";
 import { draftPlayerStats } from "../../components/cards/draftPlayerStats";
+import { tagActions } from "../../components/cards/draftCardActions";
 import { useOpenRowRange } from "../../components/cards/useOpenRowRange";
 import { GenericValuesNotice } from "../../components/GenericValuesNotice";
 import { PlayerDetailModal } from "../../components/PlayerDetailModal";
@@ -626,8 +627,10 @@ export function PlayersTable({ week, selectedLeagueId }: PlayersTableProps) {
                   stats={statsFor(row)}
                   actions={
                     seasonId
-                      ? { onSetTag: (tag) => void setPlayerTag({ seasonId, fpid: row.fpid, tag }) }
-                      : undefined
+                      ? tagActions(tagByFpid.get(row.fpid), (tag) =>
+                          void setPlayerTag({ seasonId, fpid: row.fpid, tag }),
+                        )
+                      : []
                   }
                   onSelect={setSelectedFpid}
                   onExpandedChange={onExpandedChange(row.fpid)}

@@ -13,9 +13,12 @@ import { buildStandardValueByFpid } from "../../lib/standardValues";
 import { computeNominationSuggestions } from "../../lib/nominationStrategies";
 import { WEEK } from "../../constants/general";
 import { POSITIONS, type DraftTierRow, type ValueGap } from "../../types";
-import { RecentPicksTable } from "./components/RecentPicksTable";
-import { TargetsTable } from "./components/ShortlistTable";
-import { RecommendedNominations } from "./components/RecommendedNominations";
+import { GlassPickList } from "../../components/cards/GlassPickList";
+import type { DraftCardContext } from "../../components/cards/draftCardData";
+import { useRookieFpids } from "../../hooks/useRookieFpids";
+import type { PlayerTag, Position } from "../../types";
+import { GlassTargetsList } from "./components/GlassTargetsList";
+import { GlassRecommendedNominations } from "./components/GlassRecommendedNominations";
 import { getErrorMessage } from "@shared/errors";
 import { useSleeperDraftScheduleRefresh } from "../../hooks/useSleeperDraftScheduleRefresh";
 import { formatSleeperDraftSchedule } from "../../lib/sleeperDraftSchedule";
@@ -60,6 +63,8 @@ export function DraftTab({ seasonId, teams }: DraftTabProps) {
     seasonId,
   });
   const allRankings = useQuery(api.rankings.getAllRankings, { week: WEEK });
+  const injuries = useQuery(api.injuries.getInjuries, {});
+  const rookieFpids = useRookieFpids();
   const standardValues = useQuery(api.standardValues.getStandardValues, {
     season: thisSeason,
   });
@@ -100,9 +105,10 @@ export function DraftTab({ seasonId, teams }: DraftTabProps) {
   const reorderShortlist = useMutation(api.infinidraft.draft.tags.reorderShortlist);
   const clearPlayerTag = useMutation(api.infinidraft.draft.tags.clearPlayerTag);
   const nominate = useMutation(api.infinidraft.draft.picks.nominate);
+  const setPlayerTag = useMutation(api.infinidraft.draft.tags.setPlayerTag);
 
   const nameByFpid = useMemo(() => {
-    const map = new Map<number, { name: string; team: string | null }>();
+    const map = new Map<number, { name: string; team: string | null; position: Position }>();
     for (const row of allProjections ?? []) {
       map.set(row.fpid, row);
     }
@@ -253,6 +259,46 @@ export function DraftTab({ seasonId, teams }: DraftTabProps) {
     });
   }, [settings, availableForNomination, teams, picks, valueGapByFpid]);
 
+  const tagByFpid = useMemo(() => {
+    const map = new Map<number, PlayerTag>();
+    for (const row of playerTags ?? []) map.set(row.fpid, row.tag);
+    return map;
+  }, [playerTags]);
+
+  const injuriesByFpid = useMemo(() => {
+    const map = new Map<number, { status: string; statusShort: string }>();
+    for (const injury of injuries ?? []) map.set(injury.fpid, injury);
+    return map;
+  }, [injuries]);
+
+  // Same overall $ rank as the Players board's rank chip (PlayersLeftTab):
+  // every draft-relevant player, drafted or not, in $ order.
+  const rankByFpid = useMemo(() => {
+    if (!settings || !tieredValues) return new Map<number, number>();
+    const ranked = filterRelevantPlayers(
+      tieredValues,
+      activePositions,
+      settings.scoring,
+      adpByFpid,
+      (row) => row.points,
+    ).sort((a, b) => b.dollarValue - a.dollarValue || a.tierRank - b.tierRank);
+    return new Map(ranked.map((row, index) => [row.fpid, index + 1]));
+  }, [settings, tieredValues, activePositions, adpByFpid]);
+
+  const cardContext: DraftCardContext = {
+    isAuction: true,
+    standardValueByFpid,
+    blendedAdpByFpid: new Map(),
+    ourRankByFpid: new Map(),
+    valueGapByFpid,
+    tagByFpid,
+    injuriesByFpid,
+    rookieFpids,
+  };
+
+  const handleSetTag = (fpid: number, tag: PlayerTag) =>
+    runAction(() => setPlayerTag({ seasonId, fpid, tag }));
+
   const handleNominate = (fpid: number) =>
     runAction(() =>
       nominate({
@@ -292,33 +338,34 @@ export function DraftTab({ seasonId, teams }: DraftTabProps) {
       )}
       {usingGenericValues && <GenericValuesNotice />}
       {isStarted && nominationResults && (
-        <RecommendedNominations
+        <GlassRecommendedNominations
           results={nominationResults}
+          ctx={cardContext}
+          rankByFpid={rankByFpid}
           hasActiveNomination={!!activeNomination}
           onNominate={handleNominate}
-          onSelectPlayer={setSelectedFpid}
-          standardValueByFpid={standardValueByFpid}
+          onSetTag={handleSetTag}
+          onSelect={setSelectedFpid}
         />
       )}
-      <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
-        <RecentPicksTable
+      <SimpleGrid cols={{ base: 1, md: 2 }} spacing="lg">
+        <GlassPickList
           picks={recentPicks}
-          nameByFpid={nameByFpid}
+          boardByFpid={boardByFpid}
           teamNameById={teamNameById}
+          ctx={cardContext}
+          playerByFpid={nameByFpid}
+          trackConsecutiveYears={settings?.keeperRules?.maxConsecutiveYears !== undefined}
+          onSelect={setSelectedFpid}
           onRemove={(pickId) => runAction(() => removePick({ pickId }))}
-          onSelectPlayer={setSelectedFpid}
-          trackConsecutiveYears={
-            settings?.keeperRules?.maxConsecutiveYears !== undefined
-          }
         />
-        <TargetsTable
+        <GlassTargetsList
           rows={shortlist}
+          ctx={cardContext}
+          rankByFpid={rankByFpid}
           onMove={handleMoveShortlist}
-          onRemove={(fpid) =>
-            runAction(() => clearPlayerTag({ seasonId, fpid }))
-          }
-          onSelectPlayer={setSelectedFpid}
-          standardValueByFpid={standardValueByFpid}
+          onRemove={(fpid) => runAction(() => clearPlayerTag({ seasonId, fpid }))}
+          onSelect={setSelectedFpid}
         />
       </SimpleGrid>
 
