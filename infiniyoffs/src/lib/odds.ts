@@ -27,7 +27,7 @@ export interface TeamOdds {
 // A group game is key when its winner swings some team in the group's
 // playoff chance (reaching the championship stage - for an InfiniCup, the
 // knockout, wildcards included) by at least this much.
-const KEY_GAME_SWING = 0.5;
+const KEY_GAME_SWING = 0.4;
 // ...and each side wins it in at least this share of runs - a near-lock
 // decides nothing in practice.
 const KEY_GAME_MIN_SHARE = 0.05;
