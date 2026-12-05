@@ -42,6 +42,9 @@ export interface GlassDraftPlayerRowData {
   keeperLabel: string | undefined;
   // Replaces the rank in the chip - a pick number ("3.07", "#28").
   chip?: string | undefined;
+  // A roster slot ("RB1", "BN2") in the chip instead, in its position's
+  // color - My Team's slot chips, like infinileague's roster cards.
+  slot?: string | undefined;
   // Replaces the "team · tier" line - who drafted him, why to nominate him.
   detailText?: string | undefined;
   // Live-draft state worth a badge beside the name ("On the block").
@@ -110,6 +113,7 @@ export function GlassDraftPlayerRow({
   const valueGap = data.valueGap ? VALUE_GAP_META[data.valueGap.direction] : undefined;
   const ConsistencyIcon = data.consistency ? CONSISTENCY_ICON[data.consistency] : undefined;
   const label = [
+    data.slot,
     data.rank !== undefined ? `Rank ${data.rank}` : null,
     data.name,
     `${data.position}${data.positionRank ? ` ${data.positionRank}` : ""}`,
@@ -138,11 +142,11 @@ export function GlassDraftPlayerRow({
   return (
     <div className={classes.rosterRow}>
       <span
-        className={`${classes.pill} ${classes.slotChip} ${classes.rankChip}`}
-        style={rankPillStyle(false)}
+        className={`${classes.pill} ${classes.slotChip} ${data.slot ? "" : classes.rankChip}`}
+        style={data.slot ? pillStyle(positionColorOrDefault(data.slot)) : rankPillStyle(false)}
         aria-hidden
       >
-        {data.chip ?? data.rank ?? ""}
+        {data.slot ?? data.chip ?? data.rank ?? ""}
       </span>
       <div
         {...cardProps}
