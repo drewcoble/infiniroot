@@ -1,26 +1,21 @@
 import { convexQuery } from "@convex-dev/react-query";
-import {
-  Box,
-  Card,
-  Center,
-  Group,
-  Loader,
-  Stack,
-  Table,
-  Text,
-  TextInput,
-} from "@mantine/core";
+import { Group, Loader, Stack, Text } from "@mantine/core";
 import { useQuery as useTanStackQuery } from "@tanstack/react-query";
-import { useMutation, useQuery } from "convex/react";
-import { Search } from "lucide-react";
-import { useMemo, useState, type CSSProperties } from "react";
+import { useWindowVirtualizer } from "@tanstack/react-virtual";
+import { useQuery } from "convex/react";
+import { useMemo, useRef, useState } from "react";
 import { api } from "@infinidata/api";
 import type { Doc, Id } from "@infinidata/dataModel";
+import { GlassPositionFilter } from "@shared/glass/GlassPositionFilter";
+import { GlassSearch } from "@shared/glass/GlassSearch";
+import { GlassSegmented } from "@shared/glass/GlassSegmented";
+import glass from "@shared/glass/GlassMatchupCard.module.css";
+import {
+  GlassDraftPlayerRow,
+  type GlassDraftPlayerRowData,
+} from "../../components/cards/GlassDraftPlayerRow";
 import { GenericValuesNotice } from "../../components/GenericValuesNotice";
 import { PlayerDetailModal } from "../../components/PlayerDetailModal";
-import { SortArrow } from "@shared/SortArrow";
-import { MOBILE_HEADER_HEIGHT, POSITION_FILTER_BAR_HEIGHT } from "@shared/constants";
-import { PositionFilterBar } from "@shared/PositionFilterBar";
 import { useRookieFpids } from "../../hooks/useRookieFpids";
 import {
   computeConsistencyThresholds,
@@ -44,38 +39,37 @@ import {
   type ValueGap,
 } from "../../types";
 import { AiInsightsCard } from "./components/AiInsightsCard";
-import { PlayerRow, type KeeperInfo } from "./components/PlayerRow";
-import { PlayerRowMobile } from "./components/PlayerRowMobile";
+import type { KeeperInfo } from "./components/PlayerRow";
 
 interface PlayersTableProps {
   week: string;
   selectedLeagueId: Id<"seasons"> | undefined;
 }
 
-type SortKey =
-  "player" | "team" | "tier" | "dollar" | "market" | "pts" | "rank";
+// The Sort control's options - each sorts "best first" (see
+// defaultSortDirFor): Rank is this league's own read ($ for auction, our
+// cross-position value rank for snake/linear), "dollar" is $ or ADP,
+// "market" is the gap to the market ($ vs ESPN, our rank vs ADP).
+type SortKey = "rank" | "dollar" | "market" | "pts";
 
-// Direction a column sorts to the first time it's clicked - numeric value
-// columns default to "best first" (highest $/points, lowest/best tier),
-// text columns default A-Z. Clicking the same header again flips it.
 const DEFAULT_SORT_DIR: Record<SortKey, SortDir> = {
-  player: "asc",
-  team: "asc",
-  tier: "asc",
+  rank: "desc",
   dollar: "desc",
   market: "desc",
   pts: "desc",
-  rank: "desc",
 };
 
 // "dollar"/"rank" are auction's $ value (highest first) but snake/linear's
 // ADP/our-own-rank (lowest/earliest number first) - the two defaults that
-// flip per format. "market"/vs-ADP both want "best value first" (highest
-// positive diff), so that one doesn't need a format-aware override.
+// flip per format.
 function defaultSortDirFor(key: SortKey, isAuction: boolean): SortDir {
   if ((key === "dollar" || key === "rank") && !isAuction) return "asc";
   return DEFAULT_SORT_DIR[key];
 }
+
+// Starting estimate for a glass player row (~58px) + the gap below it -
+// the virtualizer measures each rendered row after that.
+const PLAYER_ROW_ESTIMATE = 66;
 
 export function PlayersTable({ week, selectedLeagueId }: PlayersTableProps) {
   const [selectedPositions, setSelectedPositions] = useState<Position[]>([
@@ -83,41 +77,8 @@ export function PlayersTable({ week, selectedLeagueId }: PlayersTableProps) {
   ]);
   const [selectedFpid, setSelectedFpid] = useState<number | null>(null);
   const [search, setSearch] = useState("");
-  // Which rows' target/avoid toggle + Keeper info is showing - dropped from
-  // the main row (see PlayerRow.tsx) to fit mobile widths, same
-  // click-to-expand pattern InjuryReport.tsx uses.
-  const [expandedIds, setExpandedIds] = useState<Set<Id<"projections">>>(
-    new Set(),
-  );
-  const toggleExpanded = (id: Id<"projections">) => {
-    setExpandedIds((current) => {
-      const next = new Set(current);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
-      }
-      return next;
-    });
-  };
-  // Mobile table view's counterpart to expandedIds above - only one row's
-  // Target/Avoid actions are ever swiped open at a time (see
-  // PlayerRowMobile.tsx), rather than each row tracking its own.
-  const [swipedId, setSwipedId] = useState<Id<"projections"> | null>(null);
-  // null until a column header's been clicked - the table keeps its
-  // existing $ > position rank default order (see sortedRows below) until
-  // then, rather than starting on some arbitrary explicit column.
-  const [sortKey, setSortKey] = useState<SortKey | null>(null);
-  const [sortDir, setSortDir] = useState<SortDir>("desc");
-  const handleSort = (key: SortKey) => {
-    if (sortKey === key) {
-      setSortDir((current) => (current === "asc" ? "desc" : "asc"));
-    } else {
-      setSortKey(key);
-      setSortDir(defaultSortDirFor(key, isAuction));
-    }
-  };
-
+  const [sortKey, setSortKey] = useState<SortKey>("rank");
+  const [show, setShow] = useState<"all" | "targets">("all");
   const allProjections = useQuery(api.projections.getAllProjections, {
     week,
   });
@@ -196,8 +157,6 @@ export function PlayersTable({ week, selectedLeagueId }: PlayersTableProps) {
     api.infinidraft.draft.tags.listPlayerTags,
     seasonId ? { seasonId } : "skip",
   );
-  const cyclePlayerTag = useMutation(api.infinidraft.draft.tags.cyclePlayerTag);
-  const setPlayerTag = useMutation(api.infinidraft.draft.tags.setPlayerTag);
   const tagByFpid = useMemo(() => {
     const map = new Map<number, PlayerTag>();
     for (const row of playerTags ?? []) map.set(row.fpid, row.tag);
@@ -366,57 +325,10 @@ export function PlayersTable({ week, selectedLeagueId }: PlayersTableProps) {
     return relevantProjections.filter((row) => {
       if (!selectedPositions.includes(row.position)) return false;
       if (query && !row.name.toLowerCase().includes(query)) return false;
+      if (show === "targets" && tagByFpid.get(row.fpid) !== "target") return false;
       return true;
     });
-  }, [relevantProjections, selectedPositions, search]);
-
-  // Value for whichever column is currently sorted - $/vs. market/tier read
-  // through draftValueByFpid (undefined until a league's selected/loaded,
-  // which compareSortValues always sorts last), pts/player/team come
-  // straight off the row so they still work with no league selected.
-  const renderSortableTh = (label: string, key: SortKey, miw?: number) => (
-    <Table.Th
-      {...(miw !== undefined ? { miw } : {})}
-      onClick={() => handleSort(key)}
-      style={{ cursor: "pointer" }}
-    >
-      <Group gap={4} wrap="nowrap">
-        <Text size="sm" fw={sortKey === key ? 700 : undefined}>
-          {label}
-        </Text>
-        {sortKey === key && <SortArrow dir={sortDir} />}
-      </Group>
-    </Table.Th>
-  );
-
-  // Mobile counterpart to renderSortableTh above - same click/arrow
-  // behavior, styled to match this compact label strip's 10px/dimmed/
-  // uppercase look instead of a real table header.
-  const renderSortableLabel = (
-    label: string,
-    key: SortKey,
-    style: CSSProperties,
-  ) => {
-    const isActive = sortKey === key;
-    return (
-      <Group
-        gap={2}
-        wrap="nowrap"
-        onClick={() => handleSort(key)}
-        style={{ cursor: "pointer", ...style }}
-      >
-        <Text
-          size="10px"
-          {...(isActive ? {} : { c: "dimmed" as const })}
-          {...(isActive ? { fw: 700 } : {})}
-          tt="uppercase"
-        >
-          {label}
-        </Text>
-        {isActive && <SortArrow dir={sortDir} size={10} />}
-      </Group>
-    );
-  };
+  }, [relevantProjections, selectedPositions, search, show, tagByFpid]);
 
   // Global ranking across every visible position, by Rank when available
   // ($ value for auction, our own cross-position value rank for snake/
@@ -435,12 +347,6 @@ export function PlayersTable({ week, selectedLeagueId }: PlayersTableProps) {
       key: SortKey,
     ): number | string | undefined => {
       switch (key) {
-        case "player":
-          return row.name;
-        case "team":
-          return row.team ?? undefined;
-        case "tier":
-          return draftValueByFpid.get(row.fpid)?.tier;
         case "dollar":
           return isAuction
             ? draftValueByFpid.get(row.fpid)?.dollarValue
@@ -480,8 +386,8 @@ export function PlayersTable({ week, selectedLeagueId }: PlayersTableProps) {
     // auction, our cross-position value rank for snake/linear, see "rank"'s
     // own case in sortValueFor above) rather than "dollar" - user request,
     // 2026-08-30, applied the same way across every players table.
-    const key: SortKey = sortKey ?? (draftValues ? "rank" : "pts");
-    const dir: SortDir = sortKey ? sortDir : defaultSortDirFor(key, isAuction);
+    const key: SortKey = draftValues ? sortKey : "pts";
+    const dir: SortDir = defaultSortDirFor(key, isAuction);
     rows.sort((a, b) => {
       const primary = compareSortValues(
         sortValueFor(a, key),
@@ -507,7 +413,6 @@ export function PlayersTable({ week, selectedLeagueId }: PlayersTableProps) {
   }, [
     visibleRows,
     sortKey,
-    sortDir,
     draftValues,
     draftValueByFpid,
     standardValueByFpid,
@@ -517,238 +422,189 @@ export function PlayersTable({ week, selectedLeagueId }: PlayersTableProps) {
     scoringConfig,
   ]);
 
+  // This league's own overall rank for the rank chip - $ order for
+  // auction, our value rank for snake/linear - over every draft-relevant
+  // player, so it stays put whatever the filters or sort.
+  const rankByFpid = useMemo(() => {
+    if (!isAuction) return ourRankByFpid;
+    const ranked = relevantProjections
+      .filter((row) => draftValueByFpid.has(row.fpid))
+      .sort(
+        (a, b) =>
+          (draftValueByFpid.get(b.fpid)?.dollarValue ?? 0) -
+            (draftValueByFpid.get(a.fpid)?.dollarValue ?? 0) ||
+          (draftValueByFpid.get(a.fpid)?.positionRank ?? 0) -
+            (draftValueByFpid.get(b.fpid)?.positionRank ?? 0),
+      );
+    return new Map(ranked.map((row, index) => [row.fpid, index + 1]));
+  }, [isAuction, ourRankByFpid, relevantProjections, draftValueByFpid]);
+
+  const rowData = (row: Doc<"projections">): GlassDraftPlayerRowData => {
+    const draftValue = draftValueByFpid.get(row.fpid);
+    const keeper = selectedSettings ? keeperInfoByFpid.get(row.fpid) : undefined;
+    let value = "";
+    let versus: GlassDraftPlayerRowData["versus"];
+    if (isAuction) {
+      if (draftValue) value = `$${Math.round(draftValue.dollarValue)}`;
+      const standardValue = standardValueByFpid.get(row.fpid);
+      if (draftValue && standardValue) {
+        const diff =
+          Math.round(draftValue.dollarValue) - Math.round(standardValue.auctionValue);
+        versus = { label: `Mkt ${diff > 0 ? "+" : diff < 0 ? "-" : "±"}$${Math.abs(diff)}`, diff };
+      }
+    } else {
+      const adp = blendedAdpByFpid.get(row.fpid);
+      if (adp !== undefined) value = `ADP ${adp.toFixed(1)}`;
+      const ourRank = ourRankByFpid.get(row.fpid);
+      if (adp !== undefined && ourRank !== undefined) {
+        const diff = Math.round(adp) - ourRank;
+        versus = { label: `vs ADP ${diff > 0 ? "+" : ""}${diff}`, diff };
+      }
+    }
+    // Sorted by points: points take the big slot, the price/ADP drops to
+    // the small one - same number-follows-the-sort rule as infinileague's
+    // Players rows.
+    if (sortKey === "pts" || !draftValues) {
+      versus = value ? { label: value, diff: 0 } : undefined;
+      value = `${Math.round(pointsForScoringConfig(row, scoringConfig))} pts`;
+    }
+    return {
+      fpid: row.fpid,
+      rank: rankByFpid.get(row.fpid),
+      name: row.name,
+      position: row.position,
+      positionRank: draftValue?.positionRank,
+      team: row.team ?? null,
+      tierLabel: draftValue?.tierLabel,
+      isRookie: rookieFpids.has(row.fpid),
+      injury: injuriesByFpid.get(row.fpid),
+      tag: tagByFpid.get(row.fpid),
+      valueGap: valueGapByFpid.get(row.fpid),
+      consistency: selectedSettings ? consistencyByFpid.get(row.fpid) : undefined,
+      keeperLabel: keeper
+        ? `Kept $${keeper.price ?? 0}${showKeeperYear ? ` · Yr ${keeper.streak ?? 1}` : ""}`
+        : undefined,
+      value,
+      versus,
+    };
+  };
+
+  const listRef = useRef<HTMLDivElement>(null);
+  const virtualizer = useWindowVirtualizer({
+    count: sortedRows.length,
+    estimateSize: () => PLAYER_ROW_ESTIMATE,
+    overscan: 10,
+    scrollMargin: listRef.current?.offsetTop ?? 0,
+  });
+
+  const isLoading =
+    allProjections === undefined || allRankings === undefined || isInitialValuesLoad;
+
   return (
     <Stack gap="md" py="sm">
-      {/* Reserves space for PositionFilterBar's fixed mobile bar below,
-          which is pulled out of document flow - see
-          POSITION_FILTER_BAR_HEIGHT's comment for why this is a real
-          spacer element rather than a `pt` prop on this Stack (which
-          already sets `py`). */}
-      <Box hiddenFrom="sm" h={POSITION_FILTER_BAR_HEIGHT} />
-      <Group justify="space-between" align="center" wrap="wrap">
-        <Group gap="sm" wrap="wrap" align="center">
-          <PositionFilterBar
-            positions={activePositions}
-            selected={selectedPositions}
-            onChange={setSelectedPositions}
-            top={MOBILE_HEADER_HEIGHT}
-          />
-          <TextInput
-            placeholder="Search players..."
-            leftSection={<Search size={16} />}
-            value={search}
-            onChange={(event) => setSearch(event.currentTarget.value)}
-            w={{ base: "100%", sm: 220 }}
-            autoComplete="off"
-          />
+      <AiInsightsCard seasonId={seasonId} week={week} scoringConfig={scoringConfig} />
+      {draftValuesResult?.isGeneric && <GenericValuesNotice />}
+      <GlassSearch
+        value={search}
+        onChange={setSearch}
+        placeholder="Search players"
+        label="Search players"
+      />
+      {draftValues && (
+        <Group gap="sm" wrap="nowrap">
+          <span className={glass.strengthLabel}>Sort</span>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <GlassSegmented
+              compact
+              label="Sort by"
+              value={sortKey}
+              onChange={setSortKey}
+              options={[
+                { label: "Rank", value: "rank" as const },
+                { label: isAuction ? "$" : "ADP", value: "dollar" as const },
+                { label: isAuction ? "vs Mkt" : "vs ADP", value: "market" as const },
+                { label: "Pts", value: "pts" as const },
+              ]}
+            />
+          </div>
         </Group>
-        {allProjections && (
-          <Text size="xs" c="dimmed">
-            Showing {relevantProjections.length} draft-relevant players.
-          </Text>
-        )}
-        <Group gap="xs">
-          {isRecalculatingValues && !isInitialValuesLoad && (
-            <Loader size="xs" />
-          )}
-          <Text size="sm" c="dimmed">
-            Scoring: {scoring}
-            {selectedSettings?.teScoring &&
-              selectedSettings?.teScoring !== "NONE" &&
-              `, TE premium: ${selectedSettings?.teScoring}`}
-          </Text>
+      )}
+      {seasonId && (
+        <Group gap="sm" wrap="nowrap">
+          <span className={glass.strengthLabel}>Show</span>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <GlassSegmented
+              compact
+              label="Show players"
+              value={show}
+              onChange={setShow}
+              options={[
+                { label: "All", value: "all" as const },
+                { label: "Targets", value: "targets" as const },
+              ]}
+            />
+          </div>
+        </Group>
+      )}
+      <GlassPositionFilter
+        positions={activePositions}
+        selected={selectedPositions}
+        onChange={setSelectedPositions}
+      />
+      <Group justify="space-between" gap="xs" px={2}>
+        <span className={glass.sectionLabel}>
+          {allProjections ? `${sortedRows.length} players` : ""}
+        </span>
+        <Group gap={6}>
+          {isRecalculatingValues && !isInitialValuesLoad && <Loader size="xs" />}
+          <span className={glass.sectionLabel}>
+            {scoring}
+            {selectedSettings?.teScoring && selectedSettings.teScoring !== "NONE"
+              ? ` · TE+ ${selectedSettings.teScoring}`
+              : ""}
+          </span>
         </Group>
       </Group>
-      <AiInsightsCard
-        seasonId={seasonId}
-        week={week}
-        scoringConfig={scoringConfig}
-      />
-      {draftValuesResult?.isGeneric && <GenericValuesNotice />}
 
-      {allProjections !== undefined &&
-        allRankings !== undefined &&
-        !isInitialValuesLoad &&
-        visibleRows.length > 0 && (
-          <Box hiddenFrom="sm">
-            <Text size="xs" c="dimmed">
-              Swipe a row left for Target/Avoid
-            </Text>
-          </Box>
-        )}
-
-      <Card padding={0}>
-        {allProjections === undefined ||
-        allRankings === undefined ||
-        isInitialValuesLoad ? (
-          <Center py="xl">
-            <Loader />
-          </Center>
-        ) : visibleRows.length === 0 ? (
-          <Text c="dimmed" p="md">
-            {search.trim()
-              ? "No players match your search."
-              : "No projections yet for the selected position(s) - fetch data first."}
-          </Text>
-        ) : (
-          <>
-            <Box visibleFrom="sm">
-              <Table.ScrollContainer minWidth={640}>
-                <Table highlightOnHover verticalSpacing={4}>
-                  <Table.Thead>
-                    <Table.Tr>
-                      {renderSortableTh("Rank", "rank")}
-                      {renderSortableTh("FPTS", "pts")}
-                      {draftValues &&
-                        renderSortableTh(
-                          isAuction
-                            ? draftValuesResult?.isGeneric
-                              ? "$ (est.)"
-                              : "$"
-                            : "ADP",
-                          "dollar",
-                        )}
-                      {draftValues &&
-                        renderSortableTh(
-                          isAuction ? "vs. market" : "vs ADP",
-                          "market",
-                        )}
-                      {draftValues && renderSortableTh("Tier", "tier")}
-                      {/* Target/avoid toggle - unlabeled icon column. */}
-                      <Table.Th></Table.Th>
-                      <Table.Th miw={70}>Pos</Table.Th>
-                      {renderSortableTh("Player", "player", 220)}
-                      {/* Tags (value-gap/consistency) - unlabeled column, same
-                    placement every icon-flag table in the app uses. Keeper
-                    moved into the expanded detail row (see PlayerRow.tsx). */}
-                      <Table.Th></Table.Th>
-                      {renderSortableTh("Team", "team")}
-                      {!!selectedSettings && <Table.Th />}
-                    </Table.Tr>
-                  </Table.Thead>
-                  <Table.Tbody>
-                    {sortedRows.map((row, index) => (
-                      <PlayerRow
-                        key={row._id}
-                        row={row}
-                        index={index}
-                        scoringConfig={scoringConfig}
-                        injury={injuriesByFpid.get(row.fpid)}
-                        isRookie={rookieFpids.has(row.fpid)}
-                        draftValue={draftValueByFpid.get(row.fpid)}
-                        standardValue={standardValueByFpid.get(row.fpid)}
-                        isAuction={isAuction}
-                        adp={blendedAdpByFpid.get(row.fpid)}
-                        ourRank={ourRankByFpid.get(row.fpid)}
-                        valueGap={valueGapByFpid.get(row.fpid)}
-                        showValueColumn={!!draftValues}
-                        tag={tagByFpid.get(row.fpid)}
-                        onCycleTag={
-                          seasonId
-                            ? () => cyclePlayerTag({ seasonId, fpid: row.fpid })
-                            : undefined
-                        }
-                        onSelectPlayer={setSelectedFpid}
-                        consistency={
-                          selectedSettings
-                            ? consistencyByFpid.get(row.fpid)
-                            : undefined
-                        }
-                        showConsistencyColumn={!!selectedSettings}
-                        keeperInfo={
-                          selectedSettings
-                            ? keeperInfoByFpid.get(row.fpid)
-                            : undefined
-                        }
-                        showKeeperColumn={!!selectedSettings}
-                        showKeeperYear={showKeeperYear}
-                        isExpanded={expandedIds.has(row._id)}
-                        onToggleExpand={() => toggleExpanded(row._id)}
-                      />
-                    ))}
-                  </Table.Tbody>
-                </Table>
-              </Table.ScrollContainer>
-            </Box>
-
-            <Box hiddenFrom="sm">
-              <Group
-                gap={8}
-                wrap="nowrap"
-                px={6}
-                py={4}
+      {isLoading ? (
+        <Stack gap={8}>
+          {Array.from({ length: 8 }, (_, index) => (
+            <span key={index} className={glass.skeletonBar} style={{ height: 58 }} />
+          ))}
+        </Stack>
+      ) : sortedRows.length === 0 ? (
+        <Text c="dimmed" ta="center" py="lg">
+          {search.trim()
+            ? "No players match your search."
+            : show === "targets"
+              ? "No targets yet - tap a player to mark one."
+              : "No projections yet for these positions."}
+        </Text>
+      ) : (
+        <div ref={listRef} style={{ position: "relative", height: virtualizer.getTotalSize() }}>
+          {virtualizer.getVirtualItems().map((item) => {
+            const row = sortedRows[item.index];
+            if (!row) return null;
+            return (
+              <div
+                key={row._id}
+                data-index={item.index}
+                ref={virtualizer.measureElement}
                 style={{
-                  borderBottom: "1px solid var(--mantine-color-default-border)",
+                  position: "absolute",
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  paddingBottom: 8,
+                  transform: `translateY(${item.start - virtualizer.options.scrollMargin}px)`,
                 }}
               >
-                {renderSortableLabel("Player", "player", { flex: 1 })}
-                {!!draftValues &&
-                  renderSortableLabel(isAuction ? "$" : "ADP", "dollar", {
-                    width: 36,
-                    flexShrink: 0,
-                  })}
-                {!!draftValues &&
-                  renderSortableLabel(
-                    isAuction ? "vs Mkt" : "vs ADP",
-                    "market",
-                    {
-                      width: 36,
-                      flexShrink: 0,
-                    },
-                  )}
-                <Text
-                  size="10px"
-                  c="dimmed"
-                  tt="uppercase"
-                  style={{ width: 40, flexShrink: 0 }}
-                >
-                  Pos
-                </Text>
-                {renderSortableLabel("Pts", "pts", {
-                  width: 34,
-                  flexShrink: 0,
-                  justifyContent: "flex-end",
-                })}
-              </Group>
-              {sortedRows.map((row) => (
-                <PlayerRowMobile
-                  key={row._id}
-                  row={row}
-                  points={pointsForScoringConfig(row, scoringConfig)}
-                  injury={injuriesByFpid.get(row.fpid)}
-                  isRookie={rookieFpids.has(row.fpid)}
-                  draftValue={draftValueByFpid.get(row.fpid)}
-                  standardValue={standardValueByFpid.get(row.fpid)}
-                  isAuction={isAuction}
-                  adp={blendedAdpByFpid.get(row.fpid)}
-                  ourRank={ourRankByFpid.get(row.fpid)}
-                  valueGap={valueGapByFpid.get(row.fpid)}
-                  showValueColumn={!!draftValues}
-                  tag={tagByFpid.get(row.fpid)}
-                  onSetTag={
-                    seasonId
-                      ? (tag) => {
-                          setPlayerTag({ seasonId, fpid: row.fpid, tag });
-                          setSwipedId(null);
-                        }
-                      : undefined
-                  }
-                  onSelectPlayer={setSelectedFpid}
-                  consistency={
-                    selectedSettings
-                      ? consistencyByFpid.get(row.fpid)
-                      : undefined
-                  }
-                  showConsistencyColumn={!!selectedSettings}
-                  isSwiped={swipedId === row._id}
-                  onSwipeOpen={() => setSwipedId(row._id)}
-                  onCloseSwipe={() => setSwipedId(null)}
-                />
-              ))}
-            </Box>
-          </>
-        )}
-      </Card>
+                <GlassDraftPlayerRow data={rowData(row)} onSelect={setSelectedFpid} />
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       <PlayerDetailModal
         fpid={selectedFpid}

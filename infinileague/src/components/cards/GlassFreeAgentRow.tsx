@@ -2,7 +2,7 @@ import type { CSSProperties } from "react";
 import { injuryColor } from "@shared/injuryColor";
 import { positionColorOrDefault, type Position } from "@shared/positionColors";
 import { pillStyle } from "@shared/league/components/cards/cardShared";
-import { FittedName } from "./FittedName";
+import { FittedName } from "@shared/glass/FittedName";
 import { PlayerHeadshot } from "@shared/league/components/cards/PlayerHeadshot";
 import { useExpandableCard } from "@shared/glass/useExpandableCard";
 import { PlayerPopover } from "@shared/league/components/player/PlayerPopover";

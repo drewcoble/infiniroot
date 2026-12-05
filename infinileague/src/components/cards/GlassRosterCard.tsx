@@ -8,7 +8,7 @@ import {
   positionBadge,
   type GlassMatchupCardData,
 } from "@shared/league/components/cards/cardShared";
-import { FittedName } from "./FittedName";
+import { FittedName } from "@shared/glass/FittedName";
 import { GameLineText } from "@shared/league/components/cards/GameLineText";
 import { GameStatusGlyph } from "@shared/league/components/cards/GameStatusGlyph";
 import { GlassSlotChip } from "@shared/league/components/cards/GlassMatchupCard";
