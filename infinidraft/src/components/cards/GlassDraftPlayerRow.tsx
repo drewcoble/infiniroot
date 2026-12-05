@@ -141,13 +141,17 @@ export function GlassDraftPlayerRow({
 
   return (
     <div className={classes.rosterRow}>
-      <span
-        className={`${classes.pill} ${classes.slotChip} ${data.slot ? "" : classes.rankChip}`}
-        style={data.slot ? pillStyle(positionColorOrDefault(data.slot)) : rankPillStyle(false)}
-        aria-hidden
-      >
-        {data.slot ?? data.chip ?? data.rank ?? ""}
-      </span>
+      {/* No chip at all when there's nothing for it to say (nominate
+          search results). */}
+      {(data.slot ?? data.chip ?? data.rank) !== undefined && (
+        <span
+          className={`${classes.pill} ${classes.slotChip} ${data.slot ? "" : classes.rankChip}`}
+          style={data.slot ? pillStyle(positionColorOrDefault(data.slot)) : rankPillStyle(false)}
+          aria-hidden
+        >
+          {data.slot ?? data.chip ?? data.rank ?? ""}
+        </span>
+      )}
       <div
         {...cardProps}
         role="button"

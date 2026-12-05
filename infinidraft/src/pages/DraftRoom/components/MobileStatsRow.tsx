@@ -1,5 +1,6 @@
 import { createPortal } from "react-dom";
-import { Box, Group, Text } from "@mantine/core";
+import { Box } from "@mantine/core";
+import glass from "@shared/glass/GlassMatchupCard.module.css";
 import { MOBILE_STATS_ROW_HEIGHT } from "../../../constants/general";
 import { MOBILE_HEADER_HEIGHT } from "@shared/constants";
 
@@ -10,11 +11,12 @@ interface MobileStatsRowProps {
   perOpenSlot: number;
 }
 
-// Condensed, single-row version of the desktop stat tiles (see StatTile.tsx
-// / the vertical SimpleGrid in DraftTopBar.tsx) - docked directly under the
-// fixed AppHeader on mobile (top: MOBILE_HEADER_HEIGHT, no gap) so budget
-// context stays visible without scrolling, and reads as one continuous
-// fixed header block rather than a separate floating piece. Every mobile
+// Condensed, single-row version of the desktop sidebar's budget panel (see
+// DraftTopBar.tsx's StatGroups) - four glass pills floating
+// directly under the glass header on mobile (top: MOBILE_HEADER_HEIGHT), no
+// bar behind them, like the header's own pieces: the page scrolls beneath,
+// and each pill carries the position filter chips' floating glass so it
+// stays legible over it. Every mobile
 // layout that renders this must also reserve MOBILE_STATS_ROW_HEIGHT of top
 // padding, on top of MOBILE_HEADER_HEIGHT (see draft route layout).
 //
@@ -58,39 +60,51 @@ export function MobileStatsRow({
       hiddenFrom="sm"
       pos="fixed"
       top={MOBILE_HEADER_HEIGHT}
-      left={0}
-      right={0}
-      px="md"
+      left={12}
+      right={12}
       style={{
         // Below AppHeader (see its own zIndex comment for why it sits under
-        // BottomNav now too) - docks directly under it, so keeping this one
-        // notch lower preserves that same stacking.
+        // BottomNav now too), one notch lower to keep that stacking.
         zIndex: 185,
-        minHeight: MOBILE_STATS_ROW_HEIGHT,
+        height: MOBILE_STATS_ROW_HEIGHT,
+        maxWidth: 480,
+        marginInline: "auto",
         display: "flex",
         alignItems: "center",
-        // Same frosted-glass treatment as AppHeader.tsx/BottomNav.tsx -
-        // translucent + blurred rather than a flat cutout, so this reads
-        // as one continuous fixed header block with AppHeader above it.
-        background:
-          "color-mix(in srgb, var(--mantine-color-body) 75%, transparent)",
-        backdropFilter: "blur(16px)",
-        WebkitBackdropFilter: "blur(16px)",
-        borderBottom: "1px solid var(--mantine-color-default-border)",
+        justifyContent: "space-between",
+        gap: 6,
+        // Taps between the pills fall through to the page.
+        pointerEvents: "none",
       }}
     >
-      <Group justify="space-between" wrap="nowrap" style={{ flex: 1 }}>
-        {stats.map((stat) => (
-          <Group key={stat.label} gap={4} wrap="nowrap">
-            <Text size="xs" c="dimmed">
-              {stat.label}
-            </Text>
-            <Text size="sm" fw={700} c={stat.color}>
-              {stat.value}
-            </Text>
-          </Group>
-        ))}
-      </Group>
+      {stats.map((stat) => (
+        <span
+          key={stat.label}
+          className={glass.filterChip}
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 5,
+            padding: "0 10px",
+            cursor: "default",
+            pointerEvents: "auto",
+            fontFamily: "var(--app-font-body)",
+            fontSize: 12,
+          }}
+        >
+          <span style={{ color: "rgba(248, 250, 252, 0.6)" }}>{stat.label}</span>
+          <span
+            className="num"
+            style={{
+              fontSize: 14,
+              color:
+                stat.color === "inherit" ? "#f8fafc" : `var(--mantine-color-${stat.color}-4)`,
+            }}
+          >
+            {stat.value}
+          </span>
+        </span>
+      ))}
     </Box>,
     document.body,
   );

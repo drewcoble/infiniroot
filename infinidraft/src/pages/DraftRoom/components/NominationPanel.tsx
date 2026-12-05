@@ -1,46 +1,25 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState, type CSSProperties } from "react";
 import {
-  ActionIcon,
-  Anchor,
-  Badge,
-  Box,
-  Button,
-  Card,
-  Divider,
   Group,
   NumberInput,
   Select,
   Stack,
-  Table,
   Text,
-  TextInput,
-  ThemeIcon,
-  Tooltip,
 } from "@mantine/core";
-import {
-  BanknoteArrowDown,
-  BatteryLow,
-  CircleSlash,
-  Crosshair,
-  HandCoins,
-  Rocket,
-  ShieldCheck,
-  TrendingDown,
-  TrendingUpDown,
-} from "lucide-react";
+import { CircleSlash, Crosshair } from "lucide-react";
 import type { Doc, Id } from "@infinidata/dataModel";
 import type { Position, PlayerTag, ValueGap } from "../../../types";
 import type { PlanSlotMatch } from "../../../lib/planRecommendation";
 import type { StandardValueRow } from "../../../lib/standardValues";
-import {
-  consistencyColor,
-  type ConsistencyLabel,
-} from "../../../lib/consistency";
-import { POSITION_COLORS } from "@shared/positionColors";
-import { playerTagStyle } from "../../../lib/playerTagStyle";
+import type { ConsistencyLabel } from "../../../lib/consistency";
+import { positionColorOrDefault } from "@shared/positionColors";
+import { pillStyle, rankPillStyle } from "@shared/glass/pills";
 import { formatSignedDollar, keeperValueColor } from "../../../lib/keeperValue";
 import { GenericValueBadge } from "../../../components/GenericValueBadge";
 import { useHoldRepeat } from "@shared/useHoldRepeat";
+import { GlassSearch } from "@shared/glass/GlassSearch";
+import glass from "@shared/glass/GlassMatchupCard.module.css";
+import { GlassDraftPlayerRow } from "../../../components/cards/GlassDraftPlayerRow";
 
 export interface SearchResult {
   fpid: number;
@@ -57,14 +36,6 @@ export interface SearchResult {
   onCycleTag?: () => void;
 }
 
-// Same icon choices PlayerBar.tsx/PlayerTableRow.tsx use for the same
-// consistency ratings - kept in sync there rather than imported, same
-// duplication convention those two already share.
-const CONSISTENCY_ICON: Record<ConsistencyLabel, typeof ShieldCheck> = {
-  Reliable: ShieldCheck,
-  "Boom/Bust": TrendingUpDown,
-  "Low Output": BatteryLow,
-};
 
 interface NominationPanelProps {
   nextPickNumber: number;
@@ -149,20 +120,20 @@ export function NominationPanel({
     : undefined;
 
   return (
-    <Card padding="sm">
-      <Stack gap={6}>
+    <div className={glass.card} style={{ padding: 12 }}>
+      <Stack gap={8}>
         <Group justify="space-between" gap="xs" wrap="wrap">
           <Group gap={4} wrap="nowrap">
-            <Text size="xs" c="dimmed" style={{ whiteSpace: "nowrap" }}>
+            <span className={glass.sectionLabel} style={{ whiteSpace: "nowrap" }}>
               Pick {nextPickNumber} of {totalPicks}
-            </Text>
+            </span>
             {usingGenericValues && <GenericValueBadge />}
           </Group>
           {activeNomination
             ? nominatingTeam && (
-                <Text size="xs" c="dimmed" style={{ whiteSpace: "nowrap" }}>
+                <span className={glass.sectionLabel} style={{ whiteSpace: "nowrap" }}>
                   Nominated by {nominatingTeam.name}
-                </Text>
+                </span>
               )
             : nominationOrderEnabled && (
                 <Group gap={6} wrap="nowrap">
@@ -193,8 +164,6 @@ export function NominationPanel({
                 </Group>
               )}
         </Group>
-
-        <Divider />
 
         {actionError && (
           <Text c="red" size="xs">
@@ -232,7 +201,7 @@ export function NominationPanel({
           />
         )}
       </Stack>
-    </Card>
+    </div>
   );
 }
 
@@ -328,43 +297,38 @@ function ActiveNominationBody({
     <Stack gap={6}>
       <Group justify="space-between" align="center" wrap="nowrap">
         <Group gap={6} align="center" wrap="nowrap" style={{ minWidth: 0 }}>
-          {nominatedPlayer ? (
-            <Anchor
-              component="button"
-              type="button"
-              fw={700}
-              truncate
-              onClick={() => onSelectPlayer(activeNomination.fpid)}
-            >
-              {nominatedPlayer.name}
-            </Anchor>
-          ) : (
-            <Text fw={700} truncate>
-              Player #{activeNomination.fpid}
-            </Text>
-          )}
-          <Badge
-            size="sm"
-            variant="light"
-            color={POSITION_COLORS[activeNomination.position]}
+          <button
+            type="button"
+            className={glass.name}
+            style={{ all: "unset", cursor: "pointer", fontWeight: 650, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+            onClick={() => onSelectPlayer(activeNomination.fpid)}
+          >
+            {nominatedPlayer?.name ?? `Player #${activeNomination.fpid}`}
+          </button>
+          <span
+            className={`${glass.pill} ${glass.nameBadge}`}
+            style={pillStyle(positionColorOrDefault(activeNomination.position))}
           >
             {activeNomination.position}
-          </Badge>
+          </span>
           {nominatedPlayer?.team && (
-            <Badge size="sm" variant="outline" color="gray">
+            <span className={`${glass.pill} ${glass.nameBadge}`} style={rankPillStyle(false)}>
               {nominatedPlayer.team}
-            </Badge>
+            </span>
           )}
         </Group>
         <Group gap={4} align="center" wrap="nowrap">
-          <ActionIcon
-            size="sm"
-            variant="default"
+          <button
+            type="button"
+            className={glass.actionButton}
+            style={{ flex: "0 0 28px", height: 30, padding: 0 }}
+            aria-label="Lower price"
             onClick={() => onBumpBid(-1)}
             {...decrementBidHold}
           >
             −
-          </ActionIcon>
+          </button>
+          <label className={glass.search} style={{ height: 32, padding: "0 6px", width: 72 }}>
           <NumberInput
             hideControls
             min={1}
@@ -376,25 +340,29 @@ function ActiveNominationBody({
               if (event.key === "Enter") event.currentTarget.blur();
             }}
             prefix="$"
-            w={78}
+            aria-label="Price"
+            variant="unstyled"
             size="sm"
             styles={{
               input: {
-                fontFamily: "var(--mantine-font-family-monospace)",
+                fontFamily: "var(--font-numeric)",
                 fontWeight: 700,
                 textAlign: "center",
-                color: "var(--mantine-color-saddlebrown-5)",
+                color: "var(--mantine-color-saddlebrown-3)",
               },
             }}
           />
-          <ActionIcon
-            size="sm"
-            variant="default"
+          </label>
+          <button
+            type="button"
+            className={glass.actionButton}
+            style={{ flex: "0 0 28px", height: 30, padding: 0 }}
+            aria-label="Raise price"
             onClick={() => onBumpBid(1)}
             {...incrementBidHold}
           >
             +
-          </ActionIcon>
+          </button>
         </Group>
       </Group>
       {valueParts.length > 0 && (
@@ -408,9 +376,14 @@ function ActiveNominationBody({
         </Text>
       )}
       <Group gap={6} wrap="wrap">
-        <Button size="compact-sm" onClick={onLogWin}>
+        <button
+          type="button"
+          className={`${glass.actionButton} ${glass.actionButtonTinted}`}
+          style={{ flex: "0 0 auto", height: 30, fontSize: 13, "--pill-tint": "var(--mantine-color-saddlebrown-6)" } as CSSProperties}
+          onClick={onLogWin}
+        >
           I won @ ${activeNomination.currentBid}
-        </Button>
+        </button>
         <Select
           size="xs"
           placeholder="Someone else won..."
@@ -421,22 +394,23 @@ function ActiveNominationBody({
           onChange={onWinnerTeamIdChange}
           w={150}
         />
-        <Button
-          size="compact-sm"
-          variant="default"
+        <button
+          type="button"
+          className={glass.actionButton}
+          style={{ flex: "0 0 auto", height: 30, fontSize: 13 }}
           disabled={!winnerTeamId}
           onClick={onLogWinner}
         >
           Log winner
-        </Button>
-        <Button
-          size="compact-sm"
-          variant="subtle"
-          color="gray"
+        </button>
+        <button
+          type="button"
+          className={glass.actionButton}
+          style={{ flex: "0 0 auto", height: 30, fontSize: 13 }}
           onClick={onPass}
         >
           Pass
-        </Button>
+        </button>
       </Group>
     </Stack>
   );
@@ -473,184 +447,100 @@ export function SearchBody({
   onSelectPlayer,
   touchFriendly = false,
 }: SearchBodyProps) {
-  // Blurred once a result is acted on (nominate, or opening the player
-  // detail modal via the name) so the on-screen keyboard on iOS/Android
-  // doesn't stick around covering the rest of the panel/modal.
   const inputRef = useRef<HTMLInputElement>(null);
-  // Position for the "can't find them" add-player form below.
   const [addPosition, setAddPosition] = useState<Position | null>(null);
   const blurInput = () => inputRef.current?.blur();
 
-  // Cleared whenever the search text changes so a stale position picked for
-  // a previous search doesn't silently carry over and get submitted with a
-  // different player's name.
   useEffect(() => {
     setAddPosition(null);
   }, [search]);
 
   return (
-    <Stack gap={touchFriendly ? 10 : 6}>
-      <TextInput
-        ref={inputRef}
-        size={touchFriendly ? "md" : "sm"}
-        placeholder="Search a player to nominate..."
+    <Stack gap={touchFriendly ? 10 : 8}>
+      <GlassSearch
+        inputRef={inputRef}
         value={search}
-        // iOS's autocorrect/QuickType bar doesn't recognize most player
-        // surnames and pops a suggestion strip on top of the results list
-        // below, eating the first tap on an option - see
-        // ManualPreviousSeasonModal.tsx's copy of this same fix.
-        autoCorrect="off"
-        autoComplete="off"
-        spellCheck={false}
-        onChange={(event) => onSearchChange(event.currentTarget.value)}
+        onChange={onSearchChange}
+        placeholder="Search a player to nominate"
+        label="Search a player to nominate"
       />
+      {/* Glass player cards - tap one to nominate him (undo is one tap on
+          the sheet), long-press for his detail card. */}
       {searchResults.length > 0 && (
-        <Box mah={touchFriendly ? 320 : 220} style={{ overflowY: "auto" }}>
-          <Table.ScrollContainer minWidth={320}>
-            <Table verticalSpacing={touchFriendly ? 10 : 4}>
-              <Table.Tbody>
-                {searchResults.map((row) => {
-                  const ConsistencyRowIcon = row.consistency
-                    ? CONSISTENCY_ICON[row.consistency]
-                    : undefined;
-                  return (
-                    <Table.Tr key={row.fpid}>
-                      <Table.Td>
-                        <Group gap={4} wrap="nowrap">
-                          <Anchor
-                            component="button"
-                            type="button"
-                            size={touchFriendly ? "sm" : "xs"}
-                            onClick={() => {
-                              blurInput();
-                              onSelectPlayer(row.fpid);
-                            }}
-                          >
-                            {row.name}
-                          </Anchor>
-                          {touchFriendly && (
-                            <>
-                              {row.valueGap?.direction === "undervalued" ? (
-                                <Tooltip label="Undervalued" withArrow>
-                                  <ThemeIcon
-                                    size="xs"
-                                    color="gold"
-                                    variant="light"
-                                  >
-                                    <HandCoins size={12} />
-                                  </ThemeIcon>
-                                </Tooltip>
-                              ) : row.valueGap?.direction === "breakout" ? (
-                                <Tooltip label="Breakout Player" withArrow>
-                                  <ThemeIcon
-                                    size="xs"
-                                    color="grape"
-                                    variant="light"
-                                  >
-                                    <Rocket size={12} />
-                                  </ThemeIcon>
-                                </Tooltip>
-                              ) : row.valueGap?.direction === "falloff" ? (
-                                <Tooltip label="Falloff Player" withArrow>
-                                  <ThemeIcon
-                                    size="xs"
-                                    color="red"
-                                    variant="light"
-                                  >
-                                    <TrendingDown size={12} />
-                                  </ThemeIcon>
-                                </Tooltip>
-                              ) : (
-                                row.valueGap?.direction === "overvalued" && (
-                                  <Tooltip label="Overvalued" withArrow>
-                                    <ThemeIcon
-                                      size="xs"
-                                      color="red"
-                                      variant="light"
-                                    >
-                                      <BanknoteArrowDown size={12} />
-                                    </ThemeIcon>
-                                  </Tooltip>
-                                )
-                              )}
-                              {row.consistency && ConsistencyRowIcon && (
-                                <Tooltip label={row.consistency} withArrow>
-                                  <ThemeIcon
-                                    size="xs"
-                                    variant="light"
-                                    color={consistencyColor(row.consistency)}
-                                  >
-                                    <ConsistencyRowIcon size={12} />
-                                  </ThemeIcon>
-                                </Tooltip>
-                              )}
-                            </>
-                          )}
-                        </Group>
-                      </Table.Td>
-                      <Table.Td>
-                        <Badge
-                          size={touchFriendly ? "sm" : "xs"}
-                          variant="light"
-                          color={POSITION_COLORS[row.position]}
-                        >
-                          {row.position}
-                        </Badge>
-                      </Table.Td>
-                      <Table.Td>
-                        <Text size={touchFriendly ? "sm" : "xs"} c="dimmed">
-                          {row.team ?? "—"}
-                        </Text>
-                      </Table.Td>
-                      <Table.Td>
-                        <Text size={touchFriendly ? "sm" : "xs"}>
-                          {draftValueByFpid.get(row.fpid)
-                            ? `$${Math.round(draftValueByFpid.get(row.fpid)!.dollarValue)}`
-                            : "—"}
-                        </Text>
-                      </Table.Td>
-                      <Table.Td>
-                        <Stack gap={4} align="flex-end">
-                          <Button
-                            size={touchFriendly ? "sm" : "compact-xs"}
-                            onClick={() => {
-                              blurInput();
-                              onNominate(row.fpid);
-                            }}
-                          >
-                            Nominate
-                          </Button>
-                          {touchFriendly && row.onCycleTag && (
-                            <Button
-                              size="compact-xs"
-                              {...(row.tag
-                                ? playerTagStyle(row.tag)
-                                : { variant: "default" })}
-                              leftSection={
-                                row.tag === "avoid" ? (
-                                  <CircleSlash size={12} />
-                                ) : (
-                                  <Crosshair size={12} />
-                                )
-                              }
-                              onClick={row.onCycleTag}
-                            >
-                              {row.tag === "target"
-                                ? "Target"
-                                : row.tag === "avoid"
-                                  ? "Avoid"
-                                  : "+ Tag"}
-                            </Button>
-                          )}
-                        </Stack>
-                      </Table.Td>
-                    </Table.Tr>
-                  );
-                })}
-              </Table.Tbody>
-            </Table>
-          </Table.ScrollContainer>
-        </Box>
+        <Stack gap={8} mah={touchFriendly ? 360 : 260} style={{ overflowY: "auto" }}>
+          {searchResults.map((row) => {
+            const dollarValue = draftValueByFpid.get(row.fpid)?.dollarValue;
+            return (
+              <GlassDraftPlayerRow
+                key={row.fpid}
+                data={{
+                  fpid: row.fpid,
+                  rank: undefined,
+                  name: row.name,
+                  position: row.position,
+                  positionRank: undefined,
+                  team: row.team,
+                  tierLabel: undefined,
+                  isRookie: false,
+                  injury: undefined,
+                  tag: row.tag,
+                  valueGap: row.valueGap,
+                  consistency: row.consistency,
+                  keeperLabel: undefined,
+                  value: dollarValue !== undefined ? `$${Math.round(dollarValue)}` : "",
+                  versus: { label: "Tap to nominate", diff: 0 },
+                }}
+                stats={() => [
+                  {
+                    label: "Value",
+                    items: [
+                      {
+                        label: "Est.",
+                        value: dollarValue !== undefined ? `$${Math.round(dollarValue)}` : "—",
+                      },
+                    ],
+                  },
+                ]}
+                actions={[
+                  ...(row.onCycleTag
+                    ? [
+                        {
+                          key: "tag",
+                          label:
+                            row.tag === "target" ? "Target" : row.tag === "avoid" ? "Avoid" : "Tag",
+                          icon: row.tag === "avoid" ? CircleSlash : Crosshair,
+                          color: row.tag === "avoid" ? "red" : "green",
+                          tinted: !!row.tag,
+                          keepOpen: true,
+                          onClick: row.onCycleTag,
+                        },
+                      ]
+                    : []),
+                  {
+                    key: "detail",
+                    label: "Details",
+                    color: "gray",
+                    onClick: () => onSelectPlayer(row.fpid),
+                  },
+                  {
+                    key: "nominate",
+                    label: "Nominate",
+                    color: "saddlebrown",
+                    tinted: true,
+                    onClick: () => {
+                      blurInput();
+                      onNominate(row.fpid);
+                    },
+                  },
+                ]}
+                onSelect={(fpid) => {
+                  blurInput();
+                  onNominate(fpid);
+                }}
+              />
+            );
+          })}
+        </Stack>
       )}
       {/* Escape hatch for a real player search can't find (see
           onAddCustomPlayer's own comment) - only once there's an actual
@@ -658,28 +548,22 @@ export function SearchBody({
           run the search itself. */}
       {search.trim().length >= 2 && (
         <Group gap={6} wrap="nowrap" align="center">
-          <Text
-            size={touchFriendly ? "sm" : "xs"}
-            c="dimmed"
-            style={{ whiteSpace: "nowrap" }}
-          >
+          <Text size={touchFriendly ? "sm" : "xs"} c="dimmed" style={{ whiteSpace: "nowrap" }}>
             Can&apos;t find them?
           </Text>
           <Select
             size={touchFriendly ? "sm" : "xs"}
             placeholder="Position"
-            data={activePositions.map((position) => ({
-              value: position,
-              label: position,
-            }))}
+            data={activePositions.map((position) => ({ value: position, label: position }))}
             value={addPosition}
             onChange={(value) => setAddPosition(value as Position | null)}
             w={90}
             allowDeselect={false}
           />
-          <Button
-            size={touchFriendly ? "sm" : "compact-xs"}
-            variant="default"
+          <button
+            type="button"
+            className={glass.actionButton}
+            style={{ height: touchFriendly ? 36 : 30, fontSize: touchFriendly ? 14 : 12 }}
             disabled={!addPosition}
             onClick={() => {
               if (!addPosition) return;
@@ -689,7 +573,7 @@ export function SearchBody({
             }}
           >
             Add &amp; nominate
-          </Button>
+          </button>
         </Group>
       )}
     </Stack>

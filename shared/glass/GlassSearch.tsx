@@ -1,3 +1,4 @@
+import type { Ref } from "react";
 import { Search, X } from "lucide-react";
 import classes from "./GlassMatchupCard.module.css";
 
@@ -8,7 +9,9 @@ export function GlassSearch({
   onChange,
   placeholder,
   label,
+  inputRef,
 }: {
+  inputRef?: Ref<HTMLInputElement> | undefined;
   value: string;
   onChange: (value: string) => void;
   placeholder: string;
@@ -18,6 +21,7 @@ export function GlassSearch({
     <label className={classes.search}>
       <Search size={17} strokeWidth={2.25} aria-hidden />
       <input
+        ref={inputRef}
         type="search"
         className={classes.searchInput}
         value={value}

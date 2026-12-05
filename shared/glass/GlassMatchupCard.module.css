@@ -2491,3 +2491,29 @@
     transition: none;
   }
 }
+
+/* --- Glass bottom sheet (infinidraft's nominate / pick sheets) ---------- */
+
+/* The detail card's floating glass, docked to the bottom: the cards' sheen
+   over a translucent page color, blurred, rounded on top only. */
+.sheet {
+  color: #f8fafc;
+  background:
+    linear-gradient(150deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.025) 100%),
+    color-mix(in srgb, var(--mantine-color-body) 86%, transparent);
+  backdrop-filter: blur(20px) saturate(130%);
+  -webkit-backdrop-filter: blur(20px) saturate(130%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-bottom: none;
+  border-radius: 22px 22px 0 0;
+  box-shadow:
+    0 -12px 40px rgba(0, 0, 0, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+.sheetHandle {
+  width: 36px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.28);
+}

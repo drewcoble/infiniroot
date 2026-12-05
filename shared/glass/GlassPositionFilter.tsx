@@ -16,6 +16,7 @@ export function GlassPositionFilter({
   selected,
   onChange,
   mobileStickyOffset = 0,
+  sticky = true,
 }: {
   positions: readonly Position[];
   selected: Position[];
@@ -23,6 +24,9 @@ export function GlassPositionFilter({
   // Extra px to stick below on mobile, for a bar docked under the header
   // (infinidraft's live-auction stats row).
   mobileStickyOffset?: number;
+  // Off inside something that scrolls on its own (a bottom sheet), where
+  // sticking to the page's header offset makes no sense.
+  sticky?: boolean;
 }) {
   const allSelected = positions.every((position) => selected.includes(position));
 
@@ -43,9 +47,12 @@ export function GlassPositionFilter({
       role="group"
       aria-label="Filter by position"
       style={
-        mobileStickyOffset
-          ? ({ "--filter-row-mobile-offset": `${mobileStickyOffset}px` } as CSSProperties)
-          : undefined
+        {
+          ...(mobileStickyOffset
+            ? { "--filter-row-mobile-offset": `${mobileStickyOffset}px` }
+            : {}),
+          ...(sticky ? {} : { position: "static" }),
+        } as CSSProperties
       }
     >
       <button
