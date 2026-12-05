@@ -10,6 +10,7 @@ import { DoubleElimView } from "../../../components/DoubleElimView";
 import { useOpenMatchup } from "../../../hooks/useOpenMatchup";
 import { keyGameId } from "../../../lib/odds";
 import { useKeyGames } from "../../../lib/useOdds";
+import groupClasses from "../../../components/GroupSection.module.css";
 import { GroupSection, type GroupTeam } from "../../../components/GroupSection";
 import { TeamRow } from "../../../components/TeamRow";
 import { ifEndedTodayInput, stageTournament, stageWeeks } from "../../../lib/bracketView";
@@ -228,11 +229,9 @@ function GroupsView({
           {note && <div className={bracketClasses.note}>{note}</div>}
           {bonusLine && <div className={bracketClasses.note}>{bonusLine}</div>}
           {anyKey && (
-            <div
-              className={bracketClasses.note}
-              style={{ color: "var(--mantine-color-burlywood-text)" }}
-            >
-              Highlighted games could decide who advances
+            <div className={`${bracketClasses.note} ${groupClasses.legend}`}>
+              <span className={`${groupClasses.keyTile} ${groupClasses.legendSwatch}`} />
+              Key matchup
             </div>
           )}
         </Stack>
