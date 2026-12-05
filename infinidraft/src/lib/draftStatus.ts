@@ -6,9 +6,11 @@ export type DraftStatus = "pre_draft" | "in_progress" | "complete";
 
 export const DRAFT_STATUS_META: Record<
   DraftStatus,
-  { label: string; color: string }
+  // color: a Mantine badge color (league picker); pillColor: the theme
+  // color behind the glass status pill (dashboard cards).
+  { label: string; color: string; pillColor: string }
 > = {
-  pre_draft: { label: "Pre-Draft", color: "gray" },
-  in_progress: { label: "Drafting", color: "saddlebrown.8" },
-  complete: { label: "Post-Draft", color: "green.8" },
+  pre_draft: { label: "Pre-Draft", color: "gray", pillColor: "gray" },
+  in_progress: { label: "Drafting", color: "saddlebrown.8", pillColor: "saddlebrown" },
+  complete: { label: "Post-Draft", color: "green.8", pillColor: "green" },
 };
