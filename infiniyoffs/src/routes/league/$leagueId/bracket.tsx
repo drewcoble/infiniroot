@@ -203,7 +203,7 @@ function GroupsView({
     return <div className={bracketClasses.note}>Groups are set when the regular season ends.</div>;
   }
   return (
-    <Stack gap={20}>
+    <Stack gap={36}>
       {(note || bonusLine) && (
         <Stack gap={4}>
           {note && <div className={bracketClasses.note}>{note}</div>}
