@@ -1,5 +1,5 @@
 /* A group-stage group as a page section: header, the table in a card,
-   then a panel per week of its games. */
+   then a stack of game cards per week. */
 
 .section {
   display: flex;
@@ -92,32 +92,27 @@
   grid-column: 4;
 }
 
-/* Every week's games under the table: a column per week (--columns, up to
+/* Every week's games below the table: a column per week (--columns, up to
    4 - more weeks wrap to another row), spread edge to edge. Each week is
-   one panel - its label, then its games split by hairlines - so the games
-   read down a week rather than across. */
+   its label over a stack of game cards - tight within a week, a wider gap
+   between weeks so the games read down a week rather than across. */
 .games {
   display: grid;
   grid-template-columns: repeat(var(--columns), minmax(0, 180px));
   justify-content: space-between;
-  gap: 10px;
+  gap: 14px;
 }
 
 .weekLabel {
-  padding: 8px 10px 6px;
   font-size: 11px;
   text-align: center;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .week {
   display: flex;
   flex-direction: column;
+  gap: 6px;
   min-width: 0;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  overflow: hidden;
 }
 
 .tile {
@@ -125,11 +120,10 @@
   flex-direction: column;
   gap: 6px;
   padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   cursor: pointer;
-}
-
-.tile + .tile {
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
 }
 
 .line {
@@ -165,7 +159,7 @@
 }
 
 .pending {
-  padding: 10px;
+  padding: 8px 0;
   text-align: center;
   font-size: 14px;
   font-style: italic;

@@ -23,8 +23,8 @@ function Logo({ teamId, name, size }: { teamId: string; name: string; size: numb
 
 // One group as a page section under its own header: the table in a card
 // (record, then the season points that break a tied record) with its open
-// spots while the draft runs, then every week's games as a panel per week
-// below it - scores include the weekly bonus.
+// spots while the draft runs, then below it a stack of game cards per
+// week - scores include the weekly bonus.
 export function GroupSection({
   title,
   group,
