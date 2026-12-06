@@ -7,7 +7,7 @@ import { defaultRangeExtractor, useWindowVirtualizer, type Range } from "@tansta
 import { api } from "@infinidata/api";
 import type { Position } from "@shared/positionColors";
 import { GlassPlayerRow } from "../../../components/cards/GlassPlayerRow";
-import { GlassPositionFilter } from "../../../components/cards/GlassPositionFilter";
+import { GlassPositionFilter } from "@shared/glass/GlassPositionFilter";
 import { ALL_POSITIONS, useLeaguePositions } from "../../../lib/leaguePositions";
 import { GlassRosterSkeletonCard } from "../../../components/cards/GlassRosterCard";
 import { GlassSegmented } from "@shared/glass/GlassSegmented";

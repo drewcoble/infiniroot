@@ -43,6 +43,10 @@ const ANNOUNCE_MS = 5000;
 // *not* sharing its useFitScale "shrink everything to fit one screen, no
 // scrolling" treatment - a snake board can run to many more rounds than fit
 // legibly at any single scale, so it just scrolls instead.
+// The glass cards' top sheen, as a background image so a cell's color can
+// sit (and animate) underneath it.
+const GLASS_SHEEN = "linear-gradient(180deg, rgba(255,255,255,0.09) 0%, rgba(255,255,255,0.02) 100%)";
+
 export function SnakeDraftBoard({ seasonId }: SnakeDraftBoardProps) {
   // Same breakpoint/convention as MobileNomination.tsx and keepers.tsx.
   // The header/ticker/footer render entirely different (much more compact,
@@ -726,12 +730,15 @@ export function SnakeDraftBoard({ seasonId }: SnakeDraftBoardProps) {
                         minWidth: 152,
                         margin: "0 3px",
                         padding: "8px 9px",
-                        borderRadius: 8,
+                        borderRadius: 10,
                         boxSizing: "border-box",
-                        background: isOnClock
-                          ? "rgba(202,141,62,0.1)"
-                          : "rgba(255,255,255,0.025)",
-                        border: `1px solid ${isOnClock ? "rgba(202,141,62,0.45)" : "rgba(255,255,255,0.07)"}`,
+                        // Glass panes, like the app's cards.
+                        backgroundImage: GLASS_SHEEN,
+                        backgroundColor: isOnClock
+                          ? "rgba(202,141,62,0.14)"
+                          : "rgba(255,255,255,0.03)",
+                        border: `1px solid ${isOnClock ? "rgba(202,141,62,0.5)" : "rgba(255,255,255,0.12)"}`,
+                        boxShadow: "inset 0 1px 0 rgba(255,255,255,0.14)",
                       }}
                     >
                       <div
@@ -819,7 +826,7 @@ export function SnakeDraftBoard({ seasonId }: SnakeDraftBoardProps) {
                       flex: 1,
                       minWidth: 152,
                       margin: "0 3px",
-                      borderRadius: 8,
+                      borderRadius: 10,
                       padding: "7px 9px",
                       display: "flex",
                       flexDirection: "column",
@@ -832,8 +839,12 @@ export function SnakeDraftBoard({ seasonId }: SnakeDraftBoardProps) {
                     if (cell.isOnClock) {
                       cellStyle = {
                         ...base,
-                        background: "rgba(202,141,62,0.12)",
+                        // Saddlebrown glass - the sheen as an image so the
+                        // pulse below can animate the color under it.
+                        backgroundImage: GLASS_SHEEN,
+                        backgroundColor: "rgba(202,141,62,0.12)",
                         border: "1px solid #ca8d3e",
+                        boxShadow: "inset 0 1px 0 rgba(255,255,255,0.18)",
                         // background-color instead of the box-shadow this
                         // used to animate - box-shadow paints outside the
                         // border box even at 0 blur once you add spread,
@@ -851,7 +862,8 @@ export function SnakeDraftBoard({ seasonId }: SnakeDraftBoardProps) {
                     ) {
                       cellStyle = {
                         ...base,
-                        background: "rgba(90,160,111,0.07)",
+                        backgroundImage: GLASS_SHEEN,
+                        backgroundColor: "rgba(90,160,111,0.07)",
                         border: "1px solid rgba(90,160,111,0.45)",
                         // A single slow fade from a soft glow down to this
                         // resting tint - not the repeated 3x pulse this used
@@ -861,16 +873,24 @@ export function SnakeDraftBoard({ seasonId }: SnakeDraftBoardProps) {
                         animation: "snakeLandFlash 1.6s ease-out 1",
                       };
                     } else if (cell.pick || cell.isForfeited) {
+                      // A picked cell: a small glass tile tinted by the
+                      // player's position.
+                      const tint = cell.pick ? POS_COLORS[cell.pick.position] : undefined;
                       cellStyle = {
                         ...base,
-                        background: "rgba(255,255,255,0.035)",
-                        border: `1px solid ${cell.traded ? "rgba(224,185,104,0.28)" : "rgba(255,255,255,0.07)"}`,
+                        backgroundImage: GLASS_SHEEN,
+                        backgroundColor: tint ? `${tint}1c` : "rgba(255,255,255,0.035)",
+                        border: `1px solid ${cell.traded ? "rgba(224,185,104,0.4)" : tint ? `${tint}45` : "rgba(255,255,255,0.1)"}`,
+                        boxShadow: "inset 0 1px 0 rgba(255,255,255,0.12)",
                       };
                     } else {
+                      // An open pick: a recessed well, like the app's empty
+                      // roster slots.
                       cellStyle = {
                         ...base,
-                        background: "rgba(255,255,255,0.012)",
-                        border: `1px dashed ${cell.traded ? "rgba(224,185,104,0.28)" : "rgba(255,255,255,0.06)"}`,
+                        background: "rgba(0,0,0,0.22)",
+                        border: `1px ${cell.traded ? "dashed rgba(224,185,104,0.3)" : "solid rgba(0,0,0,0.3)"}`,
+                        boxShadow: "inset 0 2px 6px rgba(0,0,0,0.45), 0 1px 0 rgba(255,255,255,0.05)",
                       };
                     }
 

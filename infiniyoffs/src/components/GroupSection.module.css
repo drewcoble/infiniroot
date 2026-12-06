@@ -1,16 +1,11 @@
-/* A group-stage group as a page section: header, table, then each week's
-   games. Sections after the first get a rule above. */
+/* A group-stage group as a page section: header, the table in a card,
+   then a stack of game cards per week. */
 
 .section {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
   min-width: 0;
-}
-
-.section + .section {
-  padding-top: 20px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .header {
@@ -88,63 +83,6 @@
   color: rgba(248, 250, 252, 0.45);
 }
 
-/* Every week's games on one grid, so the scores line up down the group:
-   each week is its label, then a line per game. */
-.games {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: center;
-  column-gap: 8px;
-  row-gap: 6px;
-}
-
-.week,
-.game {
-  display: contents;
-}
-
-.weekLabel {
-  grid-column: 1 / -1;
-  margin-top: 8px;
-}
-
-.week:first-child .weekLabel {
-  margin-top: 0;
-}
-
-.side,
-.score {
-  font-size: 14px;
-}
-
-.side {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.sideRight {
-  flex-direction: row-reverse;
-  text-align: right;
-}
-
-.sideName {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 600;
-}
-
-.score {
-  font-family: var(--font-numeric);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  text-align: center;
-}
-
 /* W-L / points headers over the last two table columns. */
 .columnLabel {
   text-align: right;
@@ -154,7 +92,79 @@
   grid-column: 4;
 }
 
-.won {
+/* Every week's games below the table: a column per week (--columns) in one
+   row, spread edge to edge, scrolling sideways when they don't fit. The
+   row bleeds to the page edges so weeks scroll out from under the margin
+   rather than clipping at it, padded back so the first and last weeks
+   line up with the table. Each week is its label over a stack of game
+   cards - tight within a week, a wider gap between weeks so the games
+   read down a week rather than across. */
+.games {
+  display: grid;
+  grid-template-columns: repeat(var(--columns), minmax(104px, 180px));
+  justify-content: space-between;
+  gap: 6px 22px;
+  margin: 0 calc(-1 * var(--mantine-spacing-md));
+  padding: 0 var(--mantine-spacing-md);
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scroll-padding: 0 var(--mantine-spacing-md);
+  scrollbar-width: none;
+}
+
+.games::-webkit-scrollbar {
+  display: none;
+}
+
+.weekLabel {
+  font-size: 11px;
+  text-align: center;
+}
+
+.week {
+  scroll-snap-align: start;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  cursor: pointer;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.noLogo {
+  width: 26px;
+  height: 26px;
+}
+
+.tileScore {
+  font-family: var(--font-numeric);
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.mine .tileScore {
+  color: color-mix(in srgb, #8b4513 25%, #fff);
+}
+
+.won .tileScore {
   font-weight: 750;
 }
 
@@ -163,7 +173,8 @@
 }
 
 .pending {
-  grid-column: 1 / -1;
+  padding: 8px 0;
+  text-align: center;
   font-size: 14px;
   font-style: italic;
   color: rgba(248, 250, 252, 0.45);

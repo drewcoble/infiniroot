@@ -1,13 +1,14 @@
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { PointerEvent as ReactPointerEvent, ReactNode } from "react";
-import { ActionIcon, Box, Button, Drawer, Group } from "@mantine/core";
+import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from "react";
+import { ActionIcon, Box, Drawer } from "@mantine/core";
 import { useMediaQuery } from "@mantine/hooks";
 import type { Id } from "@infinidata/dataModel";
 import {
   BOTTOM_NAV_BOTTOM_OFFSET,
   BOTTOM_NAV_HEIGHT,
 } from "@shared/constants";
+import glass from "@shared/glass/GlassMatchupCard.module.css";
 
 // Shared chrome for the two mobile draft bottom sheets - auction's
 // MobileNomination (nominate/bid/assign) and snake/linear's
@@ -211,24 +212,17 @@ export function BottomSheet({ opened, onDismiss, children }: BottomSheetProps) {
           included - together with the finger, rather than just the handle/
           content sliding inside a background that stays put. */}
       <div
+        // Glass sheet surface (shared .sheet): the cards' sheen over a
+        // mostly-opaque page color - a full sheet reading through to the
+        // page looks murky over this much area, so it stays far less
+        // translucent than the cards.
+        className={glass.sheet}
         style={{
           display: "flex",
           flexDirection: "column",
           flex: 1,
           minHeight: 0,
-          borderTopLeftRadius: "var(--mantine-radius-xl)",
-          borderTopRightRadius: "var(--mantine-radius-xl)",
           overflow: "hidden",
-          // The "surface" shade Card/Popover use (dark-6 - see BottomNav's
-          // own comment on dark-5 vs dark-6) rather than BottomNav's lighter
-          // dark-5, and noticeably less transparent than BottomNav's own
-          // 65%/50% - a full sheet reading through to the page behind it
-          // looks murky over this much area, where BottomNav's translucency
-          // works at its own much smaller size.
-          background:
-            "light-dark(color-mix(in srgb, var(--mantine-color-body) 85%, transparent), color-mix(in srgb, var(--mantine-color-dark-6) 85%, transparent))",
-          backdropFilter: "blur(16px)",
-          WebkitBackdropFilter: "blur(16px)",
           transform: `translateY(${dragY}px)`,
           transition: dragY === 0 ? "transform 200ms ease" : "none",
         }}
@@ -245,14 +239,7 @@ export function BottomSheet({ opened, onDismiss, children }: BottomSheetProps) {
             cursor: "grab",
           }}
         >
-          <div
-            style={{
-              width: 36,
-              height: 4,
-              borderRadius: 999,
-              background: "var(--mantine-color-default-border)",
-            }}
-          />
+          <div className={glass.sheetHandle} />
         </div>
         <div
           style={{
@@ -278,24 +265,32 @@ interface TeamChipRowProps {
 // Wrapping row of team pills - tap a team directly rather than stepping
 // through them or picking from a dropdown. Shared by auction's nominating/
 // winning-team selectors and snake's "picking as" selector.
+// Glass team chips - the position filter chips' glass, the selected team
+// tinted saddlebrown (the app's "yours/chosen" color).
 export function TeamChipRow({ teams, selectedId, onSelect }: TeamChipRowProps) {
   return (
-    <Group gap={8} wrap="wrap">
+    <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
       {teams.map((team) => {
         const active = team.id === selectedId;
         return (
-          <Button
+          <button
             key={team.id ?? "__manual__"}
-            size="xs"
-            radius="xl"
-            variant={active ? "filled" : "default"}
-            {...(active ? { color: "saddlebrown" } : {})}
+            type="button"
+            className={`${glass.filterChip} ${active ? glass.filterChipSelected : ""}`}
+            style={
+              {
+                fontFamily: "var(--app-font-body)",
+                fontSize: 14,
+                "--pill-tint": "var(--mantine-color-saddlebrown-5)",
+              } as CSSProperties
+            }
+            aria-pressed={active}
             onClick={() => onSelect(team.id)}
           >
             {team.label}
-          </Button>
+          </button>
         );
       })}
-    </Group>
+    </div>
   );
 }

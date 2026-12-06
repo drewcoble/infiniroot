@@ -1,20 +1,6 @@
-import { Fragment, useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "convex/react";
-import {
-  ActionIcon,
-  Anchor,
-  Badge,
-  Box,
-  Card,
-  Center,
-  Group,
-  Loader,
-  SimpleGrid,
-  Stack,
-  Table,
-  Text,
-} from "@mantine/core";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { Center, Loader, Stack, Text } from "@mantine/core";
 import { api } from "@infinidata/api";
 import type { Doc, Id } from "@infinidata/dataModel";
 import { useRookieFpids } from "@shared-core/useRookieFpids";
@@ -26,9 +12,10 @@ import {
   scoringConfigFromSeason,
   type ScoringConfig,
 } from "./relevantPlayers";
-import { PositionFilterBar } from "./PositionFilterBar";
-import { RookieBadge } from "./RookieBadge";
-import { POSITION_FILTER_BAR_HEIGHT } from "./constants";
+import { GlassPositionFilter } from "./glass/GlassPositionFilter";
+import { pillStyle } from "./glass/pills";
+import glass from "./glass/GlassMatchupCard.module.css";
+import { PlayerHeadshot } from "./league/components/cards/PlayerHeadshot";
 
 const POSITIONS: readonly Position[] = ["QB", "RB", "WR", "TE", "DST", "K"];
 
@@ -46,7 +33,6 @@ interface InjuryReportProps {
   // header differs per mount (infinidraft's Draft Room adds its
   // MobileStatsRow, infinileague has nothing extra), so each route passes
   // its own correct value rather than this component guessing.
-  filterBarTop: number;
   // Each app's own player detail modal (infinidraft's PlayerDetailModal is
   // draft-specific - targets/avoids, draft values - so it can't live in
   // shared). Omitted = player names render as plain text, not links.
@@ -62,7 +48,6 @@ interface InjuryReportProps {
 export function InjuryReport({
   week,
   seasonId,
-  filterBarTop,
   renderPlayerDetail,
   renderExpandedExtra,
 }: InjuryReportProps) {
@@ -180,191 +165,123 @@ export function InjuryReport({
 
   return (
     <Stack gap="md" py="sm">
-      {/* Reserves space for PositionFilterBar's fixed mobile bar below,
-          which is pulled out of document flow - see
-          POSITION_FILTER_BAR_HEIGHT's comment for why this is a real
-          spacer element rather than a `pt` prop on this Stack (which
-          already sets `py`). */}
-      <Box hiddenFrom="sm" h={POSITION_FILTER_BAR_HEIGHT} />
-      <Group justify="space-between" align="center" wrap="wrap">
-        <PositionFilterBar
-          positions={activePositions}
-          selected={selectedPositions}
-          onChange={setSelectedPositions}
-          top={filterBarTop}
-        />
-        {!isLoading && (
-          <Text size="xs" c="dimmed">
-            {rows.length} currently injured
-          </Text>
-        )}
-      </Group>
+      <GlassPositionFilter
+        positions={activePositions}
+        selected={selectedPositions}
+        onChange={setSelectedPositions}
+      />
+      {!isLoading && (
+        <span className={glass.sectionLabel}>{rows.length} currently injured</span>
+      )}
 
-      <Card padding={0}>
-        {isLoading ? (
-          <Center py="xl">
-            <Loader />
-          </Center>
-        ) : rows.length === 0 ? (
-          <Text c="dimmed" p="md">
-            No currently-injured players for the selected position(s).
-          </Text>
-        ) : (
-          <Table.ScrollContainer minWidth={360}>
-            <Table highlightOnHover verticalSpacing={4}>
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th miw={60}>Pos</Table.Th>
-                  <Table.Th miw={140}>Player</Table.Th>
-                  <Table.Th>Status</Table.Th>
-                  <Table.Th>Team</Table.Th>
-                  <Table.Th />
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {rows.map(({ injury, player }) => {
-                  const isExpanded = expandedIds.has(injury._id);
-                  return (
-                    <Fragment key={injury._id}>
-                      {/* Type/Prob. of Playing/Comment moved into an
-                        expandable detail row below instead of 3 more
-                        columns - those pushed this table well past mobile
-                        widths for info that's secondary to who's hurt and
-                        how badly. */}
-                      <Table.Tr
-                        onClick={() => toggleExpanded(injury._id)}
-                        style={{ cursor: "pointer" }}
-                      >
-                        <Table.Td>
-                          <Badge
-                            size="sm"
-                            color={POSITION_COLORS[player.position]}
-                            variant="light"
-                          >
-                            {player.position}
-                          </Badge>
-                        </Table.Td>
-                        <Table.Td>
-                          <Group gap={6} wrap="nowrap">
-                            {renderPlayerDetail ? (
-                              <Anchor
-                                component="button"
-                                type="button"
-                                size="sm"
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  setSelectedFpid(injury.fpid);
-                                }}
-                              >
-                                {player.name}
-                              </Anchor>
-                            ) : (
-                              <Text size="sm">{player.name}</Text>
-                            )}
-                            {rookieFpids.has(player.fpid) && <RookieBadge />}
-                          </Group>
-                        </Table.Td>
-                        <Table.Td>
-                          {/* Abbreviated (statusShort - "Q"/"O"/"D"/etc,
-                              already computed server-side, see
-                              convex/sleeper/projections.ts's
-                              INJURY_STATUS_SHORT) rather than the full word,
-                              to keep this compact/mobile-condensed column
-                              narrow - injuryColor still keys off the full
-                              `status` string, whose substring matching
-                              ("QUESTIONABLE", "OUT", etc.) wouldn't
-                              recognize the abbreviation. The full word is
-                              in the expanded row below (a hover-only
-                              tooltip wouldn't help touch/mobile users, the
-                              actual audience this table's condensed for). */}
-                          <Badge
-                            size="sm"
-                            color={injuryColor(injury.status)}
-                            variant="light"
-                          >
-                            {injury.statusShort}
-                          </Badge>
-                        </Table.Td>
-                        <Table.Td>{player.team ?? "—"}</Table.Td>
-                        <Table.Td>
-                          <ActionIcon
-                            variant="subtle"
-                            color="gray"
-                            aria-label={
-                              isExpanded ? "Hide details" : "Show details"
-                            }
-                          >
-                            {isExpanded ? (
-                              <ChevronUp size={16} />
-                            ) : (
-                              <ChevronDown size={16} />
-                            )}
-                          </ActionIcon>
-                        </Table.Td>
-                      </Table.Tr>
-                      {isExpanded && (
-                        <Table.Tr>
-                          <Table.Td colSpan={5}>
-                            <SimpleGrid cols={2} spacing="md" py={4}>
-                              <Stack gap={4}>
-                                <Group gap={6}>
-                                  <Text size="xs" fw={600} c="dimmed">
-                                    Status:
-                                  </Text>
-                                  <Text size="xs">{injury.status}</Text>
-                                </Group>
-                                <Group gap={6}>
-                                  <Text size="xs" fw={600} c="dimmed">
-                                    Type:
-                                  </Text>
-                                  <Text size="xs">
-                                    {injury.injuryType || "—"}
-                                  </Text>
-                                </Group>
-                              </Stack>
-                              <Stack gap={4}>
-                                <Group gap={6}>
-                                  <Text size="xs" fw={600} c="dimmed">
-                                    Prob. of playing:
-                                  </Text>
-                                  <Text size="xs">
-                                    {injury.probabilityOfPlaying !== null
-                                      ? `${Math.round(injury.probabilityOfPlaying * 100)}%`
-                                      : "—"}
-                                  </Text>
-                                </Group>
-                                <Group gap={6} wrap="nowrap">
-                                  <Text
-                                    size="xs"
-                                    fw={600}
-                                    c="dimmed"
-                                    style={{ flexShrink: 0 }}
-                                  >
-                                    Comment:
-                                  </Text>
-                                  <Text
-                                    size="xs"
-                                    c="dimmed"
-                                    truncate
-                                    style={{ flex: 1, minWidth: 0 }}
-                                  >
-                                    {injury.comment || "—"}
-                                  </Text>
-                                </Group>
-                              </Stack>
-                            </SimpleGrid>
-                            {renderExpandedExtra?.({ injury, player })}
-                          </Table.Td>
-                        </Table.Tr>
-                      )}
-                    </Fragment>
-                  );
-                })}
-              </Table.Tbody>
-            </Table>
-          </Table.ScrollContainer>
-        )}
-      </Card>
+      {isLoading ? (
+        <Center py="xl">
+          <Loader />
+        </Center>
+      ) : rows.length === 0 ? (
+        <Text c="dimmed" ta="center" py="lg">
+          No currently-injured players for these positions.
+        </Text>
+      ) : (
+        <Stack gap={8}>
+          {rows.map(({ injury, player }) => {
+            const isExpanded = expandedIds.has(injury._id);
+            // Only when it's actually in doubt - "0% to play" on everyone
+            // who's out is noise.
+            const chance =
+              injury.probabilityOfPlaying !== null &&
+              injury.probabilityOfPlaying > 0 &&
+              injury.probabilityOfPlaying < 1
+                ? `${Math.round(injury.probabilityOfPlaying * 100)}% to play`
+                : "";
+            return (
+              // Glass player card: who's hurt and how badly up top; tap for
+              // the type, comment and (per app) more, inside the card.
+              <div
+                key={injury._id}
+                role="button"
+                tabIndex={0}
+                aria-expanded={isExpanded}
+                aria-label={`${player.name}, ${player.position}, ${player.team ?? "free agent"}, ${injury.status}`}
+                onClick={() => toggleExpanded(injury._id)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    toggleExpanded(injury._id);
+                  }
+                }}
+                className={`${glass.card} ${glass.wide} ${glass.playerRow} ${glass.withHeadshot}`}
+                style={{
+                  cursor: "pointer",
+                  ...(isExpanded
+                    ? {
+                        gridTemplateAreas:
+                          '"photo name name points" "photo detail proj proj" "meter meter meter meter"',
+                      }
+                    : {}),
+                }}
+              >
+                <PlayerHeadshot fpid={player.fpid} position={player.position} team={player.team} />
+                <div className={glass.wideName} style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+                  <span className={glass.name} style={{ minWidth: 0 }}>
+                    {player.name}
+                  </span>
+                  {rookieFpids.has(player.fpid) && (
+                    <span className={`${glass.pill} ${glass.nameBadge}`} style={pillStyle("grape")}>
+                      R
+                    </span>
+                  )}
+                </div>
+                <div className={glass.widePoints}>
+                  {/* Abbreviated status ("Q"/"O"/"IR") keeps this column
+                      narrow; injuryColor keys off the full status, which
+                      the expanded detail spells out. */}
+                  <span className={glass.pill} style={pillStyle(injuryColor(injury.status))}>
+                    {injury.statusShort}
+                  </span>
+                </div>
+                <div className={glass.wideDetail}>
+                  <span className={glass.pill} style={pillStyle(POSITION_COLORS[player.position])}>
+                    {player.position}
+                  </span>
+                  <span className={`${glass.gameLine} ${glass.wideGameLine}`}>
+                    <span className={glass.gameLineText}>
+                      {[player.team, injury.injuryType].filter(Boolean).join(" · ")}
+                    </span>
+                  </span>
+                </div>
+                <div className={glass.wideProj}>{chance}</div>
+                {isExpanded && (
+                  <div
+                    style={{ gridArea: "meter", display: "flex", flexDirection: "column", gap: 8, marginTop: 6 }}
+                    onClick={(event) => event.stopPropagation()}
+                  >
+                    <span
+                      className={glass.gameLineText}
+                      style={{ whiteSpace: "normal", fontSize: 13, color: "rgba(248, 250, 252, 0.72)" }}
+                    >
+                      {injury.status}
+                      {injury.comment ? ` - ${injury.comment}` : ""}
+                    </span>
+                    {renderExpandedExtra?.({ injury, player })}
+                    {renderPlayerDetail && (
+                      <div className={glass.actionRow}>
+                        <button
+                          type="button"
+                          className={glass.actionButton}
+                          onClick={() => setSelectedFpid(injury.fpid)}
+                        >
+                          Player details
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </Stack>
+      )}
 
       {renderPlayerDetail?.({
         fpid: selectedFpid,

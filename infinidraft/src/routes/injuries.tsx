@@ -1,7 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Stack } from "@mantine/core";
 import { InjuryReport } from "@shared/InjuryReport";
-import { MOBILE_HEADER_HEIGHT } from "@shared/constants";
 import { PageContainer } from "@shared/PageContainer";
 import { WEEK } from "../constants/general";
 import { AppHeader } from "../components/AppHeader";
@@ -22,7 +21,6 @@ function InjuriesRoute() {
         <InjuryReport
           week={WEEK}
           seasonId={undefined}
-          filterBarTop={MOBILE_HEADER_HEIGHT}
           renderPlayerDetail={(props) => (
             <PlayerDetailModal {...props} week={WEEK} seasonId={undefined} />
           )}

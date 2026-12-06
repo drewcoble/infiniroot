@@ -44,9 +44,12 @@ import {
 } from "@shared/league/lib/liveGames";
 import type { RosVorRow, TeamRosterRow } from "@shared/league/types/season";
 import { LeagueMatchups } from "../../../components/LeagueMatchups";
+import keyClasses from "../../../components/KeyGame.module.css";
+import { KeyLegend } from "../../../components/KeyLegend";
 import { TeamRow } from "../../../components/TeamRow";
 import { currentInput, lastFormatWeek } from "../../../lib/engineInput";
 import { useSeasonData } from "../../../lib/seasonData";
+import { useKeyGames } from "../../../lib/useOdds";
 import { useMySeasons } from "../../../hooks/useMySeasons";
 import {
   isRumbleWeek,
@@ -201,6 +204,8 @@ function MatchupPage() {
       ? weekPairings(data, format, isCustom, state, Number(week))
       : undefined;
   const pairing = pairings?.find((p) => p.teamAId === teamAId || p.teamBId === teamAId);
+  const keyGames = useKeyGames();
+  const isKeyGame = pairing?.gameId !== undefined && keyGames.has(pairing.gameId);
   const flipped = pairing !== undefined && pairing.teamBId === teamAId;
   const autoOpponentId = pairing ? (flipped ? pairing.teamAId : pairing.teamBId) : null;
   const [bonusA, bonusB] = pairing
@@ -416,6 +421,7 @@ function MatchupPage() {
             weekComplete={weekComplete}
             weekRankByFpid={weekRankByFpid}
             refreshMs={refreshMs}
+            keyGames={keyGames}
           />
         ))
       ) : teamAId === null && rumbleWeek ? (
@@ -449,26 +455,29 @@ function MatchupPage() {
             />
           )}
 
-          <GlassMatchupHeader
-            teamA={
-              teamARoster.rows === undefined
-                ? "loading"
-                : headerTeam(teamAId, teamAName, teamARoster.rows, actualA, projA, bonusA)
-            }
-            teamB={
-              opponentPending || (teamBId !== null && teamBRoster.rows === undefined)
-                ? "loading"
-                : teamBId !== null
-                  ? headerTeam(teamBId, opponentName, teamBRoster.rows, actualB, projB, bonusB)
-                  : null
-            }
-            winProbA={matchupReady ? winProbA : null}
-            result={
-              weekComplete && matchupReady
-                ? matchupResult(teamAName, actualA, opponentName, actualB)
-                : undefined
-            }
-          />
+          {isKeyGame && <KeyLegend />}
+          <div className={isKeyGame ? keyClasses.card : undefined}>
+            <GlassMatchupHeader
+              teamA={
+                teamARoster.rows === undefined
+                  ? "loading"
+                  : headerTeam(teamAId, teamAName, teamARoster.rows, actualA, projA, bonusA)
+              }
+              teamB={
+                opponentPending || (teamBId !== null && teamBRoster.rows === undefined)
+                  ? "loading"
+                  : teamBId !== null
+                    ? headerTeam(teamBId, opponentName, teamBRoster.rows, actualB, projB, bonusB)
+                    : null
+              }
+              winProbA={matchupReady ? winProbA : null}
+              result={
+                weekComplete && matchupReady
+                  ? matchupResult(teamAName, actualA, opponentName, actualB)
+                  : undefined
+              }
+            />
+          </div>
           {rumbleRanks && (
             <Stack gap={8}>
               {rumbleRanks.map((entry, index) => {

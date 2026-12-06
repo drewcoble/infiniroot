@@ -3,6 +3,7 @@ import { Text } from "@mantine/core";
 import type { Id } from "@infinidata/dataModel";
 import { MyTeamTab } from "../../../pages/DraftRoom/MyTeamTab";
 import { useSelfTeam } from "../../../hooks/useSelfTeam";
+import { GlassSkeletonList } from "../../../components/cards/GlassSkeletonList";
 
 export const Route = createFileRoute("/league/$leagueId/myTeam")({
   component: MyTeamRouteLeaf,
@@ -22,7 +23,7 @@ function MyTeamRouteLeaf() {
     );
   }
   if (!selfTeamResult) {
-    return null;
+    return <GlassSkeletonList />;
   }
   if (!selfTeamResult.selfTeam) {
     return (

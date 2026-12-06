@@ -270,19 +270,23 @@ export function PlayerBar({
               overflow: "clip",
               position: "relative",
               transition: "width 150ms ease, opacity 150ms ease",
-              backgroundColor: style.backgroundColor,
+              // Glass, one neutral tint - position lives in the section
+              // header, so the bar's color never competes with the
+              // consistency outline.
+              background: style.background,
+              border: "1px solid rgba(255, 255, 255, 0.14)",
               opacity: isNominated
                 ? 1
                 : hovered
                   ? Math.max(style.opacity, HOVER_OPACITY_FLOOR)
                   : style.opacity,
               outline: style.outline,
-              borderRadius: "var(--mantine-radius-lg)",
+              borderRadius: 12,
               outlineOffset: 1.5,
               cursor: "pointer",
               boxShadow: isNominated
                 ? "0 0 0 2px var(--mantine-color-yellow-4), 0 0 10px 3px var(--mantine-color-yellow-6)"
-                : undefined,
+                : "inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 2px 6px rgba(0, 0, 0, 0.25)",
             }}
           >
             {renderRow(!hovered)}

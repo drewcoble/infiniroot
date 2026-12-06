@@ -6,10 +6,13 @@ import type { WeekGame } from "@shared/league/lib/liveGames";
 import type { StandingsRow } from "@shared/league/types/season";
 import { useWeekLineups } from "../hooks/useWeekLineups";
 import type { WeekPairing } from "../lib/weekPairings";
+import keyClasses from "./KeyGame.module.css";
+import { KeyLegend } from "./KeyLegend";
 
 // Every matchup in the league for one week - infinileague's League view,
 // with the pairings from the league's own format. One score card per
-// game, your own first; tapping one opens it in the Mine view.
+// game, your own first, key group games in burlywood (with the legend
+// above); tapping one opens it in the Mine view.
 export function LeagueMatchups({
   leagueId,
   leagueName,
@@ -22,6 +25,7 @@ export function LeagueMatchups({
   weekComplete,
   weekRankByFpid,
   refreshMs,
+  keyGames,
 }: {
   leagueId: string;
   leagueName: string;
@@ -34,6 +38,7 @@ export function LeagueMatchups({
   weekComplete: boolean;
   weekRankByFpid: Map<number, number>;
   refreshMs: number | null;
+  keyGames: ReadonlySet<string>;
 }) {
   const { lineups, error } = useWeekLineups(leagueId, week, refreshMs);
   if (error) return <Alert color="red"><ErrorMessage message={error} /></Alert>;
@@ -80,30 +85,34 @@ export function LeagueMatchups({
     };
   };
 
+  const anyKey = ordered.some(({ gameId }) => gameId !== undefined && keyGames.has(gameId));
   return (
     <Stack gap="sm">
-      {ordered.map(({ teamAId, teamBId, label, bonus }) => {
+      {anyKey && <KeyLegend />}
+      {ordered.map(({ teamAId, teamBId, label, bonus, gameId }) => {
         const teamA = side(teamAId, bonus[0]);
         const teamB = side(teamBId, bonus[1]);
+        const isKey = gameId !== undefined && keyGames.has(gameId);
         return (
-          <MatchupScoreCard
-            key={`${teamAId}:${teamBId}`}
-            leagueId={leagueId}
-            search={{
-              ...(isSelf(teamAId) ? {} : { team: teamAId }),
-              ...(week !== currentWeek ? { week: Number(week) } : {}),
-            }}
-            title={label ? `${leagueName} · ${label}` : leagueName}
-            ariaLabel={`${teamA.name} vs. ${teamB.name}`}
-            week={week}
-            teamA={teamA}
-            teamB={teamB}
-            gamesByTeam={gamesByTeam}
-            now={now}
-            weekComplete={weekComplete}
-            weekRankByFpid={weekRankByFpid}
-            headToHead
-          />
+          <div key={`${teamAId}:${teamBId}`} className={isKey ? keyClasses.card : undefined}>
+            <MatchupScoreCard
+              leagueId={leagueId}
+              search={{
+                ...(isSelf(teamAId) ? {} : { team: teamAId }),
+                ...(week !== currentWeek ? { week: Number(week) } : {}),
+              }}
+              title={label ? `${leagueName} · ${label}` : leagueName}
+              ariaLabel={`${teamA.name} vs. ${teamB.name}`}
+              week={week}
+              teamA={teamA}
+              teamB={teamB}
+              gamesByTeam={gamesByTeam}
+              now={now}
+              weekComplete={weekComplete}
+              weekRankByFpid={weekRankByFpid}
+              headToHead
+            />
+          </div>
         );
       })}
     </Stack>

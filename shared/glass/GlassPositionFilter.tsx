@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 import { positionColorOrDefault, type Position } from "@shared/positionColors";
-import classes from "@shared/glass/GlassMatchupCard.module.css";
+import classes from "./GlassMatchupCard.module.css";
 
 // Players board position filter: a row of glass chips that sticks just under
 // the header while the list scrolls (no bar behind it - each chip carries
@@ -15,10 +15,18 @@ export function GlassPositionFilter({
   positions,
   selected,
   onChange,
+  mobileStickyOffset = 0,
+  sticky = true,
 }: {
   positions: readonly Position[];
   selected: Position[];
   onChange: (positions: Position[]) => void;
+  // Extra px to stick below on mobile, for a bar docked under the header
+  // (infinidraft's live-auction stats row).
+  mobileStickyOffset?: number;
+  // Off inside something that scrolls on its own (a bottom sheet), where
+  // sticking to the page's header offset makes no sense.
+  sticky?: boolean;
 }) {
   const allSelected = positions.every((position) => selected.includes(position));
 
@@ -34,7 +42,19 @@ export function GlassPositionFilter({
   };
 
   return (
-    <div className={classes.filterRow} role="group" aria-label="Filter by position">
+    <div
+      className={classes.filterRow}
+      role="group"
+      aria-label="Filter by position"
+      style={
+        {
+          ...(mobileStickyOffset
+            ? { "--filter-row-mobile-offset": `${mobileStickyOffset}px` }
+            : {}),
+          ...(sticky ? {} : { position: "static" }),
+        } as CSSProperties
+      }
+    >
       <button
         type="button"
         className={`${classes.filterChip} ${allSelected ? classes.filterChipSelected : ""}`}

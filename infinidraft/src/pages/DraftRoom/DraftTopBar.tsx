@@ -1,4 +1,4 @@
-import { Box, SimpleGrid, Stack } from "@mantine/core";
+import { Box, Stack } from "@mantine/core";
 import { useMutation, useQuery } from "convex/react";
 import { useMemo, useState } from "react";
 import { api } from "@infinidata/api";
@@ -30,7 +30,7 @@ import {
 import { MobileNomination } from "./components/MobileNomination";
 import { MobileStatsRow } from "./components/MobileStatsRow";
 import { NominationPanel } from "./components/NominationPanel";
-import { StatTile } from "./components/StatTile";
+import { StatGroups } from "@shared/glass/StatGroups";
 import { getErrorMessage } from "@shared/errors";
 
 interface DraftTopBarProps {
@@ -484,35 +484,30 @@ export function DraftTopBar({ seasonId, selfTeamId }: DraftTopBarProps) {
             actionError={actionError}
             onSelectPlayer={setSelectedFpid}
           />
-          <SimpleGrid cols={1} spacing="sm">
-            <StatTile label="Remaining" value={`$${stats.remaining}`} />
-            <StatTile
-              label="Max Bid"
-              value={`$${Math.max(stats.maxBid, 0)}`}
-            />
-            {stats.planSafe !== null && (
-              <StatTile
-                label="Budget +/-"
-                value={
-                  stats.planSafe > 0
-                    ? `+$${stats.planSafe}`
-                    : `-$${Math.abs(stats.planSafe)}`
-                }
-                valueColor={
-                  stats.planSafe > 0
-                    ? "green"
-                    : stats.planSafe < 0
-                      ? "red"
-                      : "inherit"
-                }
-              />
-            )}
-            <StatTile label="Empty Spots" value={stats.openSlots.toString()} />
-            <StatTile
-              label="Per Open Slot"
-              value={`$${stats.perOpenSlot.toFixed(1)}`}
-            />
-          </SimpleGrid>
+          <StatGroups
+            groups={[
+              {
+                label: "My budget",
+                items: [
+                  { label: "Remaining", value: `$${stats.remaining}` },
+                  { label: "Max bid", value: `$${Math.max(stats.maxBid, 0)}` },
+                  ...(stats.planSafe !== null
+                    ? [
+                        {
+                          label: "Budget +/-",
+                          value:
+                            stats.planSafe > 0
+                              ? `+$${stats.planSafe}`
+                              : `-$${Math.abs(stats.planSafe)}`,
+                        },
+                      ]
+                    : []),
+                  { label: "Empty spots", value: stats.openSlots.toString() },
+                  { label: "Per open slot", value: `$${stats.perOpenSlot.toFixed(1)}` },
+                ],
+              },
+            ]}
+          />
         </Stack>
       </Box>
 

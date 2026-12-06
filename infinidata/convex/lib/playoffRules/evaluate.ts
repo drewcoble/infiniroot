@@ -48,6 +48,11 @@ export interface SeasonInput {
   // every starter's game over - so its games settle as soon as both
   // teams are done, not when the week rolls over.
   doneWeeks?: Record<string, number[]> | undefined;
+  // Advance group stages from their tables as they stand, before their
+  // games are done, and pick wildcards on the points so far - the "if the
+  // groups ended today" picture for the stages after. Only once every
+  // group is formed.
+  provisionalGroups?: boolean | undefined;
 }
 
 export interface Standing {
@@ -463,7 +468,10 @@ function resolveSource(ctx: Ctx, source: TeamSource): string[] | null {
       const pools = source.stageIds.map((id) => ctx.stages[id]?.eliminated ?? null);
       if (pools.some((pool) => pool === null)) return null;
       const pool = pools.flatMap((p) => p!);
-      if (doneThrough(ctx.input, pool) < source.toWeek) return null;
+      // Provisional groups: the points so far.
+      if (!ctx.input.provisionalGroups && doneThrough(ctx.input, pool) < source.toWeek) {
+        return null;
+      }
       const ranked = rank(
         pool,
         [{ kind: "pointsFor", fromWeek: source.fromWeek, toWeek: source.toWeek }],
@@ -653,7 +661,8 @@ function evaluateGroups(ctx: Ctx, stage: GroupStage): StageResult {
       ? matchupDraftGroups(ctx, stage.formation, entrants)
       : { groups: serpentineGroups(stage, entrants), draft: undefined };
 
-  let settled = formed.draft === undefined || formed.draft.phase === "done";
+  const formedFully = formed.draft === undefined || formed.draft.phase === "done";
+  let settled = formedFully;
   // Hand-set groups aren't done while a week is still to be set.
   if (manual) {
     settled = formed.groups.every(
@@ -700,11 +709,12 @@ function evaluateGroups(ctx: Ctx, stage: GroupStage): StageResult {
     return { headId: group.headId, teamIds: group.teamIds, table, games };
   });
 
-  const advancers = settled
-    ? groups.flatMap((group) =>
-        group.table.slice(0, stage.advancePerGroup).map((row) => row.teamId),
-      )
-    : null;
+  const advancers =
+    settled || (ctx.input.provisionalGroups && formedFully)
+      ? groups.flatMap((group) =>
+          group.table.slice(0, stage.advancePerGroup).map((row) => row.teamId),
+        )
+      : null;
   return {
     stageId: stage.id,
     entrants,

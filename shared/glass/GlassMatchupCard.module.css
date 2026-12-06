@@ -1690,7 +1690,7 @@
 
 @media (max-width: 47.99em) {
   .filterRow {
-    top: calc(53px + 6px + env(safe-area-inset-top));
+    top: calc(53px + 6px + var(--filter-row-mobile-offset, 0px) + env(safe-area-inset-top));
   }
 }
 
@@ -2371,4 +2371,149 @@
   font-variant-numeric: tabular-nums;
   font-family: var(--font-numeric);
   font-weight: var(--font-numeric-weight);
+}
+
+/* --- Glass search field (GlassSearch) ---------------------------------- */
+
+/* The segmented control's recessed track, with a search icon and a bare
+   input in it. */
+.search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 42px;
+  padding: 0 12px;
+  border-radius: 16px;
+  background: rgba(0, 0, 0, 0.22);
+  border: 1px solid rgba(0, 0, 0, 0.3);
+  box-shadow:
+    inset 0 2px 6px rgba(0, 0, 0, 0.45),
+    0 1px 0 rgba(255, 255, 255, 0.07);
+  color: rgba(248, 250, 252, 0.55);
+}
+
+.search:focus-within {
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.searchInput {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: #f8fafc;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.searchInput::placeholder {
+  color: rgba(248, 250, 252, 0.45);
+}
+
+.searchClear {
+  display: inline-flex;
+  padding: 4px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+/* GlassSearch draws its own clear button. */
+.searchInput::-webkit-search-cancel-button {
+  display: none;
+}
+
+/* --- Detail card actions (infinidraft's Target / Avoid / Nominate) ------ */
+
+/* A row of equal-width glass buttons along the bottom of a detail card. */
+.actionRow {
+  display: flex;
+  gap: 8px;
+}
+
+/* The close button's glass, as a labeled rounded rectangle. A tinted
+   variant (--pill-tint, like .filterChipSelected) marks the selected tag
+   or the primary action. */
+.actionButton {
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 10px;
+  border-radius: 12px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 650;
+  white-space: nowrap;
+  color: #f8fafc;
+  cursor: pointer;
+  outline: none;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.025) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.17);
+  transition:
+    background 160ms ease,
+    border-color 160ms ease;
+}
+
+.actionButtonTinted {
+  color: var(--chip-text, #f8fafc);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.02) 100%),
+    color-mix(in srgb, var(--pill-tint) 42%, transparent);
+  border-color: color-mix(in srgb, var(--pill-tint) 55%, rgba(255, 255, 255, 0.15));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+
+.actionButton:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .actionButton:focus-visible {
+    outline: 2px solid rgba(96, 165, 250, 0.95);
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .actionButton {
+    transition: none;
+  }
+}
+
+/* --- Glass bottom sheet (infinidraft's nominate / pick sheets) ---------- */
+
+/* The detail card's floating glass, docked to the bottom: the cards' sheen
+   over a translucent page color, blurred, rounded on top only. */
+.sheet {
+  color: #f8fafc;
+  background:
+    linear-gradient(150deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.025) 100%),
+    color-mix(in srgb, var(--mantine-color-body) 86%, transparent);
+  backdrop-filter: blur(20px) saturate(130%);
+  -webkit-backdrop-filter: blur(20px) saturate(130%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-bottom: none;
+  border-radius: 22px 22px 0 0;
+  box-shadow:
+    0 -12px 40px rgba(0, 0, 0, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+.sheetHandle {
+  width: 36px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.28);
 }

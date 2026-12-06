@@ -1,14 +1,8 @@
-import { type ReactNode } from "react";
-import {
-  Card,
-  Badge,
-  Button,
-  Collapse,
-  Group,
-  Stack,
-  Text,
-  UnstyledButton,
-} from "@mantine/core";
+import { type CSSProperties, type ReactNode } from "react";
+import { Collapse, Group, Stack, Text, UnstyledButton } from "@mantine/core";
+import { StatGroups } from "@shared/glass/StatGroups";
+import { pillStyle } from "@shared/glass/pills";
+import glass from "@shared/glass/GlassMatchupCard.module.css";
 import { useDisclosure } from "@mantine/hooks";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import type { OverspendBehavior } from "../../types";
@@ -55,14 +49,12 @@ function CollapsibleCard({
 }) {
   const [opened, { toggle }] = useDisclosure(false);
   return (
-    <Card padding="md">
-      <Stack gap={8}>
+    <div className={glass.card} style={{ padding: 14 }}>
+      <Stack gap={opened ? 10 : 0}>
         <UnstyledButton onClick={toggle} aria-expanded={opened}>
           <Group justify="space-between" wrap="nowrap">
             <Group gap={6} wrap="nowrap">
-              <Text size="sm" fw={500} tt="uppercase" c="dimmed">
-                {title}
-              </Text>
+              <span className={glass.sectionLabel}>{title}</span>
               {titleExtra}
             </Group>
             {opened ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
@@ -72,7 +64,31 @@ function CollapsibleCard({
           <Stack gap={8}>{children}</Stack>
         </Collapse>
       </Stack>
-    </Card>
+    </div>
+  );
+}
+
+// One choice in a collapsible card's list - glass, the chosen one tinted
+// saddlebrown.
+function OptionButton({
+  selected,
+  onClick,
+  children,
+}: {
+  selected: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      className={`${glass.actionButton} ${selected ? glass.actionButtonTinted : ""}`}
+      style={{ width: "100%", "--pill-tint": "var(--mantine-color-saddlebrown-6)" } as CSSProperties}
+      aria-pressed={selected}
+      onClick={onClick}
+    >
+      {children}
+    </button>
   );
 }
 
@@ -116,14 +132,13 @@ export function BudgetSidePanel({
       {showPresets && (
         <CollapsibleCard title="Starter Budgets">
           {presets.map((preset) => (
-            <Button
+            <OptionButton
               key={preset.value}
-              variant={preset.value === activePreset ? "filled" : "default"}
-              fullWidth
+              selected={preset.value === activePreset}
               onClick={() => onApplyPreset(preset.value)}
             >
               {preset.label}
-            </Button>
+            </OptionButton>
           ))}
           <Text size="xs" c="dimmed">
             {selectedPreset
@@ -136,20 +151,19 @@ export function BudgetSidePanel({
       <CollapsibleCard
         title="Auto Adjustments"
         titleExtra={
-          <Badge variant="light" color="gray" size="sm">
+          <span className={`${glass.pill} ${glass.nameBadge}`} style={pillStyle("gray")}>
             {overspendSummary(overspendBehavior)}
-          </Badge>
+          </span>
         }
       >
         {OVERSPEND_OPTIONS.map((option) => (
-          <Button
+          <OptionButton
             key={option.value}
-            variant={option.value === overspendBehavior ? "filled" : "default"}
-            fullWidth
+            selected={option.value === overspendBehavior}
             onClick={() => onOverspendChange(option.value)}
           >
             {option.label}
-          </Button>
+          </OptionButton>
         ))}
         {selectedOverspend && (
           <Text size="xs" c="dimmed">
@@ -158,37 +172,19 @@ export function BudgetSidePanel({
         )}
       </CollapsibleCard>
 
-      <Card padding="md">
-        <Stack gap={6}>
-          <Text size="sm" fw={500} tt="uppercase" c="dimmed">
-            Sanity checks
-          </Text>
-          <Group justify="space-between">
-            <Text size="sm" c="dimmed">
-              $ per starter
-            </Text>
-            <Text size="sm">${perStarter.toFixed(1)}</Text>
-          </Group>
-          <Group justify="space-between">
-            <Text size="sm" c="dimmed">
-              $ per bench player
-            </Text>
-            <Text size="sm">${perBench.toFixed(1)}</Text>
-          </Group>
-          <Group justify="space-between">
-            <Text size="sm" c="dimmed">
-              Top three slots
-            </Text>
-            <Text size="sm">{topThreePct}% of cap</Text>
-          </Group>
-          <Group justify="space-between">
-            <Text size="sm" c="dimmed">
-              $1 available for every slot
-            </Text>
-            <Text size="sm">{everySlotHasADollar ? "yes" : "no"}</Text>
-          </Group>
-        </Stack>
-      </Card>
+      <StatGroups
+        groups={[
+          {
+            label: "Sanity checks",
+            items: [
+              { label: "Per starter", value: `$${perStarter.toFixed(1)}` },
+              { label: "Per bench player", value: `$${perBench.toFixed(1)}` },
+              { label: "Top three slots", value: `${topThreePct}% of cap` },
+              { label: "$1 for every slot", value: everySlotHasADollar ? "Yes" : "No" },
+            ],
+          },
+        ]}
+      />
     </Stack>
   );
 }

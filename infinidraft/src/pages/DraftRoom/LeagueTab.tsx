@@ -1,21 +1,14 @@
-import {
-  ActionIcon,
-  Badge,
-  Card,
-  Divider,
-  Group,
-  Progress,
-  SimpleGrid,
-  Stack,
-  Text,
-} from "@mantine/core";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { SimpleGrid, Stack, Text } from "@mantine/core";
+import { ChevronDown, Trash2 } from "lucide-react";
+import { TeamLogo } from "@shared/glass/TeamLogo";
+import { pillStyle, rankPillStyle } from "@shared/glass/pills";
+import glass from "@shared/glass/GlassMatchupCard.module.css";
 import { useMutation, useQuery } from "convex/react";
 import { useMemo, useState } from "react";
 import { api } from "@infinidata/api";
 import type { Doc, Id } from "@infinidata/dataModel";
 import { PlayerDetailModal } from "../../components/PlayerDetailModal";
-import { TeamSlotDetail } from "../../components/TeamSlotDetail";
+import { useRookieFpids } from "../../hooks/useRookieFpids";
 import {
   pointsForScoringConfig,
   scoringConfigFromSeason,
@@ -33,6 +26,7 @@ import {
   computeTeamBudgetStats,
   resolveTeamSalaryCap,
 } from "../../lib/teamBudget";
+import { GlassSkeletonList } from "../../components/cards/GlassSkeletonList";
 
 interface LeagueTabProps {
   seasonId: Id<"seasons">;
@@ -69,6 +63,7 @@ export function LeagueTab({ seasonId, teams, selfTeamId }: LeagueTabProps) {
   const [selectedFpid, setSelectedFpid] = useState<number | null>(null);
   const removePick = useMutation(api.infinidraft.draft.picks.removePick);
   const [removeError, setRemoveError] = useState<string | null>(null);
+  const rookieFpids = useRookieFpids();
 
   const handleRemove = async (pickId: Id<"draftPicks">) => {
     setRemoveError(null);
@@ -232,14 +227,14 @@ export function LeagueTab({ seasonId, teams, selfTeamId }: LeagueTabProps) {
     });
   };
 
-  if (!settings || !picks) return null;
+  if (!settings || !picks) return <GlassSkeletonList />;
 
   const thisSeason = settings.year;
 
   return (
     <Stack gap="md" py="sm">
       {isAuction && selfSummary && (
-        <Text size="sm" c="dimmed">
+        <Text size="sm" c="dimmed" px={2}>
           {teamsCanMatch} team{teamsCanMatch === 1 ? "" : "s"} can match your $
           {Math.max(selfSummary.stats.maxBid, 0)}
         </Text>
@@ -249,141 +244,176 @@ export function LeagueTab({ seasonId, teams, selfTeamId }: LeagueTabProps) {
           {removeError}
         </Text>
       )}
-      <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="md">
+      <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="sm">
         {sortedSummaries.map(
-          ({
-            team,
-            stats,
-            openCountByGroup,
-            fillPct,
-            teamPicks,
-            slots,
-            bySlot,
-            maxPerStarter,
-          }) => (
-            <Card
-              key={team._id}
-              padding="md"
-              onClick={() => toggleExpanded(team._id)}
-              style={{ cursor: "pointer" }}
-            >
-              <Stack gap={6}>
-                <Group justify="space-between" wrap="nowrap">
-                  <Group gap={4} wrap="nowrap">
-                    <Text fw={700}>
-                      {team.name}
-                      {team.isSelf ? " (you)" : ""}
-                    </Text>
-                    {/* Decorative only - the whole card is the click target
-                        (see the Card's own onClick above), this just makes
-                        it visually obvious the card expands. */}
-                    <ActionIcon
-                      variant="subtle"
-                      color="gray"
-                      aria-label={
-                        expandedTeamIds.has(team._id)
-                          ? "Hide roster"
-                          : "Show roster"
-                      }
+          ({ team, stats, openCountByGroup, fillPct, teamPicks, slots, bySlot, maxPerStarter }) => {
+            const expanded = expandedTeamIds.has(team._id);
+            const filled = `${teamPicks.length}/${stats.totalSlots} filled`;
+            return (
+              <div
+                key={team._id}
+                role="button"
+                tabIndex={0}
+                aria-expanded={expanded}
+                aria-label={`${team.name}${team.isSelf ? ", your team" : ""}, ${filled}${
+                  isAuction ? `, max bid $${Math.max(stats.maxBid, 0)}` : ""
+                }`}
+                onClick={() => toggleExpanded(team._id)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    toggleExpanded(team._id);
+                  }
+                }}
+                className={`${glass.card} ${glass.wide} ${glass.teamCard}`}
+                style={{
+                  alignSelf: "start",
+                  gridTemplateAreas: `"logo name points chevron" "logo detail proj chevron" "meter meter meter meter" "needs needs needs needs"${
+                    expanded ? ` "roster roster roster roster"` : ""
+                  }`,
+                }}
+              >
+                <TeamLogo
+                  name={team.name}
+                  logoUrl={undefined}
+                  size={40}
+                  className={glass.teamCardLogo}
+                />
+                <div className={`${glass.wideName} ${glass.teamCardName}`}>
+                  <span className={glass.name}>{team.name}</span>
+                  {team.isSelf && (
+                    <span
+                      className={`${glass.pill} ${glass.nameBadge}`}
+                      style={rankPillStyle(true)}
                     >
-                      {expandedTeamIds.has(team._id) ? (
-                        <ChevronUp size={16} />
-                      ) : (
-                        <ChevronDown size={16} />
-                      )}
-                    </ActionIcon>
-                  </Group>
-                  {isAuction && (
-                    <Text size="sm" style={{ whiteSpace: "nowrap" }}>
-                      max bid: <strong>${Math.max(stats.maxBid, 0)}</strong>
-                    </Text>
+                      You
+                    </span>
                   )}
-                </Group>
-                <Group justify="space-between">
-                  <Text size="xs" c="dimmed">
-                    {isAuction && (
-                      <>
-                        {/* Most aggressive per-starter estimate - reserves
-                            just $1 for bench/K/DST (a common punt strategy)
-                            instead of splitting evenly across every open
-                            slot the way maxBid above does. See
-                            computeMaxPerStarter. */}
-                        {maxPerStarter !== null
-                          ? `max $${Math.max(Math.round(maxPerStarter), 0)}/starter`
-                          : "no starter slots open"}
-                        {" - "}
-                      </>
-                    )}
-                    {teamPicks.length}/{stats.totalSlots} filled
-                  </Text>
-                </Group>
-                <Progress value={fillPct} size="lg" color="green" />
-                <Text size="xs" c="dimmed" mt={4}>
-                  Needs
-                </Text>
-                <Group
-                  justify="space-between"
-                  wrap="wrap"
-                  gap="xs"
-                  align="flex-start"
+                </div>
+                <div className={`${glass.widePoints} ${glass.points}`}>
+                  {isAuction ? `$${Math.max(stats.maxBid, 0)}` : filled.replace(" filled", "")}
+                </div>
+                <div className={`${glass.wideDetail} ${glass.teamCardSecondary}`}>
+                  {isAuction
+                    ? `$${stats.remaining} left · ${filled}`
+                    : `${stats.openSlots} open`}
+                </div>
+                <div className={glass.wideProj}>
+                  {isAuction
+                    ? maxPerStarter !== null
+                      ? `$${Math.max(Math.round(maxPerStarter), 0)}/starter`
+                      : "Max bid"
+                    : "Filled"}
+                </div>
+                <ChevronDown
+                  className={glass.teamCardChevron}
+                  size={18}
+                  strokeWidth={2.5}
+                  aria-hidden
+                  style={{ transform: expanded ? "rotate(180deg)" : undefined }}
+                />
+                {/* Budget left (auction) or roster filled (snake). */}
+                <div className={glass.meter} style={{ gridArea: "meter" }} aria-hidden>
+                  <div
+                    className={glass.meterFill}
+                    style={{ width: `${Math.max(0, Math.min(fillPct, 100))}%`, background: "#4ade80" }}
+                  />
+                </div>
+                {/* One pill per open slot, in league-wide column order - a
+                    column keeps its place (hidden pills hold it) as picks
+                    come in. */}
+                <div
+                  style={{ gridArea: "needs", display: "flex", flexWrap: "wrap", gap: 6 }}
+                  aria-label="Open slots"
                 >
-                  {/* Every column renders in the same order, with the same
-                      number of badges per group (groupSlotCounts - the
-                      league-wide total for that group), for every team - so
-                      a column's badges always sit in the same spot whether
-                      or not this team still needs all of them. One badge
-                      per still-open slot in that group (openCountByGroup),
-                      stacked vertically (QB/SFLEX sharing a column - see
-                      needColumns); the rest render invisible (same label,
-                      so same height) rather than disappearing, both so the
-                      row doesn't reflow as picks come in and so drafting
-                      e.g. a WR removes just the last WR badge instead of
-                      the whole group vanishing. */}
                   {needColumns.map(({ key, groups }) => (
-                    <Stack key={key} gap={2}>
+                    <div key={key} style={{ display: "flex", flexDirection: "column", gap: 3 }}>
                       {groups.map((group) => {
                         const openCount = openCountByGroup.get(group) ?? 0;
                         const slotCount = groupSlotCounts.get(group) ?? 0;
                         return Array.from({ length: slotCount }, (_, i) => (
-                          <Badge
+                          <span
                             key={`${group}-${i}`}
-                            color={positionColorOrDefault(group)}
-                            size="xs"
-                            variant="light"
-                            style={
-                              i < openCount
-                                ? undefined
-                                : { visibility: "hidden" }
-                            }
+                            className={`${glass.pill} ${glass.nameBadge}`}
+                            style={{
+                              ...pillStyle(positionColorOrDefault(group)),
+                              ...(i < openCount ? {} : { visibility: "hidden" }),
+                            }}
                           >
                             {group}
-                          </Badge>
+                          </span>
                         ));
                       })}
-                    </Stack>
+                    </div>
                   ))}
-                </Group>
-                {expandedTeamIds.has(team._id) && (
-                  <>
-                    {/* A little more breathing room than hugging the needs
-                        badges directly above, without going all the way
-                        to the Card's own padding="md" (16px, too much). */}
-                    <Divider mt="xs" />
-                    <TeamSlotDetail
-                      slots={slots}
-                      bySlot={bySlot}
-                      nameByFpid={nameByFpid}
-                      onRemove={handleRemove}
-                      onSelectPlayer={setSelectedFpid}
-                      trackConsecutiveYears={
-                        settings.keeperRules?.maxConsecutiveYears !== undefined
-                      }
-                    />
-                  </>
+                </div>
+                {expanded && (
+                  <div
+                    style={{ gridArea: "roster", display: "flex", flexDirection: "column", gap: 6, marginTop: 6 }}
+                  >
+                    {slots.map((slot) => {
+                      const pick = bySlot.get(slot.key);
+                      const player = pick ? nameByFpid.get(pick.fpid) : undefined;
+                      return (
+                        <div
+                          key={slot.key}
+                          style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 32 }}
+                        >
+                          <span
+                            className={glass.pill}
+                            style={{ ...pillStyle(positionColorOrDefault(slot.label)), width: 48, justifyContent: "center" }}
+                          >
+                            {slot.label}
+                          </span>
+                          <span className={glass.gameLine} style={{ flex: 1, minWidth: 0 }}>
+                            <span className={glass.gameLineText}>
+                              {pick ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={(event) => {
+                                      event.stopPropagation();
+                                      setSelectedFpid(pick.fpid);
+                                    }}
+                                    style={{ all: "unset", cursor: "pointer", color: "#f8fafc", fontWeight: 650 }}
+                                  >
+                                    {player?.name ?? `#${pick.fpid}`}
+                                  </button>
+                                  {rookieFpids.has(pick.fpid) ? " · R" : ""}
+                                  {pick.price !== undefined ? ` · $${pick.price}` : ""}
+                                  {pick.isKeeper
+                                    ? settings.keeperRules?.maxConsecutiveYears !== undefined
+                                      ? ` · Keeper Yr ${pick.keeperStreak ?? 1}`
+                                      : " · Keeper"
+                                    : ""}
+                                </>
+                              ) : (
+                                "—"
+                              )}
+                            </span>
+                          </span>
+                          {pick && (
+                            <button
+                              type="button"
+                              className={glass.closeButton}
+                              style={{ margin: 0 }}
+                              aria-label={`Remove ${player?.name ?? "pick"}`}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                void handleRemove(pick._id);
+                              }}
+                            >
+                              <Trash2 size={14} strokeWidth={2.5} />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
                 )}
-              </Stack>
-            </Card>
-          ),
+              </div>
+            );
+          },
         )}
       </SimpleGrid>
 

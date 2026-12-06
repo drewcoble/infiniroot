@@ -1,19 +1,24 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
-import { Card, Group, Progress, Stack, Text } from "@mantine/core";
+import { Stack, Text } from "@mantine/core";
 import { api } from "@infinidata/api";
 import type { Doc, Id } from "@infinidata/dataModel";
 import { expandRosterSlots } from "../../lib/rosterSlots";
 import { optimalAssignPicksToSlots } from "../../lib/slotAssignment";
 import { useTeamBudget } from "../../hooks/useTeamBudget";
-import { positionColorOrDefault } from "@shared/positionColors";
+import { GlassSlotChip } from "@shared/league/components/cards/GlassMatchupCard";
+import { StatGroups } from "@shared/glass/StatGroups";
+import glass from "@shared/glass/GlassMatchupCard.module.css";
+import type { Position } from "@shared/positionColors";
+import { Trash2 } from "lucide-react";
+import { GlassDraftPlayerRow } from "../../components/cards/GlassDraftPlayerRow";
+import { useRookieFpids } from "../../hooks/useRookieFpids";
 import { WEEK } from "../../constants/general";
 import { PlayerDetailModal } from "../../components/PlayerDetailModal";
 import {
   pointsForScoringConfig,
   scoringConfigFromSeason,
 } from "@shared/relevantPlayers";
-import { SlotTable } from "./components/SlotTable";
 import { getErrorMessage } from "@shared/errors";
 
 interface MyTeamTabProps {
@@ -39,6 +44,12 @@ export function MyTeamTab({ seasonId, selfTeamId }: MyTeamTabProps) {
   const isAuction = (settings?.draftType ?? "auction") === "auction";
   const stats = useTeamBudget(seasonId, selfTeamId);
   const removePick = useMutation(api.infinidraft.draft.picks.removePick);
+  const injuries = useQuery(api.injuries.getInjuries, {});
+  const rookieFpids = useRookieFpids();
+  const injuriesByFpid = useMemo(
+    () => new Map((injuries ?? []).map((injury) => [injury.fpid, injury])),
+    [injuries],
+  );
   const [removeError, setRemoveError] = useState<string | null>(null);
   const [selectedFpid, setSelectedFpid] = useState<number | null>(null);
 
@@ -52,7 +63,7 @@ export function MyTeamTab({ seasonId, selfTeamId }: MyTeamTabProps) {
   };
 
   const nameByFpid = useMemo(() => {
-    const map = new Map<number, { name: string; team: string | null }>();
+    const map = new Map<number, { name: string; team: string | null; position: Position }>();
     for (const row of allProjections ?? []) {
       map.set(row.fpid, row);
     }
@@ -130,86 +141,148 @@ export function MyTeamTab({ seasonId, selfTeamId }: MyTeamTabProps) {
 
   const thisSeason = settings?.year ?? String(new Date().getFullYear());
 
+  const trackConsecutiveYears = settings?.keeperRules?.maxConsecutiveYears !== undefined;
+  const planFor = (slotKey: string) => plan?.amounts[slotKey] ?? 0;
+
   return (
     <Stack gap="md" py="sm">
-      <Card padding="md">
-        <Stack gap="sm">
-          {stats && (
-            <Group gap="lg">
-              {isAuction && (
-                <Text size="sm" c="dimmed">
-                  ${stats.spent} of ${stats.spent + stats.remaining} spent
-                </Text>
-              )}
-              <Text size="sm" c="dimmed">
-                {stats.totalSlots - stats.openSlots} of {stats.totalSlots} slots
-                filled
-              </Text>
-            </Group>
-          )}
-
-          {removeError && (
-            <Text c="red" size="sm">
-              {removeError}
-            </Text>
-          )}
-
-          <SlotTable
-            slots={slots}
-            pickBySlotKey={pickBySlotKey}
-            planAmounts={plan?.amounts ?? {}}
-            nameByFpid={nameByFpid}
-            onRemove={handleRemove}
-            onSelectPlayer={setSelectedFpid}
-            trackConsecutiveYears={
-              settings?.keeperRules?.maxConsecutiveYears !== undefined
-            }
-            isAuction={isAuction}
-          />
-        </Stack>
-      </Card>
-
-      {isAuction && (
-        <Card padding="md">
-          <Stack gap="sm">
-            <Text size="sm" fw={500}>
-              Where the money went
-            </Text>
-            {spendByGroup.map(([group, { plan: planTotal, actual }]) => (
-              <Group key={group} gap="sm" wrap="nowrap">
-                <Text size="sm" w={60}>
-                  {group}
-                </Text>
-                <Progress
-                  value={
-                    planTotal > 0
-                      ? Math.min((actual / planTotal) * 100, 100)
-                      : 0
-                  }
-                  color={positionColorOrDefault(group)}
-                  flex={1}
-                />
-                <Text size="sm" c="dimmed" w={90} ta="right">
-                  ${actual} / ${planTotal}
-                </Text>
-              </Group>
-            ))}
-          </Stack>
-        </Card>
+      {stats && (
+        <StatGroups
+          groups={[
+            {
+              label: "My team",
+              items: [
+                ...(isAuction
+                  ? [
+                      { label: "Spent", value: `$${stats.spent}` },
+                      { label: "Left", value: `$${stats.remaining}` },
+                    ]
+                  : []),
+                {
+                  label: "Filled",
+                  value: `${stats.totalSlots - stats.openSlots}/${stats.totalSlots}`,
+                },
+                { label: "Bench", value: `${benchFilled}/${benchSlots.length}` },
+              ],
+            },
+          ]}
+        />
       )}
 
-      <Card padding="md">
-        <Stack gap="sm">
-          <Text size="sm" fw={500}>
-            Bench - {benchFilled} of {benchSlots.length} filled
-          </Text>
-          <Progress
-            value={
-              benchSlots.length ? (benchFilled / benchSlots.length) * 100 : 0
-            }
-          />
-        </Stack>
-      </Card>
+      {removeError && (
+        <Text c="red" size="sm">
+          {removeError}
+        </Text>
+      )}
+
+      <Stack gap={8}>
+        <span className={glass.sectionLabel}>Roster</span>
+        {slots.map((slot) => {
+          const pick = pickBySlotKey.get(slot.key);
+          const planned = planFor(slot.key);
+          if (!pick) {
+            return (
+              <div
+                key={slot.key}
+                className={glass.rosterRow}
+                role="group"
+                aria-label={`${slot.label}, empty slot`}
+              >
+                <GlassSlotChip label={slot.label} />
+                {/* Player-card height - the shared empty card is sized for
+                    infinileague's taller roster cards (they carry a meter). */}
+                <div
+                  className={`${glass.card} ${glass.wide} ${glass.wideEmpty}`}
+                  style={{ minHeight: 58, alignContent: "center" }}
+                  aria-hidden
+                >
+                  <div className={glass.wideInfo}>
+                    <span className={glass.wideEmptyText}>
+                      {isAuction && planned > 0 ? `Empty · plan $${planned}` : "Empty"}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            );
+          }
+          const player = nameByFpid.get(pick.fpid);
+          const points = pointsByFpid.get(pick.fpid);
+          const keeper = pick.isKeeper
+            ? trackConsecutiveYears
+              ? `Keeper · Yr ${pick.keeperStreak ?? 1}`
+              : "Keeper"
+            : undefined;
+          const pickNumber =
+            pick.round !== undefined && pick.pickInRound !== undefined
+              ? `${pick.round}.${String(pick.pickInRound).padStart(2, "0")}`
+              : `#${pick.sequence}`;
+          return (
+            <GlassDraftPlayerRow
+              key={slot.key}
+              data={{
+                fpid: pick.fpid,
+                rank: undefined,
+                slot: slot.label,
+                name: player?.name ?? `#${pick.fpid}`,
+                position: player?.position ?? "QB",
+                positionRank: undefined,
+                team: player?.team ?? null,
+                tierLabel: undefined,
+                detailText: [player?.team, points !== undefined ? `${Math.round(points)} pts` : null]
+                  .filter(Boolean)
+                  .join(" · "),
+                isRookie: rookieFpids.has(pick.fpid),
+                injury: injuriesByFpid.get(pick.fpid),
+                tag: undefined,
+                valueGap: undefined,
+                consistency: undefined,
+                keeperLabel: keeper,
+                // Auction: what you paid, against the plan for this slot.
+                value: isAuction ? `$${pick.price ?? 0}` : pickNumber,
+                versus:
+                  isAuction && planned > 0
+                    ? { label: `Plan $${planned}`, diff: planned - (pick.price ?? 0) }
+                    : undefined,
+              }}
+              stats={() => [
+                {
+                  label: "Pick",
+                  items: [
+                    { label: isAuction ? "Paid" : "Pick", value: isAuction ? `$${pick.price ?? 0}` : pickNumber },
+                    ...(isAuction ? [{ label: "Plan", value: `$${planned}` }] : []),
+                    { label: "Proj pts", value: points !== undefined ? String(Math.round(points)) : "—" },
+                  ],
+                },
+              ]}
+              actions={[
+                {
+                  key: "remove",
+                  label: "Remove pick",
+                  icon: Trash2,
+                  color: "red",
+                  onClick: () => void handleRemove(pick._id),
+                },
+              ]}
+              onSelect={setSelectedFpid}
+            />
+          );
+        })}
+      </Stack>
+
+      {isAuction && (
+        <StatGroups
+          groups={[
+            {
+              label: "Where the money went",
+              columns: ["Spent", "Plan"],
+              rows: spendByGroup.map(([group, { plan: planTotal, actual }]) => ({
+                label: group,
+                values: [`$${actual}`, `$${planTotal}`],
+              })),
+            },
+          ]}
+        />
+      )}
 
       <PlayerDetailModal
         fpid={selectedFpid}

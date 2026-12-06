@@ -93,6 +93,12 @@
     flex: 1;
     justify-content: space-between;
   }
+
+  /* No league switcher (e.g. infinidraft's dashboard): the overflow button
+     alone still sits at the right. */
+  .controls > :only-child {
+    margin-left: auto;
+  }
 }
 
 /* Pill button (the header's league switcher). */

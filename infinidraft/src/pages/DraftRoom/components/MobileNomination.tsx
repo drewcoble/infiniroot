@@ -1,17 +1,13 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import {
-  ActionIcon,
   Badge,
   Box,
-  Button,
   Group,
   NumberInput,
   Stack,
   Text,
-  ThemeIcon,
-  Tooltip,
 } from "@mantine/core";
 import {
   BanknoteArrowDown,
@@ -30,16 +26,18 @@ import {
   X,
 } from "lucide-react";
 import type { Doc, Id } from "@infinidata/dataModel";
-import { POSITION_COLORS } from "@shared/positionColors";
+import { POSITION_COLORS, positionColorOrDefault } from "@shared/positionColors";
+import { StatGroups } from "@shared/glass/StatGroups";
+import { pillStyle, rankPillStyle } from "@shared/glass/pills";
+import { PlayerHeadshot } from "@shared/league/components/cards/PlayerHeadshot";
+import glass from "@shared/glass/GlassMatchupCard.module.css";
 import { GenericValueBadge } from "../../../components/GenericValueBadge";
 import type { PlanSlotMatch } from "../../../lib/planRecommendation";
 import type { StandardValueRow } from "../../../lib/standardValues";
-import { StandardValueLabel } from "../../../components/StandardValueLabel";
 import {
   consistencyColor,
   type ConsistencyLabel,
 } from "../../../lib/consistency";
-import { playerTagStyle } from "../../../lib/playerTagStyle";
 import type { PlayerTag, Position, ValueGap } from "../../../types";
 import {
   BOTTOM_NAV_BOTTOM_OFFSET,
@@ -230,27 +228,27 @@ export function MobileNomination({
             {effectiveMode === "search" && (
               <Stack gap={10}>
                 <Group justify="space-between" wrap="nowrap">
-                  <Text fw={700} size="lg">
-                    Nominate a Player
-                  </Text>
+                  <span className={glass.expandedName}>Nominate a player</span>
                   <Group gap={6} wrap="nowrap">
-                    <ActionIcon
-                      variant="default"
-                      radius="xl"
+                    <button
+                      type="button"
+                      className={glass.closeButton}
+                      style={{ margin: 0 }}
                       onClick={() => setMinimized(true)}
                       aria-label="Minimize"
                       title="Minimize - keeps your search in progress"
                     >
-                      <ChevronDown size={18} />
-                    </ActionIcon>
-                    <ActionIcon
-                      variant="default"
-                      radius="xl"
+                      <ChevronDown size={16} strokeWidth={2.5} />
+                    </button>
+                    <button
+                      type="button"
+                      className={glass.closeButton}
+                      style={{ margin: 0 }}
                       onClick={() => setMode("closed")}
                       aria-label="Close"
                     >
-                      <X size={18} />
-                    </ActionIcon>
+                      <X size={16} strokeWidth={2.5} />
+                    </button>
                   </Group>
                 </Group>
 
@@ -264,9 +262,7 @@ export function MobileNomination({
                 )}
                 {nominationOrderEnabled && (
                   <Stack gap={4}>
-                    <Text size="sm" c="dimmed">
-                      Nominating team
-                    </Text>
+                    <span className={glass.sectionLabel}>Nominating team</span>
                     <TeamChipRow
                       teams={[
                         ...teams.map((team) => ({
@@ -434,133 +430,92 @@ function AssignDrawerBody({
   const decrementBidHold = useHoldRepeat(() => onBumpBid(-1));
   const incrementBidHold = useHoldRepeat(() => onBumpBid(1));
 
-  const ConsistencyRowIcon = consistency
-    ? CONSISTENCY_ICON[consistency]
-    : undefined;
+  const ConsistencyRowIcon = consistency ? CONSISTENCY_ICON[consistency] : undefined;
+  const marketValue = nominatedStandardValue?.auctionValue;
+  const valueGapMeta = valueGap ? VALUE_GAP_META[valueGap.direction] : undefined;
 
   return (
-    <Stack gap={20}>
+    <Stack gap={16}>
       <Group justify="space-between" align="center" wrap="nowrap">
-        <Text size="xs" c="dimmed">
-          {nominatingTeam
-            ? `Nominated by ${nominatingTeam.name}`
-            : "Active nomination"}
-        </Text>
-        <ActionIcon
-          variant="default"
-          radius="xl"
+        <span className={glass.sectionLabel}>
+          {nominatingTeam ? `Nominated by ${nominatingTeam.name}` : "On the block"}
+        </span>
+        <button
+          type="button"
+          className={glass.closeButton}
+          style={{ margin: 0 }}
           onClick={onMinimize}
           aria-label="Minimize"
           title="Minimize - keeps this nomination in view"
         >
-          <ChevronDown size={18} />
-        </ActionIcon>
+          <ChevronDown size={16} strokeWidth={2.5} />
+        </button>
       </Group>
 
-      <Stack gap={8}>
-        <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
-          <Badge
-            size="sm"
-            variant="light"
-            color={POSITION_COLORS[activeNomination.position]}
+      <div className={glass.expandedHeader} style={{ gridTemplateColumns: "auto minmax(0, 1fr)" }}>
+        <PlayerHeadshot
+          fpid={activeNomination.fpid}
+          position={activeNomination.position}
+          team={nominatedPlayer?.team ?? null}
+        />
+        <div style={{ minWidth: 0 }}>
+          <button
+            type="button"
+            className={glass.expandedName}
+            style={{ all: "unset", cursor: "pointer" }}
+            onClick={() => onSelectPlayer(activeNomination.fpid)}
           >
-            {activeNomination.position}
-          </Badge>
-          {nominatedPlayer ? (
-            <Text
-              fw={700}
-              size="lg"
-              truncate
-              style={{ flex: 1, minWidth: 0 }}
-              onClick={() => onSelectPlayer(activeNomination.fpid)}
+            <span className={glass.expandedName}>
+              {nominatedPlayer?.name ?? `Player #${activeNomination.fpid}`}
+            </span>
+          </button>
+          <div className={glass.pills} style={{ marginTop: 4, flexWrap: "wrap" }}>
+            <span
+              className={glass.pill}
+              style={pillStyle(positionColorOrDefault(activeNomination.position))}
             >
-              {nominatedPlayer.name}
-            </Text>
-          ) : (
-            <Text fw={700} size="lg" truncate style={{ flex: 1, minWidth: 0 }}>
-              Player #{activeNomination.fpid}
-            </Text>
-          )}
-          {nominatedPlayer?.team && (
-            <Badge size="sm" variant="outline" color="gray">
-              {nominatedPlayer.team}
-            </Badge>
-          )}
-        </Group>
+              {activeNomination.position}
+            </span>
+            {nominatedPlayer?.team && (
+              <span className={glass.pill} style={rankPillStyle(false)}>
+                {nominatedPlayer.team}
+              </span>
+            )}
+            {valueGapMeta && (
+              <span className={glass.pill} style={pillStyle(valueGapMeta.color)} title={valueGapMeta.label}>
+                <valueGapMeta.icon size={12} strokeWidth={2.5} />
+              </span>
+            )}
+            {consistency && ConsistencyRowIcon && (
+              <span className={glass.pill} style={pillStyle(consistencyColor(consistency))} title={consistency}>
+                <ConsistencyRowIcon size={12} strokeWidth={2.5} />
+              </span>
+            )}
+            {usingGenericValues && <GenericValueBadge />}
+          </div>
+        </div>
+      </div>
 
-        <Group gap={10} wrap="wrap" align="center">
-          <Button
-            size="compact-xs"
-            {...(tag ? playerTagStyle(tag) : { variant: "default" })}
-            leftSection={
-              tag === "avoid" ? (
-                <CircleSlash size={12} />
-              ) : (
-                <Crosshair size={12} />
-              )
-            }
-            onClick={onCycleTag}
-          >
-            {tag === "target" ? "Target" : tag === "avoid" ? "Avoid" : "+ Tag"}
-          </Button>
-          {valueGap?.direction === "undervalued" ? (
-            <Tooltip label="Undervalued" withArrow>
-              <ThemeIcon size="sm" color="gold" variant="light">
-                <HandCoins size={14} />
-              </ThemeIcon>
-            </Tooltip>
-          ) : valueGap?.direction === "breakout" ? (
-            <Tooltip label="Breakout Player" withArrow>
-              <ThemeIcon size="sm" color="grape" variant="light">
-                <Rocket size={14} />
-              </ThemeIcon>
-            </Tooltip>
-          ) : valueGap?.direction === "falloff" ? (
-            <Tooltip label="Falloff Player" withArrow>
-              <ThemeIcon size="sm" color="red" variant="light">
-                <TrendingDown size={14} />
-              </ThemeIcon>
-            </Tooltip>
-          ) : (
-            valueGap?.direction === "overvalued" && (
-              <Tooltip label="Overvalued" withArrow>
-                <ThemeIcon size="sm" color="red" variant="light">
-                  <BanknoteArrowDown size={14} />
-                </ThemeIcon>
-              </Tooltip>
-            )
-          )}
-          {consistency && ConsistencyRowIcon && (
-            <Tooltip label={consistency} withArrow>
-              <ThemeIcon
-                size="sm"
-                variant="light"
-                color={consistencyColor(consistency)}
-              >
-                <ConsistencyRowIcon size={14} />
-              </ThemeIcon>
-            </Tooltip>
-          )}
-        </Group>
-      </Stack>
-
-      {/* A filled bar (not Divider's default hairline border) in the app's
-          own dark-green surface shade in dark mode - see BottomNav.tsx's
-          comment on dark-5 vs dark-6 for where that palette lives - with a
-          light-mode fallback so this doesn't go bare-dark on that theme. */}
-      <Box
-        style={{
-          height: 2,
-          borderRadius: 999,
-          background:
-            "light-dark(var(--mantine-color-gray-3), var(--mantine-color-dark-5))",
-        }}
+      <StatGroups
+        groups={[
+          {
+            label: "Value",
+            items: [
+              {
+                label: "Est.",
+                value: nominatedValue ? `$${Math.round(nominatedValue.dollarValue)}` : "—",
+              },
+              { label: "Market", value: marketValue !== undefined ? `$${Math.round(marketValue)}` : "—" },
+              ...(planMatch
+                ? [{ label: `${planMatch.slotLabel} budget`, value: `$${Math.round(planMatch.amount)}` }]
+                : []),
+            ],
+          },
+        ]}
       />
 
-      <Stack gap={4}>
-        <Text size="xs" c="dimmed">
-          Winning team
-        </Text>
+      <Stack gap={8}>
+        <span className={glass.sectionLabel}>Winning team</span>
         <TeamChipRow
           teams={orderedTeams.map((team) => ({
             id: team._id,
@@ -571,101 +526,107 @@ function AssignDrawerBody({
         />
       </Stack>
 
-      <Group gap={10} wrap="nowrap" style={{ minWidth: 0 }}>
-        {nominatedValue && (
-          <Text size="sm" fw={700} c="teal" style={{ whiteSpace: "nowrap" }}>
-            Est. ${Math.round(nominatedValue.dollarValue)}
-          </Text>
-        )}
-        <StandardValueLabel
-          draftValue={nominatedValue?.dollarValue}
-          standardValue={nominatedStandardValue}
-        />
-        {planMatch && (
-          <Text size="xs" c="dimmed" truncate>
-            {planMatch.slotLabel} budget:{" "}
-            <Text
-              component="span"
-              inherit
-              fw={700}
-              c="var(--mantine-color-text)"
-            >
-              ${Math.round(planMatch.amount)}
-            </Text>
-          </Text>
-        )}
-        {usingGenericValues && <GenericValueBadge />}
-      </Group>
-
       <Stack gap={8}>
-        <Text size="xs" c="dimmed">
-          Final price
-        </Text>
-        <Group gap={8} wrap="nowrap">
-          <ActionIcon
-            size={40}
-            variant="default"
+        <span className={glass.sectionLabel}>Final price</span>
+        <div className={glass.actionRow} style={{ alignItems: "center" }}>
+          <button
+            type="button"
+            className={glass.actionButton}
+            style={{ flex: "0 0 48px", height: 44, fontSize: 20 }}
+            aria-label="Lower price"
             onClick={() => onBumpBid(-1)}
             {...decrementBidHold}
           >
             −
-          </ActionIcon>
-          <NumberInput
-            hideControls
-            min={1}
-            value={bidDraft}
-            onChange={setBidDraft}
-            onFocus={() => setEditingBid(true)}
-            onBlur={commitBidDraft}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") event.currentTarget.blur();
-            }}
-            prefix="$"
-            style={{ flex: 1 }}
-            size="md"
-            styles={{
-              input: {
-                fontFamily: "var(--mantine-font-family-monospace)",
-                fontWeight: 700,
-                textAlign: "center",
-                fontSize: "var(--mantine-font-size-lg)",
-                color: "var(--mantine-color-saddlebrown-5)",
-              },
-            }}
-          />
-          <ActionIcon
-            size={40}
-            variant="default"
+          </button>
+          <label className={glass.search} style={{ flex: 1, height: 44 }}>
+            <NumberInput
+              hideControls
+              min={1}
+              value={bidDraft}
+              onChange={setBidDraft}
+              onFocus={() => setEditingBid(true)}
+              onBlur={commitBidDraft}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") event.currentTarget.blur();
+              }}
+              prefix="$"
+              aria-label="Final price"
+              variant="unstyled"
+              style={{ flex: 1 }}
+              styles={{
+                input: {
+                  fontFamily: "var(--font-numeric)",
+                  fontWeight: 700,
+                  textAlign: "center",
+                  fontSize: 22,
+                  color: "var(--mantine-color-saddlebrown-3)",
+                },
+              }}
+            />
+          </label>
+          <button
+            type="button"
+            className={glass.actionButton}
+            style={{ flex: "0 0 48px", height: 44, fontSize: 20 }}
+            aria-label="Raise price"
             onClick={() => onBumpBid(1)}
             {...incrementBidHold}
           >
             +
-          </ActionIcon>
-        </Group>
+          </button>
+        </div>
       </Stack>
 
-      <Group gap={10} wrap="nowrap">
-        <ActionIcon
-          size={44}
-          variant="default"
+      <div className={glass.actionRow}>
+        <button
+          type="button"
+          className={`${glass.actionButton} ${tag ? glass.actionButtonTinted : ""}`}
+          style={{ flex: "0 0 auto", height: 46, ...tintStyle(tag === "avoid" ? "red" : "green") }}
+          onClick={onCycleTag}
+          aria-label={tag === "target" ? "Target - tap for Avoid" : tag === "avoid" ? "Avoid - tap to clear" : "Tag as Target"}
+        >
+          {tag === "avoid" ? <CircleSlash size={16} /> : <Crosshair size={16} />}
+        </button>
+        <button
+          type="button"
+          className={glass.actionButton}
+          style={{ flex: "0 0 auto", height: 46 }}
           onClick={onUndo}
           aria-label="Undo nomination"
           title="Undo - cancels this nomination, no pick recorded, and keeps it this team's turn to nominate again"
         >
           <Undo2 size={18} />
-        </ActionIcon>
-        <Button
-          size="md"
-          color="saddlebrown"
-          style={{ flex: 1 }}
+        </button>
+        <button
+          type="button"
+          className={`${glass.actionButton} ${glass.actionButtonTinted}`}
+          style={{ height: 46, fontSize: 16, ...tintStyle("saddlebrown") }}
           onClick={() => onAssignWinner(winnerTeamId)}
         >
           Assign for ${activeNomination.currentBid}
-        </Button>
-      </Group>
+        </button>
+      </div>
     </Stack>
   );
 }
+
+function tintStyle(color: string): CSSProperties {
+  return {
+    "--pill-tint": `var(--mantine-color-${color}-6)`,
+    "--chip-text": `color-mix(in srgb, var(--mantine-color-${color}-1) 30%, #fff)`,
+  } as CSSProperties;
+}
+
+const VALUE_GAP_META: Record<
+  ValueGap["direction"],
+  { icon: typeof Rocket; color: string; label: string }
+> = {
+  undervalued: { icon: HandCoins, color: "yellow", label: "Undervalued" },
+  breakout: { icon: Rocket, color: "grape", label: "Breakout" },
+  falloff: { icon: TrendingDown, color: "red", label: "Falloff" },
+  overvalued: { icon: BanknoteArrowDown, color: "red", label: "Overvalued" },
+};
 
 // Shared floating-card chrome for both minimized states below - same frosted
 // glass treatment as BottomNav.tsx/AppHeader.tsx and the drawer it stands in
@@ -694,6 +655,7 @@ function PeekCard({
       pos="fixed"
       left={12}
       right={12}
+      className={`${glass.sheet}`}
       role="button"
       tabIndex={0}
       aria-label={ariaLabel}
@@ -715,17 +677,8 @@ function PeekCard({
         maxWidth: 480,
         margin: "0 auto",
         padding: `10px 14px ${PEEK_BOTTOM_PADDING}`,
-        borderTopLeftRadius: "var(--mantine-radius-xl)",
-        borderTopRightRadius: "var(--mantine-radius-xl)",
-        borderLeft: "1px solid var(--mantine-color-default-border)",
-        borderRight: "1px solid var(--mantine-color-default-border)",
-        borderTop: "1px solid var(--mantine-color-default-border)",
-        // Same background as BottomNav.tsx (not Card/Popover's) so the two
-        // are indistinguishable at the shared edge.
-        background:
-          "light-dark(color-mix(in srgb, var(--mantine-color-body) 65%, transparent), color-mix(in srgb, var(--mantine-color-dark-5) 50%, transparent))",
-        backdropFilter: "blur(16px)",
-        WebkitBackdropFilter: "blur(16px)",
+        // Glass sheet surface (shared .sheet), like the sheet it stands
+        // in for while minimized.
         cursor: "pointer",
       }}
     >

@@ -3,7 +3,6 @@ import { useMutation, useQuery } from "convex/react";
 import {
   Alert,
   Anchor,
-  Card,
   Group,
   Loader,
   Modal,
@@ -11,6 +10,7 @@ import {
   Text,
   Title,
 } from "@mantine/core";
+import glass from "@shared/glass/GlassMatchupCard.module.css";
 import { Sparkles } from "lucide-react";
 import { api } from "@infinidata/api";
 import type { Id } from "@infinidata/dataModel";
@@ -88,7 +88,7 @@ export function AiInsightsCard({
   if (report.status === "requires_upgrade") {
     return (
       <>
-        <Card padding="md">
+        <div className={glass.card} style={{ padding: 16 }}>
           <Stack gap="sm">
             <Group gap={6}>
               <Sparkles size={18} />
@@ -98,7 +98,7 @@ export function AiInsightsCard({
               Go Pro for AI insights
             </Anchor>
           </Stack>
-        </Card>
+        </div>
         <Modal
           opened={upgradeModalOpened}
           onClose={() => setUpgradeModalOpened(false)}
@@ -119,19 +119,19 @@ export function AiInsightsCard({
 
   if (report.data === null) {
     return (
-      <Card padding="md">
+      <div className={glass.card} style={{ padding: 16 }}>
         <Group gap="xs">
           <Loader size="xs" />
           <Text size="sm" c="dimmed">
             Generating AI insights…
           </Text>
         </Group>
-      </Card>
+      </div>
     );
   }
 
   return (
-    <Card padding="md">
+    <div className={glass.card} style={{ padding: 16 }}>
       <Stack gap="sm">
         <Group gap={6}>
           <Sparkles size={18} />
@@ -184,6 +184,6 @@ export function AiInsightsCard({
           </Group>
         )}
       </Stack>
-    </Card>
+    </div>
   );
 }

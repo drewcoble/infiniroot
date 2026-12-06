@@ -8,6 +8,9 @@ import { TournamentBracket, type BracketTeam } from "@shared/glass/TournamentBra
 import bracketClasses from "@shared/glass/TournamentBracket.module.css";
 import { DoubleElimView } from "../../../components/DoubleElimView";
 import { useOpenMatchup } from "../../../hooks/useOpenMatchup";
+import { keyGameId } from "../../../lib/odds";
+import { useKeyGames } from "../../../lib/useOdds";
+import { KeyLegend } from "../../../components/KeyLegend";
 import { GroupSection, type GroupTeam } from "../../../components/GroupSection";
 import { TeamRow } from "../../../components/TeamRow";
 import { ifEndedTodayInput, stageTournament, stageWeeks } from "../../../lib/bracketView";
@@ -52,9 +55,12 @@ function BracketPage() {
 
   const evaluated = useMemo(() => {
     if (!data || !format) return undefined;
-    const input = currentInput(data, format, rules);
+    const input = ifEndedTodayInput(format, currentInput(data, format, rules));
     return {
-      state: evaluate(format, ifEndedTodayInput(format, input)),
+      state: evaluate(format, input),
+      // Stages after the groups as if the groups ended today - shown for a
+      // stage whose field isn't set yet.
+      provisional: evaluate(format, { ...input, provisionalGroups: true }),
       ifEndedToday: data.finalThroughWeek < format.regularSeasonEndWeek,
     };
   }, [data, format, rules]);
@@ -87,7 +93,12 @@ function BracketPage() {
 
   const stageId = manualStage ?? defaultStage(format, data.currentWeek);
   const stage = format.stages.find((s) => s.id === stageId) ?? format.stages[0];
-  const result = stage && evaluated.state.stages[stage.id];
+  const actual = stage && evaluated.state.stages[stage.id];
+  const provisional = stage && evaluated.provisional.stages[stage.id];
+  // Its field still waiting on the groups: the field they'd send today.
+  const groupsPending =
+    stage?.kind !== "groups" && !actual?.entrants && !!provisional?.entrants;
+  const result = groupsPending ? provisional : actual;
 
   return (
     <Stack gap="md">
@@ -102,6 +113,11 @@ function BracketPage() {
       {evaluated.ifEndedToday && (
         <div className={bracketClasses.note}>
           If the season ended today · regular season ends week {format.regularSeasonEndWeek}
+        </div>
+      )}
+      {!evaluated.ifEndedToday && groupsPending && stage && (
+        <div className={bracketClasses.note}>
+          If the groups ended today · starts week {Math.min(...stageWeeks(stage))}
         </div>
       )}
       {stage && result && (
@@ -187,6 +203,8 @@ function GroupsView({
   format: PlayoffFormat;
   teams: ReadonlyMap<string, GroupTeam>;
 }) {
+  const openMatchup = useOpenMatchup();
+  const keyGames = useKeyGames();
   const groups = result.groups ?? [];
   const groupSize = Math.ceil((result.entrants?.length ?? 0) / Math.max(stage.groupCount, 1));
   const note = draftNote(result.draft, teams);
@@ -201,12 +219,18 @@ function GroupsView({
   if (groups.length === 0) {
     return <div className={bracketClasses.note}>Groups are set when the regular season ends.</div>;
   }
+  const anyKey = groups.some((group) =>
+    group.games.some((game) => keyGames.has(keyGameId(game.weeks, game.teamIds))),
+  );
   return (
-    <Stack gap={20}>
-      {(note || bonusLine) && (
+    <Stack gap={36}>
+      {(note || bonusLine || anyKey) && (
         <Stack gap={4}>
           {note && <div className={bracketClasses.note}>{note}</div>}
           {bonusLine && <div className={bracketClasses.note}>{bonusLine}</div>}
+          {anyKey && (
+            <KeyLegend />
+          )}
         </Stack>
       )}
       {groups.map((group, index) => {
@@ -221,6 +245,8 @@ function GroupsView({
             advancePerGroup={stage.advancePerGroup}
             teams={teams}
             format={format}
+            keyGames={keyGames}
+            onGamePress={openMatchup}
           />
         );
       })}

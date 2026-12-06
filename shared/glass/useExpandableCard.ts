@@ -95,5 +95,6 @@ export function useExpandableCard<T extends HTMLElement = HTMLDivElement>(
     },
   };
 
-  return { cardProps, anchor, expanded, pressing, close };
+  // `open` too, for a second way in - e.g. a right-click on desktop.
+  return { cardProps, anchor, expanded, pressing, open, close };
 }

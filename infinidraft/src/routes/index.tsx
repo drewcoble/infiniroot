@@ -1,25 +1,18 @@
-import type { ReactElement } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 // useConvexAuth from convex/react, not @convex-dev/auth/react - see
 // __root.tsx's comment on the same import for why (the latter's
 // isAuthenticated doesn't wait for server confirmation).
 import { useConvexAuth, useQuery } from "convex/react";
-import {
-  Badge,
-  Button,
-  Card,
-  Center,
-  Group,
-  Loader,
-  SimpleGrid,
-  Stack,
-  Text,
-} from "@mantine/core";
-import { Plus } from "lucide-react";
+import { Button, Group, SimpleGrid, Stack, Text } from "@mantine/core";
+import { ChevronRight, Plus } from "lucide-react";
 import { api } from "@infinidata/api";
 import { AppHeader } from "../components/AppHeader";
+import { useLoadingSplash } from "@shared/LoadingSplash";
 import { PageContainer } from "@shared/PageContainer";
-import { DRAFT_STATUS_META, type DraftStatus } from "../lib/draftStatus";
+import { DRAFT_STATUS_META } from "../lib/draftStatus";
+import glass from "@shared/glass/GlassMatchupCard.module.css";
+import { pillStyle } from "@shared/glass/pills";
+import { TeamLogo } from "@shared/glass/TeamLogo";
 import { groupSeasonsByLeague } from "@shared/leagueGroups";
 import { DRAFT_TYPE_OPTIONS } from "../constants/leagueSettings";
 import { formatSleeperDraftSchedule } from "../lib/sleeperDraftSchedule";
@@ -27,51 +20,6 @@ import { formatSleeperDraftSchedule } from "../lib/sleeperDraftSchedule";
 export const Route = createFileRoute("/")({
   component: Dashboard,
 });
-
-// What to call the "enter this league" button, depending on how far its
-// draft has gotten - purely a label difference now (see EnterLeagueLink
-// below), since every status lands in the same unified league view.
-const ENTER_ACTION: Record<DraftStatus, { label: string }> = {
-  pre_draft: { label: "Enter League" },
-  in_progress: { label: "Enter Draft Room" },
-  complete: { label: "Enter League" },
-};
-
-// Renders the <Link> for a league card - every draft status lands in the
-// same unified league view (see routes/league/$leagueId), which adapts to
-// phase (including "complete") on its own, so there's no separate
-// destination to branch on anymore. Report Card (the one thing that used
-// to live past a completed draft) moved to its own public link, reachable
-// from AppHeader's overflow menu instead - see that component's comment.
-// Settings (not league.tsx's live roster breakdown) is the general-purpose
-// landing tab.
-function EnterLeagueLink({
-  leagueId,
-  children,
-}: {
-  leagueId: string;
-  // Always a single <Card> in practice (see the one call site below) -
-  // ReactElement rather than the broader ReactNode also sidesteps a
-  // React 19 typing friction: ReactNode now includes bigint, which
-  // @tanstack/react-router's own Link children prop type predates.
-  children: ReactElement;
-}) {
-  const linkStyle = {
-    display: "block",
-    height: "100%",
-    color: "inherit",
-    textDecoration: "none",
-  } as const;
-  return (
-    <Link
-      to="/league/$leagueId/settings"
-      params={{ leagueId }}
-      style={linkStyle}
-    >
-      {children}
-    </Link>
-  );
-}
 
 // The app's home page - the logo (AppHeader.tsx) links here from everywhere
 // else. Shows every league this user owns as a card, grouped by
@@ -99,66 +47,66 @@ function Dashboard() {
   const ownedGroups = leagueGroups.filter((g) => g.latest.isOwner !== false);
   const sharedGroups = leagueGroups.filter((g) => g.latest.isOwner === false);
 
+  // Every draft status lands on the same unified league view (see
+  // routes/league/$leagueId), which adapts to the draft's phase on its own.
+  // Settings is the general-purpose landing tab.
   const renderLeagueCard = (latest: NonNullable<typeof seasonsList>[number]) => {
     const status = DRAFT_STATUS_META[latest.draftStatus];
+    const draftTypeLabel =
+      DRAFT_TYPE_OPTIONS.find((option) => option.value === (latest.draftType ?? "auction"))
+        ?.label ?? "Auction";
+    const scheduledAt =
+      latest.draftStatus === "pre_draft" ? latest.sleeperDraftScheduledAt : undefined;
     return (
-      <EnterLeagueLink key={latest.leagueId} leagueId={latest._id}>
-        <Card
-          padding="lg"
+      <Link
+        key={latest.leagueId}
+        to="/league/$leagueId/settings"
+        params={{ leagueId: latest._id }}
+        className={`${glass.card} ${glass.wide} ${glass.teamCard}`}
+      >
+        <TeamLogo
+          name={latest.name}
+          logoUrl={latest.logoUrl}
+          size={40}
+          className={`${glass.teamCardLogo} ${glass.leagueLogo}`}
+        />
+        <div className={`${glass.wideName} ${glass.teamCardName}`}>
+          <span className={glass.name}>{latest.name}</span>
+        </div>
+        <div className={`${glass.wideDetail} ${glass.teamCardSecondary}`}>
+          {latest.year} · {latest.teamCount} teams · {draftTypeLabel} · {latest.scoring}
+        </div>
+        <span
+          className={glass.pill}
           style={{
-            cursor: "pointer",
-            textDecoration: "none",
-            color: "inherit",
-            height: "100%",
+            ...pillStyle(status.pillColor),
+            gridArea: "points",
+            justifySelf: "end",
+            ...(scheduledAt === undefined ? { gridRowEnd: "span 2" } : {}),
           }}
         >
-          <Stack gap="sm" justify="space-between" h="100%">
-            <Stack gap={4}>
-              <Group justify="space-between" wrap="nowrap" align="flex-start">
-                <Text fw={600} lineClamp={2}>
-                  {latest.name}
-                </Text>
-                <Badge
-                  color={status.color}
-                  variant="light"
-                  style={{ flexShrink: 0 }}
-                >
-                  {status.label}
-                </Badge>
-              </Group>
-              <Text size="sm" c="dimmed">
-                {latest.year} · {latest.teamCount} teams ·{" "}
-                {DRAFT_TYPE_OPTIONS.find(
-                  (option) => option.value === (latest.draftType ?? "auction"),
-                )?.label ?? "Auction"}{" "}
-                · {latest.scoring}
-              </Text>
-              {latest.draftStatus === "pre_draft" &&
-                latest.sleeperDraftScheduledAt !== undefined && (
-                  <Text size="xs" c="dimmed">
-                    Draft:{" "}
-                    {formatSleeperDraftSchedule(latest.sleeperDraftScheduledAt)}
-                  </Text>
-                )}
-            </Stack>
-            <Button component="span" variant="light" fullWidth>
-              {ENTER_ACTION[latest.draftStatus].label}
-            </Button>
-          </Stack>
-        </Card>
-      </EnterLeagueLink>
+          {status.label}
+        </span>
+        {scheduledAt !== undefined && (
+          <div className={glass.wideProj}>{formatSleeperDraftSchedule(scheduledAt)}</div>
+        )}
+        <ChevronRight
+          className={glass.teamCardChevron}
+          size={18}
+          strokeWidth={2.5}
+          aria-hidden
+        />
+      </Link>
     );
   };
+
+  useLoadingSplash(seasonsList === undefined);
 
   return (
     <PageContainer>
       <Stack gap="lg">
         <AppHeader hideLeagueControls />
-        {seasonsList === undefined ? (
-          <Center py="xl">
-            <Loader />
-          </Center>
-        ) : leagueGroups.length === 0 ? (
+        {seasonsList === undefined ? null : leagueGroups.length === 0 ? (
           <Stack gap="md" py="xl" align="center">
             <Text c="dimmed">You don't have any leagues yet.</Text>
             <Link to="/league/$leagueId/settings" params={{ leagueId: "new" }}>
@@ -184,19 +132,15 @@ function Dashboard() {
               </Link>
             </Group>
             {sharedGroups.length > 0 && (
-              <Text size="sm" fw={600} c="dimmed">
-                My Leagues
-              </Text>
+              <span className={glass.sectionLabel}>My Leagues</span>
             )}
-            <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="md">
+            <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="sm">
               {ownedGroups.map(({ latest }) => renderLeagueCard(latest))}
             </SimpleGrid>
             {sharedGroups.length > 0 && (
               <>
-                <Text size="sm" fw={600} c="dimmed">
-                  Shared
-                </Text>
-                <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="md">
+                <span className={glass.sectionLabel}>Shared</span>
+                <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="sm">
                   {sharedGroups.map(({ latest }) => renderLeagueCard(latest))}
                 </SimpleGrid>
               </>

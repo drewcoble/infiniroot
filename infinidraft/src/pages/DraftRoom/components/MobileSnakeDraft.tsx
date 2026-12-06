@@ -1,24 +1,19 @@
-import { useMemo, useState } from "react";
-import {
-  Badge,
-  Button,
-  Chip,
-  Group,
-  Stack,
-  Table,
-  Text,
-  TextInput,
-} from "@mantine/core";
+import { useMemo, useState, type CSSProperties } from "react";
+import { Stack, Text } from "@mantine/core";
 import { useMutation, useQuery } from "convex/react";
 import { ListChecks, X } from "lucide-react";
 import { api } from "@infinidata/api";
 import type { Doc, Id } from "@infinidata/dataModel";
-import { SortArrow } from "@shared/SortArrow";
+import { GlassPositionFilter } from "@shared/glass/GlassPositionFilter";
+import { GlassSearch } from "@shared/glass/GlassSearch";
+import { GlassSegmented } from "@shared/glass/GlassSegmented";
+import glass from "@shared/glass/GlassMatchupCard.module.css";
+import { draftCardData, draftCardStats, type DraftCardContext } from "../../../components/cards/draftCardData";
+import { GlassDraftPlayerRow } from "../../../components/cards/GlassDraftPlayerRow";
+import { useRookieFpids } from "../../../hooks/useRookieFpids";
 import { PlayerDetailModal } from "../../../components/PlayerDetailModal";
 import { WEEK } from "../../../constants/general";
 import { getErrorMessage } from "@shared/errors";
-import { formatSignedNumber, keeperValueColor } from "../../../lib/keeperValue";
-import { positionColorOrDefault } from "@shared/positionColors";
 import { scoringConfigFromSeason } from "@shared/relevantPlayers";
 import { buildStandardValueByFpid } from "../../../lib/standardValues";
 import { compareSortValues, type SortDir } from "../../../lib/tableSort";
@@ -60,7 +55,10 @@ const DEFAULT_SORT_DIR: Record<SortKey, SortDir> = {
 export function MobileSnakeDraft({ seasonId, teams }: MobileSnakeDraftProps) {
   const [opened, setOpened] = useState(false);
   const [search, setSearch] = useState("");
-  const [positionFilter, setPositionFilter] = useState<Position | null>(null);
+  const [selectedPositions, setSelectedPositions] = useState<Position[]>([...POSITIONS]);
+  // The player a tap picked - drafted only once the confirm bar's Draft is
+  // tapped, so a stray tap while scrolling never makes a pick.
+  const [confirmFpid, setConfirmFpid] = useState<number | null>(null);
   const [pickingTeamId, setPickingTeamId] = useState<Id<"seasonTeams"> | null>(
     null,
   );
@@ -68,15 +66,6 @@ export function MobileSnakeDraft({ seasonId, teams }: MobileSnakeDraftProps) {
   const [actionError, setActionError] = useState<string | null>(null);
   const [isPicking, setIsPicking] = useState(false);
   const [sortKey, setSortKey] = useState<SortKey>("rank");
-  const [sortDir, setSortDir] = useState<SortDir>(DEFAULT_SORT_DIR.rank);
-  const handleSort = (key: SortKey) => {
-    if (sortKey === key) {
-      setSortDir((current) => (current === "asc" ? "desc" : "asc"));
-    } else {
-      setSortKey(key);
-      setSortDir(DEFAULT_SORT_DIR[key]);
-    }
-  };
 
   const settingsList = useQuery(api.leagues.listSeasons, {});
   const settings = settingsList?.find((s) => s._id === seasonId);
@@ -105,6 +94,8 @@ export function MobileSnakeDraft({ seasonId, teams }: MobileSnakeDraftProps) {
   });
 
   const draftPick = useMutation(api.infinidraft.draft.picks.draftPick);
+  const injuries = useQuery(api.injuries.getInjuries, {});
+  const rookieFpids = useRookieFpids();
 
   // Same ordering rationale as SnakeDraftTab's - the chip row should read in
   // the order teams actually pick in (board.teamOrder is drafts.draftOrder
@@ -186,7 +177,7 @@ export function MobileSnakeDraft({ seasonId, teams }: MobileSnakeDraftProps) {
     const term = search.trim().toLowerCase();
     const filtered = (draftBoardResult?.rows ?? [])
       .filter((row) => !pickedFpids.has(row.fpid))
-      .filter((row) => !positionFilter || row.position === positionFilter)
+      .filter((row) => selectedPositions.includes(row.position))
       .filter((row) => !term || row.name.toLowerCase().includes(term));
     // Capped to the top 100 by our own overall rank (not whatever column is
     // currently sorted) so switching sort columns reorders this same
@@ -203,7 +194,7 @@ export function MobileSnakeDraft({ seasonId, teams }: MobileSnakeDraftProps) {
       const primary = compareSortValues(
         sortValueFor(a, sortKey),
         sortValueFor(b, sortKey),
-        sortDir,
+        DEFAULT_SORT_DIR[sortKey],
       );
       if (primary !== 0) return primary;
       return a.name.localeCompare(b.name);
@@ -212,10 +203,9 @@ export function MobileSnakeDraft({ seasonId, teams }: MobileSnakeDraftProps) {
   }, [
     draftBoardResult,
     pickedFpids,
-    positionFilter,
+    selectedPositions,
     search,
     sortKey,
-    sortDir,
     ourRankByFpid,
     blendedAdpByFpid,
   ]);
@@ -245,6 +235,7 @@ export function MobileSnakeDraft({ seasonId, teams }: MobileSnakeDraftProps) {
       // pick closes the sheet (and clears the search that found it) rather
       // than leaving a now-stale list open over the page.
       setSearch("");
+      setConfirmFpid(null);
       setOpened(false);
     } catch (err) {
       setActionError(getErrorMessage(err, "That action failed."));
@@ -256,6 +247,27 @@ export function MobileSnakeDraft({ seasonId, teams }: MobileSnakeDraftProps) {
   // Nothing to pick into until an order exists - same guard SnakeDraftTab
   // shows its own message for, just silent here since a FAB has no room to
   // explain itself.
+  const cardContext: DraftCardContext = {
+    isAuction: false,
+    standardValueByFpid,
+    blendedAdpByFpid,
+    ourRankByFpid,
+    valueGapByFpid: new Map(),
+    tagByFpid: new Map(),
+    injuriesByFpid: new Map((injuries ?? []).map((injury) => [injury.fpid, injury])),
+    rookieFpids,
+  };
+  const confirmRow = availableRows.find((row) => row.fpid === confirmFpid);
+  const pickingTeamName = teams.find((t) => t._id === effectivePickingTeamId)?.name;
+  const activePositions = settings
+    ? POSITIONS.filter(
+        (pos) =>
+          settings.rosterSlots[pos] > 0 ||
+          settings.flexPositions.includes(pos) ||
+          settings.superflexPositions.includes(pos),
+      )
+    : [...POSITIONS];
+
   if (board && board.teamOrder.length === 0) return null;
 
   return (
@@ -267,27 +279,26 @@ export function MobileSnakeDraft({ seasonId, teams }: MobileSnakeDraftProps) {
       />
 
       <BottomSheet opened={opened} onDismiss={() => setOpened(false)}>
-        <Stack gap={10}>
-          <Group justify="space-between" wrap="nowrap" align="flex-start">
-            <Stack gap={0} style={{ minWidth: 0 }}>
-              <Text fw={700} size="lg">
-                Draft a Player
-              </Text>
+        <Stack gap={12}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
+            <div style={{ minWidth: 0 }}>
+              <span className={glass.expandedName}>Draft a player</span>
               {pickLabel && (
-                <Text size="sm" c="dimmed">
-                  {pickLabel}
-                </Text>
+                <div className={glass.gameLine}>
+                  <span className={glass.gameLineText}>{pickLabel}</span>
+                </div>
               )}
-            </Stack>
-            <Button
-              variant="default"
-              size="xs"
-              radius="xl"
+            </div>
+            <button
+              type="button"
+              className={glass.closeButton}
+              style={{ margin: 0 }}
               onClick={() => setOpened(false)}
+              aria-label="Close"
             >
-              Close
-            </Button>
-          </Group>
+              <X size={16} strokeWidth={2.5} />
+            </button>
+          </div>
 
           {actionError && (
             <Text c="red" size="sm">
@@ -295,173 +306,126 @@ export function MobileSnakeDraft({ seasonId, teams }: MobileSnakeDraftProps) {
             </Text>
           )}
 
-          <Stack gap={4}>
-            <Text size="sm" c="dimmed">
+          <Stack gap={8}>
+            <span className={glass.sectionLabel}>
               Picking as
               {currentTeamId && (
                 <>
                   {" · on the clock: "}
-                  <Text component="span" inherit fw={600} c="saddlebrown.5">
+                  <span style={{ color: "var(--mantine-color-saddlebrown-3)" }}>
                     {teams.find((t) => t._id === currentTeamId)?.name ?? "—"}
-                  </Text>
+                  </span>
                 </>
               )}
-            </Text>
+            </span>
             <TeamChipRow
-              teams={orderedTeams.map((team) => ({
-                id: team._id,
-                label: team.name,
-              }))}
+              teams={orderedTeams.map((team) => ({ id: team._id, label: team.name }))}
               selectedId={effectivePickingTeamId}
               onSelect={(id) => setPickingTeamId(id)}
             />
           </Stack>
 
-          <TextInput
-            placeholder="Search players"
+          <GlassSearch
             value={search}
-            autoCorrect="off"
-            autoComplete="off"
-            spellCheck={false}
-            onChange={(event) => setSearch(event.currentTarget.value)}
+            onChange={setSearch}
+            placeholder="Search players"
+            label="Search players to draft"
+          />
+          <GlassSegmented
+            compact
+            label="Sort by"
+            value={sortKey}
+            onChange={setSortKey}
+            options={[
+              { label: "Rank", value: "rank" as const },
+              { label: "ADP", value: "adp" as const },
+              { label: "Pts", value: "pts" as const },
+            ]}
+          />
+          {/* Not sticky here - the sheet scrolls on its own. */}
+          <GlassPositionFilter
+            positions={activePositions}
+            selected={selectedPositions}
+            onChange={setSelectedPositions}
+            sticky={false}
           />
 
-          <Group gap={6}>
-            <Chip
-              checked={positionFilter === null}
-              onChange={() => setPositionFilter(null)}
-              variant="light"
-            >
-              All
-            </Chip>
-            {POSITIONS.map((pos) => (
-              <Chip
-                key={pos}
-                checked={positionFilter === pos}
-                onChange={() => setPositionFilter(pos)}
-                color={positionColorOrDefault(pos)}
-                variant="light"
-              >
-                {pos}
-              </Chip>
+          <Stack gap={8}>
+            {availableRows.map((row) => (
+              <GlassDraftPlayerRow
+                key={row.fpid}
+                data={{
+                  ...draftCardData(row, cardContext),
+                  ...(row.fpid === confirmFpid
+                    ? { status: { label: "Selected", color: "saddlebrown" } }
+                    : {}),
+                }}
+                stats={() => draftCardStats(row, cardContext)}
+                actions={[
+                  {
+                    key: "detail",
+                    label: "Details",
+                    color: "gray",
+                    onClick: () => setSelectedFpid(row.fpid),
+                  },
+                  {
+                    key: "draft",
+                    label: "Draft",
+                    color: "saddlebrown",
+                    tinted: true,
+                    disabled: isPicking || !effectivePickingTeamId,
+                    onClick: () => void handleDraft(row.fpid),
+                  },
+                ]}
+                onSelect={(fpid) => setConfirmFpid((current) => (current === fpid ? null : fpid))}
+              />
             ))}
-          </Group>
+          </Stack>
 
-          <Table.ScrollContainer minWidth={340}>
-            <Table highlightOnHover verticalSpacing={8}>
-              <Table.Thead>
-                <Table.Tr>
-                  {(["rank"] as const).map((key) => (
-                    <Table.Th
-                      key={key}
-                      onClick={() => handleSort(key)}
-                      style={{ cursor: "pointer" }}
-                    >
-                      <Group gap={2} wrap="nowrap">
-                        <Text size="xs" fw={sortKey === key ? 700 : undefined}>
-                          Rk
-                        </Text>
-                        {sortKey === key && (
-                          <SortArrow dir={sortDir} size={10} />
-                        )}
-                      </Group>
-                    </Table.Th>
-                  ))}
-                  <Table.Th>Player</Table.Th>
-                  {(["adp", "pts"] as const).map((key) => (
-                    <Table.Th
-                      key={key}
-                      onClick={() => handleSort(key)}
-                      style={{ cursor: "pointer" }}
-                    >
-                      <Group gap={2} wrap="nowrap">
-                        <Text size="xs" fw={sortKey === key ? 700 : undefined}>
-                          {key === "adp" ? "ADP" : "Pts"}
-                        </Text>
-                        {sortKey === key && (
-                          <SortArrow dir={sortDir} size={10} />
-                        )}
-                      </Group>
-                    </Table.Th>
-                  ))}
-                  <Table.Th>vs ADP</Table.Th>
-                  <Table.Th />
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {availableRows.map((row) => {
-                  const adp = blendedAdpByFpid.get(row.fpid);
-                  const ourRank = ourRankByFpid.get(row.fpid);
-                  const diff =
-                    ourRank !== undefined && adp !== undefined
-                      ? Math.round(adp) - ourRank
-                      : undefined;
-                  return (
-                    <Table.Tr key={row.fpid}>
-                      <Table.Td>
-                        <Text size="sm" fw={700}>
-                          {ourRank !== undefined ? ourRank : "—"}
-                        </Text>
-                      </Table.Td>
-                      <Table.Td>
-                        <Group gap={6} wrap="nowrap">
-                          <Badge
-                            size="sm"
-                            variant="light"
-                            color={positionColorOrDefault(row.position)}
-                          >
-                            {row.position}
-                          </Badge>
-                          <Text
-                            size="sm"
-                            component="button"
-                            onClick={() => setSelectedFpid(row.fpid)}
-                            style={{
-                              background: "none",
-                              border: "none",
-                              cursor: "pointer",
-                              padding: 0,
-                              textAlign: "left",
-                            }}
-                          >
-                            {row.name}
-                          </Text>
-                        </Group>
-                      </Table.Td>
-                      <Table.Td>
-                        <Text size="sm">
-                          {adp !== undefined ? adp.toFixed(1) : "—"}
-                        </Text>
-                      </Table.Td>
-                      <Table.Td>
-                        <Text size="sm" c="dimmed">
-                          {row.points.toFixed(1)}
-                        </Text>
-                      </Table.Td>
-                      <Table.Td>
-                        {diff !== undefined ? (
-                          <Text size="sm" fw={600} c={keeperValueColor(diff)}>
-                            {formatSignedNumber(diff)}
-                          </Text>
-                        ) : (
-                          "—"
-                        )}
-                      </Table.Td>
-                      <Table.Td>
-                        <Button
-                          size="xs"
-                          disabled={isPicking || !effectivePickingTeamId}
-                          onClick={() => handleDraft(row.fpid)}
-                        >
-                          Draft
-                        </Button>
-                      </Table.Td>
-                    </Table.Tr>
-                  );
-                })}
-              </Table.Tbody>
-            </Table>
-          </Table.ScrollContainer>
+          {/* Confirm bar, stuck to the bottom of the sheet while a player is
+              selected. */}
+          {confirmRow && (
+            <div
+              className={glass.sheet}
+              style={{
+                position: "sticky",
+                bottom: 0,
+                borderRadius: 16,
+                borderBottom: "1px solid rgba(255, 255, 255, 0.12)",
+                padding: 12,
+                display: "flex",
+                flexDirection: "column",
+                gap: 10,
+              }}
+            >
+              <span className={glass.gameLineText} style={{ fontSize: 14 }}>
+                Draft <strong>{confirmRow.name}</strong>
+                {pickingTeamName ? ` for ${pickingTeamName}` : ""}?
+              </span>
+              <div className={glass.actionRow}>
+                <button
+                  type="button"
+                  className={glass.actionButton}
+                  onClick={() => setConfirmFpid(null)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className={`${glass.actionButton} ${glass.actionButtonTinted}`}
+                  style={
+                    {
+                      "--pill-tint": "var(--mantine-color-saddlebrown-6)",
+                    } as CSSProperties
+                  }
+                  disabled={isPicking || !effectivePickingTeamId}
+                  onClick={() => void handleDraft(confirmRow.fpid)}
+                >
+                  Draft
+                </button>
+              </div>
+            </div>
+          )}
         </Stack>
       </BottomSheet>
 

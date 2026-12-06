@@ -1,16 +1,19 @@
-import { useMemo, useState, type CSSProperties } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
+import { Box, Group, Stack, Text } from "@mantine/core";
+import { useWindowVirtualizer } from "@tanstack/react-virtual";
+import { GlassPositionFilter } from "@shared/glass/GlassPositionFilter";
+import { GlassSearch } from "@shared/glass/GlassSearch";
+import { GlassSegmented } from "@shared/glass/GlassSegmented";
+import glass from "@shared/glass/GlassMatchupCard.module.css";
+import { pillStyle } from "@shared/glass/pills";
 import {
-  Badge,
-  Box,
-  Group,
-  SegmentedControl,
-  Stack,
-  Table,
-  Text,
-  TextInput,
-} from "@mantine/core";
-import { LayoutGrid, LayoutList, Search } from "lucide-react";
+  GlassDraftPlayerRow,
+  type GlassDraftPlayerRowData,
+} from "../../components/cards/GlassDraftPlayerRow";
+import { draftPlayerStats } from "../../components/cards/draftPlayerStats";
+import { tagActions } from "../../components/cards/draftCardActions";
+import { useOpenRowRange } from "../../components/cards/useOpenRowRange";
 import { api } from "@infinidata/api";
 import type { Doc, Id } from "@infinidata/dataModel";
 import {
@@ -39,12 +42,9 @@ import { POSITION_COLORS } from "@shared/positionColors";
 import { buildStandardValueByFpid } from "../../lib/standardValues";
 import { compareSortValues, type SortDir } from "../../lib/tableSort";
 import { buildBlendedAdpByFpid, buildOurRankByFpid } from "../../lib/valueRank";
-import { SortArrow } from "@shared/SortArrow";
 import { MOBILE_STATS_ROW_HEIGHT, WEEK } from "../../constants/general";
-import { MOBILE_HEADER_HEIGHT, POSITION_FILTER_BAR_HEIGHT } from "@shared/constants";
 import { BUDGET_MATCH_WINDOW } from "../../constants/playersLeft";
 import { PlayerDetailModal } from "../../components/PlayerDetailModal";
-import { PositionFilterBar } from "@shared/PositionFilterBar";
 import { GenericValuesNotice } from "../../components/GenericValuesNotice";
 import {
   computeConsistencyThresholds,
@@ -52,9 +52,8 @@ import {
   type ConsistencyLabel,
 } from "../../lib/consistency";
 import { PlayerBar } from "./components/PlayerBar";
-import { PlayerTableRow } from "./components/PlayerTableRow";
-import { PlayerTableRowMobile } from "./components/PlayerTableRowMobile";
 import { getErrorMessage } from "@shared/errors";
+import { GlassSkeletonList } from "../../components/cards/GlassSkeletonList";
 
 type BoardView = "bar" | "table";
 
@@ -63,29 +62,22 @@ type BoardView = "bar" | "table";
 // just a device-local display preference.
 const PLAYERS_VIEW_STORAGE_KEY = "infinidraft:playersView";
 
+// Starting estimate for a glass player row + the gap below it - the
+// virtualizer measures each rendered row after that.
+const PLAYER_ROW_ESTIMATE = 66;
+
 function getStoredView(): BoardView {
   return localStorage.getItem(PLAYERS_VIEW_STORAGE_KEY) === "table"
     ? "table"
     : "bar";
 }
 
-// Table-view-only column sort (see PlayersLeftTab's table-view rendering
-// below) - Bar view stays tier-grouped regardless, per its own column-chart
-// layout. "tier" is included so a click flattens straight into tier order
-// without touching bar view's grouping. "rank" (this app's own cross-
-// position rank) is snake/linear-only - its own standalone column ahead of
-// Player, not combined with "market"'s vs-ADP diff into one cell (see
-// PlayerTableRow.tsx/PlayerTableRowMobile.tsx's adpDiff - user feedback,
-// 2026-08-30, same split already applied to SnakeDraftTab.tsx/
-// MobileSnakeDraft.tsx).
-type SortKey = "player" | "tier" | "dollar" | "market" | "pts" | "rank";
+// Cards-view sort (Bar view stays tier-grouped regardless): "rank" is this
+// app's own cross-position rank, "dollar" is $ (auction) or ADP (snake/
+// linear), "market" the gap to the market.
+type SortKey = "rank" | "dollar" | "market" | "pts";
 
-// Direction a column sorts to the first time it's clicked - numeric value
-// columns default to "best first" (highest $/points, lowest/best tier),
-// text columns default A-Z. Clicking the same header again flips it.
 const DEFAULT_SORT_DIR: Record<SortKey, SortDir> = {
-  player: "asc",
-  tier: "asc",
   dollar: "desc",
   market: "desc",
   pts: "desc",
@@ -120,39 +112,10 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
   // starting on "bar" - reselecting "Bars"/"Table" every time you come back
   // to this tab (or reload mid-draft) got old fast.
   const [view, setView] = useState<BoardView>(getStoredView);
-  // Which table-view rows' nominate/draft/target/avoid actions are showing -
-  // dropped from the main row to fit mobile widths, same click-to-expand
-  // pattern PlayersTable.tsx/PlayerRow.tsx uses.
-  const [expandedFpids, setExpandedFpids] = useState<Set<number>>(new Set());
-  const toggleExpanded = (fpid: number) => {
-    setExpandedFpids((current) => {
-      const next = new Set(current);
-      if (next.has(fpid)) {
-        next.delete(fpid);
-      } else {
-        next.add(fpid);
-      }
-      return next;
-    });
-  };
-  // Mobile table view's counterpart to expandedFpids above - only one row's
-  // Target/Avoid actions are ever swiped open at a time (see
-  // PlayerTableRowMobile.tsx), rather than each row tracking its own.
-  const [swipedFpid, setSwipedFpid] = useState<number | null>(null);
-  // null until a column header's been clicked in Table view - defaults to
-  // best-value-first (see tableRows below) until then, same convention
-  // PlayersTable.tsx's own sortedRows uses. Bar view always uses tier order
-  // regardless of this state.
+  // null until a Sort option's been picked - Cards view defaults to $
+  // (auction) / our rank (snake/linear) until then. Bar view always uses
+  // tier order regardless of this state.
   const [sortKey, setSortKey] = useState<SortKey | null>(null);
-  const [sortDir, setSortDir] = useState<SortDir>("asc");
-  const handleSort = (key: SortKey) => {
-    if (sortKey === key) {
-      setSortDir((current) => (current === "asc" ? "desc" : "asc"));
-    } else {
-      setSortKey(key);
-      setSortDir(defaultSortDirFor(key, isAuction));
-    }
-  };
   // Narrows which position sections render, in both bar and table view -
   // useful even in the bar view's already position-grouped layout once a
   // league has many active positions and scrolling past ones you're not
@@ -200,11 +163,9 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
     api.infinidraft.draft.nominationOrder.getCurrentNominator,
     nominationConfig?.nominationOrder ? { seasonId } : "skip",
   );
-  // Snake/linear only - who's actually on the clock right now, same
-  // authoritative resolution the TV board and SnakeDraftTab.tsx use
-  // (findNextOpenSlot, keeper-aware). Only fetched for a snake/linear
-  // league - meaningless for auction (see getSnakeBoardPublic's own
-  // `mode === "auction" ? null` short-circuit).
+  // Snake/linear only - who's on the clock right now, so the detail
+  // card's Draft action credits the right team (same resolution the TV
+  // board and SnakeDraftTab.tsx use, keeper-aware).
   const snakeBoard = useQuery(
     api.infinidraft.draft.pickSlots.getSnakeBoardPublic,
     isAuction ? "skip" : { seasonId },
@@ -265,7 +226,6 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
   // getCurrentNominator since snake has no separate nomination order to
   // consult). Picking "as" a different team is still possible from the
   // dedicated Draft tab (SnakeDraftTab.tsx) if a commissioner needs it.
-  const draftingTeamId = snakeBoard?.onClockTeamId ?? selfTeamId;
 
   const consistencyByFpid = useMemo(() => {
     const map = new Map<number, ConsistencyLabel>();
@@ -406,7 +366,7 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
   // down to actually draft-relevant ones with the same ADP-based filter
   // PlayersTable/DraftTab already use, or this tab renders (and Tooltips)
   // hundreds of bars nobody would ever nominate.
-  const rowsByPosition = useMemo(() => {
+  const positionRows = useMemo(() => {
     const relevant = settings
       ? filterRelevantPlayers(
           board ?? [],
@@ -418,6 +378,15 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
       : [];
     const query = search.trim().toLowerCase();
     const map = new Map<Position, DraftBoardRow[]>();
+    // This league's overall rank over every draft-relevant player,
+    // drafted or not, so the best player left reads 180, not 1 (same as
+    // infinileague's Players board, whose ranks are global too). Auction:
+    // $ order, as on the pre-draft list; snake/linear use ourRankByFpid
+    // straight (see rowData).
+    const ranked = isAuction
+      ? [...relevant].sort((a, b) => b.dollarValue - a.dollarValue || a.tierRank - b.tierRank)
+      : [];
+    const overallRank = new Map(ranked.map((row, index) => [row.fpid, index + 1]));
     for (const row of relevant) {
       if (row.drafted) continue;
       if (query && !row.name.toLowerCase().includes(query)) continue;
@@ -428,8 +397,10 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
     for (const list of map.values()) {
       list.sort((a, b) => a.tierRank - b.tierRank);
     }
-    return map;
-  }, [board, settings, activePositions, adpByFpid, search]);
+    return { map, overallRank };
+  }, [board, settings, activePositions, adpByFpid, search, isAuction]);
+  const rowsByPosition = positionRows.map;
+  const overallRankByFpid = positionRows.overallRank;
 
   // Across the whole board, not just whatever positions selectedPositions
   // currently has toggled visible - see lib/draftRecommendation.ts's
@@ -531,10 +502,6 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
     key: SortKey,
   ): number | string | undefined => {
     switch (key) {
-      case "player":
-        return row.name;
-      case "tier":
-        return row.tier;
       case "rank":
         return ourRankByFpid.get(row.fpid);
       case "dollar":
@@ -570,7 +537,7 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
   // deterministic order once the primary sort value ties.
   const tableRows = useMemo(() => {
     const key: SortKey = sortKey ?? (isAuction ? "dollar" : "rank");
-    const dir: SortDir = sortKey ? sortDir : defaultSortDirFor(key, isAuction);
+    const dir: SortDir = defaultSortDirFor(key, isAuction);
     return [...combinedRows].sort((a, b) => {
       const primary = compareSortValues(
         sortValueFor(a, key),
@@ -586,7 +553,6 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
   }, [
     combinedRows,
     sortKey,
-    sortDir,
     isAuction,
     blendedAdpByFpid,
     ourRankByFpid,
@@ -595,9 +561,15 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
 
   const handleSetTag = (fpid: number, nextTag: PlayerTag) => {
     setActionError(null);
-    setSwipedFpid((current) => (current === fpid ? null : current));
     setPlayerTag({ seasonId, fpid, tag: nextTag }).catch((err) => {
       setActionError(getErrorMessage(err, "Failed to update tag."));
+    });
+  };
+
+  const handleDraft = (fpid: number) => {
+    setActionError(null);
+    draftPick({ seasonId, fpid, teamId: snakeBoard?.onClockTeamId ?? selfTeamId }).catch((err) => {
+      setActionError(getErrorMessage(err, "Failed to draft player."));
     });
   };
 
@@ -613,128 +585,128 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
     });
   };
 
-  const handleDraft = (fpid: number) => {
-    setActionError(null);
-    draftPick({ seasonId, fpid, teamId: draftingTeamId }).catch((err) => {
-      setActionError(getErrorMessage(err, "Failed to draft player."));
-    });
-  };
-
-  const renderSortableTh = (label: string, key: SortKey) => (
-    <Table.Th onClick={() => handleSort(key)} style={{ cursor: "pointer" }}>
-      <Group gap={4} wrap="nowrap">
-        <Text size="sm" fw={sortKey === key ? 700 : undefined}>
-          {label}
-        </Text>
-        {sortKey === key && <SortArrow dir={sortDir} />}
-      </Group>
-    </Table.Th>
+  const listRef = useRef<HTMLDivElement>(null);
+  const { rangeExtractor, onExpandedChange } = useOpenRowRange(
+    tableRows.map((row) => row.fpid),
   );
+  const virtualizer = useWindowVirtualizer({
+    count: view === "table" ? tableRows.length : 0,
+    estimateSize: () => PLAYER_ROW_ESTIMATE,
+    overscan: 10,
+    scrollMargin: listRef.current?.offsetTop ?? 0,
+    rangeExtractor,
+  });
 
-  // Mobile counterpart to renderSortableTh above - same click/arrow
-  // behavior, styled to match this compact label strip's 10px/dimmed/
-  // uppercase look instead of a real table header.
-  const renderSortableLabel = (
-    label: string,
-    key: SortKey,
-    style: CSSProperties,
-  ) => {
-    const isActive = sortKey === key;
-    return (
-      <Group
-        gap={2}
-        wrap="nowrap"
-        onClick={() => handleSort(key)}
-        style={{ cursor: "pointer", ...style }}
-      >
-        <Text
-          size="10px"
-          {...(isActive ? {} : { c: "dimmed" as const })}
-          {...(isActive ? { fw: 700 } : {})}
-          tt="uppercase"
-        >
-          {label}
-        </Text>
-        {isActive && <SortArrow dir={sortDir} size={10} />}
-      </Group>
-    );
+  // The splash and the layout already cover the first load; this only
+  // shows for a moment if the board itself is slower.
+  if (!board || !settings) {
+    return <GlassSkeletonList />;
+  }
+
+  const sortKeyShown: SortKey = sortKey ?? (isAuction ? "dollar" : "rank");
+
+  const rowData = (row: DraftBoardRow): GlassDraftPlayerRowData => {
+    let value = "";
+    let versus: GlassDraftPlayerRowData["versus"];
+    if (isAuction) {
+      value = `$${Math.round(row.dollarValue)}`;
+      const standardValue = standardValueByFpid.get(row.fpid);
+      if (standardValue) {
+        const diff = Math.round(row.dollarValue) - Math.round(standardValue.auctionValue);
+        versus = { label: `Mkt ${diff > 0 ? "+" : diff < 0 ? "-" : "±"}$${Math.abs(diff)}`, diff };
+      }
+    } else {
+      const adp = blendedAdpByFpid.get(row.fpid);
+      if (adp !== undefined) value = `ADP ${adp.toFixed(1)}`;
+      const ourRank = ourRankByFpid.get(row.fpid);
+      if (adp !== undefined && ourRank !== undefined) {
+        const diff = Math.round(adp) - ourRank;
+        versus = { label: `vs ADP ${diff > 0 ? "+" : ""}${diff}`, diff };
+      }
+    }
+    // Sorted by points: points take the big slot (see PlayersTable.tsx).
+    if (sortKeyShown === "pts") {
+      versus = value ? { label: value, diff: 0 } : undefined;
+      value = `${Math.round(row.points)} pts`;
+    }
+    const isNominated = activeNomination?.fpid === row.fpid;
+    return {
+      fpid: row.fpid,
+      rank: isAuction ? overallRankByFpid.get(row.fpid) : ourRankByFpid.get(row.fpid),
+      name: row.name,
+      position: row.position,
+      positionRank: row.positionRank,
+      team: row.team ?? null,
+      tierLabel: row.tierLabel,
+      isRookie: rookieFpids.has(row.fpid),
+      injury: injuriesByFpid.get(row.fpid),
+      tag: tagByFpid.get(row.fpid),
+      valueGap: valueGapByFpid.get(row.fpid),
+      consistency: consistencyByFpid.get(row.fpid),
+      keeperLabel: undefined,
+      status: isNominated ? { label: "On the block", color: "yellow" } : undefined,
+      // Auction: a price that fits an open slot in your budget plan.
+      valueColor:
+        isAuction && sortKeyShown !== "pts" && budgetMatchByFpid.get(row.fpid)
+          ? "green"
+          : undefined,
+      value,
+      versus,
+    };
   };
-
-  if (!board || !settings) return null;
 
   return (
-    // The caption/toggle/error row lives outside the horizontally-scrolling
-    // Box below (rather than as its first child) so the view switcher stays
-    // reachable without having to scroll all the way across the bars first
-    // - a child anchored to the far edge of an very-wide (miw: max-content)
-    // scroll container is only actually visible once scrolled there.
-    <Stack gap="lg" py="sm">
-      {/* Reserves space for PositionFilterBar's fixed mobile bar below,
-          which is pulled out of document flow - see
-          POSITION_FILTER_BAR_HEIGHT's comment for why this is a real
-          spacer element rather than a `pt` prop on this Stack (which
-          already sets `py`). */}
-      <Box hiddenFrom="sm" h={POSITION_FILTER_BAR_HEIGHT} />
-      <Group justify="space-between" wrap="wrap" gap="sm" px={4}>
-        <Text size="xs" c="dimmed" maw={640}>
-          {view === "bar"
-            ? "Length = cost · color = consistency · outline = target/avoid · faded = over budget · gold = on the block"
-            : isAuction
-              ? "$ = cost · green = fits budget · gold row = on the block"
-              : "ADP = market consensus · vs ADP = your rank vs market"}
-        </Text>
-        <SegmentedControl
-          size="sm"
-          value={view}
-          onChange={(value) => {
-            const nextView = value as BoardView;
-            setView(nextView);
-            localStorage.setItem(PLAYERS_VIEW_STORAGE_KEY, nextView);
-          }}
-          data={[
-            {
-              value: "bar",
-              label: (
-                <Group gap={4} wrap="nowrap">
-                  <LayoutList size={16} />
-                  <Text size="sm">Bars</Text>
-                </Group>
-              ),
-            },
-            {
-              value: "table",
-              label: (
-                <Group gap={4} wrap="nowrap">
-                  <LayoutGrid size={16} />
-                  <Text size="sm">Table</Text>
-                </Group>
-              ),
-            },
-          ]}
-        />
-      </Group>
-      {usingGenericValues && (
-        <Box px={4} mt={-8}>
-          <GenericValuesNotice />
-        </Box>
+    <Stack gap="md" py="sm">
+      <GlassSegmented
+        label="Board view"
+        value={view}
+        onChange={(nextView) => {
+          setView(nextView);
+          localStorage.setItem(PLAYERS_VIEW_STORAGE_KEY, nextView);
+        }}
+        options={[
+          { label: "Bars", value: "bar" as const },
+          { label: "Cards", value: "table" as const },
+        ]}
+      />
+      {usingGenericValues && <GenericValuesNotice />}
+      <GlassSearch
+        value={search}
+        onChange={setSearch}
+        placeholder="Search players"
+        label="Search players"
+      />
+      {view === "table" && (
+        <Group gap="sm" wrap="nowrap">
+          <span className={glass.strengthLabel}>Sort</span>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <GlassSegmented
+              compact
+              label="Sort by"
+              value={sortKeyShown}
+              onChange={setSortKey}
+              options={[
+                { label: "Rank", value: "rank" as const },
+                { label: isAuction ? "$" : "ADP", value: "dollar" as const },
+                { label: isAuction ? "vs Mkt" : "vs ADP", value: "market" as const },
+                { label: "Pts", value: "pts" as const },
+              ]}
+            />
+          </div>
+        </Group>
       )}
-      <Box px={4}>
-        <TextInput
-          placeholder="Search players..."
-          leftSection={<Search size={16} />}
-          value={search}
-          onChange={(event) => setSearch(event.currentTarget.value)}
-          w={{ base: "100%", sm: 260 }}
-          mb="sm"
-          autoComplete="off"
-        />
-        <PositionFilterBar
-          positions={activePositions}
-          selected={selectedPositions}
-          onChange={setSelectedPositions}
-          top={MOBILE_HEADER_HEIGHT + (isAuction ? MOBILE_STATS_ROW_HEIGHT : 0)}
-        />
-      </Box>
+      <GlassPositionFilter
+        positions={activePositions}
+        selected={selectedPositions}
+        onChange={setSelectedPositions}
+        mobileStickyOffset={isAuction ? MOBILE_STATS_ROW_HEIGHT : 0}
+      />
+      {view === "bar" && (
+        <Text size="xs" c="dimmed" px={2}>
+          Length = cost · color = consistency · outline = target/avoid · faded = over budget ·
+          gold = on the block
+        </Text>
+      )}
       {actionError && (
         <Text size="xs" c="red" px={4}>
           {actionError}
@@ -780,20 +752,19 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
                     py={2}
                     pr="md"
                   >
-                    <Badge
-                      size="lg"
-                      variant="light"
-                      color={POSITION_COLORS[pos]}
+                    <span
+                      className={glass.pill}
+                      style={{ ...pillStyle(POSITION_COLORS[pos]), height: 24, fontSize: 13 }}
                     >
                       {pos}
-                    </Badge>
+                    </span>
                     <Text size="sm" c="dimmed" style={{ whiteSpace: "nowrap" }}>
                       {remainingTopTiers} left in tiers 1-2 - {openSlots} slot
                       {openSlots === 1 ? "" : "s"} to fill
                     </Text>
-                    <Badge color={recommendation.color} variant="light">
+                    <span className={glass.pill} style={pillStyle(recommendation.color)}>
                       {recommendation.label}
-                    </Badge>
+                    </span>
                   </Group>
                   <Group gap="lg" align="flex-end" wrap="nowrap">
                     {tierGroups.map((group) => (
@@ -851,145 +822,71 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
             })}
           </Stack>
         </Box>
+      ) : tableRows.length === 0 ? (
+        <Text c="dimmed" ta="center" py="lg">
+          No players match your search.
+        </Text>
       ) : (
-        <Box px={4}>
-          {combinedRows.length === 0 && (
-            <Text c="dimmed" px={4} mb="sm">
-              No players match your search.
-            </Text>
-          )}
-          <Box hiddenFrom="sm" mb="xs">
-            <Text size="xs" c="dimmed">
-              Swipe a row left for Target/Avoid
-            </Text>
-          </Box>
-
-          <Box visibleFrom="sm">
-            <Table.ScrollContainer minWidth={480}>
-              <Table
-                verticalSpacing={4}
-                horizontalSpacing="xs"
-                highlightOnHover
-              >
-                <Table.Thead>
-                  <Table.Tr>
-                    <Table.Th></Table.Th>
-                    {!isAuction && renderSortableTh("Rank", "rank")}
-                    {renderSortableTh("Player", "player")}
-                    <Table.Th>Pos</Table.Th>
-                    {renderSortableTh("Tier", "tier")}
-                    {renderSortableTh(isAuction ? "$" : "ADP", "dollar")}
-                    {renderSortableTh(
-                      isAuction ? "vs. market" : "vs ADP",
-                      "market",
-                    )}
-                    {renderSortableTh("Pts", "pts")}
-                    <Table.Th></Table.Th>
-                  </Table.Tr>
-                </Table.Thead>
-                <Table.Tbody>
-                  {tableRows.map((row) => (
-                    <PlayerTableRow
-                      key={row.fpid}
-                      row={row}
-                      tag={tagByFpid.get(row.fpid)}
-                      standardValue={standardValueByFpid.get(row.fpid)}
-                      isAuction={isAuction}
-                      adp={blendedAdpByFpid.get(row.fpid)}
-                      ourRank={ourRankByFpid.get(row.fpid)}
-                      valueGap={valueGapByFpid.get(row.fpid)}
-                      consistency={consistencyByFpid.get(row.fpid)}
-                      injury={injuriesByFpid.get(row.fpid)}
-                      isRookie={rookieFpids.has(row.fpid)}
-                      isNominated={activeNomination?.fpid === row.fpid}
-                      hasActiveNomination={!!activeNomination}
-                      budgetMatch={budgetMatchByFpid.get(row.fpid) ?? false}
-                      isExpanded={expandedFpids.has(row.fpid)}
-                      onSetTag={(nextTag) => handleSetTag(row.fpid, nextTag)}
-                      onNominate={() => handleNominate(row.fpid)}
-                      onDraft={() => handleDraft(row.fpid)}
-                      onSelectPlayer={setSelectedFpid}
-                      onToggleExpand={() => toggleExpanded(row.fpid)}
-                    />
-                  ))}
-                </Table.Tbody>
-              </Table>
-            </Table.ScrollContainer>
-          </Box>
-
-          <Box hiddenFrom="sm">
-            <Box
-              style={{
-                border: "1px solid var(--mantine-color-default-border)",
-                borderRadius: "var(--mantine-radius-sm)",
-                overflow: "hidden",
-              }}
-            >
-              <Group
-                gap={8}
-                wrap="nowrap"
-                px={6}
-                py={4}
+        <div ref={listRef} style={{ position: "relative", height: virtualizer.getTotalSize() }}>
+          {virtualizer.getVirtualItems().map((item) => {
+            const row = tableRows[item.index];
+            if (!row) return null;
+            return (
+              <div
+                key={row.fpid}
+                data-index={item.index}
+                ref={virtualizer.measureElement}
                 style={{
-                  borderBottom: "1px solid var(--mantine-color-default-border)",
+                  position: "absolute",
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  paddingBottom: 8,
+                  transform: `translateY(${item.start - virtualizer.options.scrollMargin}px)`,
                 }}
               >
-                {!isAuction &&
-                  renderSortableLabel("Rank", "rank", {
-                    width: 30,
-                    flexShrink: 0,
-                  })}
-                {renderSortableLabel("Player", "player", { flex: 1 })}
-                {renderSortableLabel(isAuction ? "$" : "ADP", "dollar", {
-                  width: 36,
-                  flexShrink: 0,
-                })}
-                {renderSortableLabel(
-                  isAuction ? "vs Mkt" : "vs ADP",
-                  "market",
-                  {
-                    width: 36,
-                    flexShrink: 0,
-                  },
-                )}
-                <Text
-                  size="10px"
-                  c="dimmed"
-                  tt="uppercase"
-                  style={{ width: 40, flexShrink: 0 }}
-                >
-                  Pos
-                </Text>
-                {renderSortableLabel("Pts", "pts", {
-                  width: 34,
-                  flexShrink: 0,
-                  justifyContent: "flex-end",
-                })}
-              </Group>
-              {tableRows.map((row) => (
-                <PlayerTableRowMobile
-                  key={row.fpid}
-                  row={row}
-                  tag={tagByFpid.get(row.fpid)}
-                  standardValue={standardValueByFpid.get(row.fpid)}
-                  isAuction={isAuction}
-                  adp={blendedAdpByFpid.get(row.fpid)}
-                  ourRank={ourRankByFpid.get(row.fpid)}
-                  valueGap={valueGapByFpid.get(row.fpid)}
-                  consistency={consistencyByFpid.get(row.fpid)}
-                  injury={injuriesByFpid.get(row.fpid)}
-                  isRookie={rookieFpids.has(row.fpid)}
-                  isNominated={activeNomination?.fpid === row.fpid}
-                  isSwiped={swipedFpid === row.fpid}
-                  onSwipeOpen={() => setSwipedFpid(row.fpid)}
-                  onSetTag={(nextTag) => handleSetTag(row.fpid, nextTag)}
-                  onCloseSwipe={() => setSwipedFpid(null)}
-                  onSelectPlayer={setSelectedFpid}
+                <GlassDraftPlayerRow
+                  data={rowData(row)}
+                  stats={() =>
+                    draftPlayerStats({
+                      isAuction,
+                      position: row.position,
+                      dollarValue: row.dollarValue,
+                      marketValue: standardValueByFpid.get(row.fpid)?.auctionValue,
+                      ourRank: ourRankByFpid.get(row.fpid),
+                      adp: blendedAdpByFpid.get(row.fpid),
+                      points: row.points,
+                      valueGap: valueGapByFpid.get(row.fpid),
+                      consistency: consistencyByFpid.get(row.fpid),
+                    })
+                  }
+                  actions={[
+                    ...tagActions(tagByFpid.get(row.fpid), (tag) => handleSetTag(row.fpid, tag)),
+                    // Auction: one player on the block at a time.
+                    isAuction
+                      ? {
+                          key: "nominate",
+                          label: "Nominate",
+                          color: "saddlebrown",
+                          tinted: true,
+                          disabled: !!activeNomination,
+                          onClick: () => handleNominate(row.fpid),
+                        }
+                      : {
+                          key: "draft",
+                          label: "Draft",
+                          color: "saddlebrown",
+                          tinted: true,
+                          onClick: () => handleDraft(row.fpid),
+                        },
+                  ]}
+                  onSelect={setSelectedFpid}
+                  onExpandedChange={onExpandedChange(row.fpid)}
                 />
-              ))}
-            </Box>
-          </Box>
-        </Box>
+              </div>
+            );
+          })}
+        </div>
       )}
 
       <PlayerDetailModal

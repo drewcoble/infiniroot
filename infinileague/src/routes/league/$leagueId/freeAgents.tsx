@@ -6,7 +6,7 @@ import { Alert, Group, Stack, Text, Title } from "@mantine/core";
 import type { Position } from "@shared/positionColors";
 import { api } from "@infinidata/api";
 import { GlassFreeAgentRow } from "../../../components/cards/GlassFreeAgentRow";
-import { GlassPositionFilter } from "../../../components/cards/GlassPositionFilter";
+import { GlassPositionFilter } from "@shared/glass/GlassPositionFilter";
 import { ALL_POSITIONS, useLeaguePositions } from "../../../lib/leaguePositions";
 import { GlassRosterSkeletonCard } from "../../../components/cards/GlassRosterCard";
 import { GlassSegmented } from "@shared/glass/GlassSegmented";
