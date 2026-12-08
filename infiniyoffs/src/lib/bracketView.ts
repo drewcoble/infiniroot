@@ -1,5 +1,5 @@
 import type { GameResult, SeasonInput, StageResult } from "@playoffRules/evaluate";
-import { grandFinalWeekCounts } from "@playoffRules/doubleElim";
+import { grandFinalWeekCounts, rumbleWeekCounts } from "@playoffRules/doubleElim";
 import { stageWeeks, type DoubleElimStage, type PlayoffFormat } from "@playoffRules/format";
 import type { BracketExtraColumn, BracketTournament } from "@shared/glass/TournamentBracket";
 
@@ -67,17 +67,9 @@ export function doubleElimBrackets(
 
   // Games per week on each side, from the field size alone.
   const grandFinal = stage.ending === "grandFinal";
-  let unbeaten = result.entrants?.length ?? 0;
-  let onceBeaten = 0;
-  const counts = grandFinal
-    ? grandFinalWeekCounts(unbeaten)
-    : stage.weeks.map(() => {
-        const winners = Math.floor(unbeaten / 2);
-        const losers = Math.floor(onceBeaten / 2);
-        onceBeaten = losers + (onceBeaten % 2) + winners;
-        unbeaten = winners + (unbeaten % 2);
-        return { winners, losers };
-      });
+  const fieldSize = result.entrants?.length ?? 0;
+  const rumbleCounts = rumbleWeekCounts(fieldSize, stage.weeks.length, stage.reseed ?? false);
+  const counts = grandFinal ? grandFinalWeekCounts(fieldSize) : rumbleCounts.weeks;
 
   const build = (side: "winners" | "losers"): BracketTournament => {
     const rounds: BracketTournament["rounds"] = [];
@@ -109,7 +101,7 @@ export function doubleElimBrackets(
     return { rounds, championTeamId: null };
   };
   // The InfiniRumble's field size once the bracket weeks are played.
-  const rumbleSize = unbeaten + onceBeaten;
+  const rumbleSize = rumbleCounts.unbeaten + rumbleCounts.onceBeaten;
   const rumbleEntries = de?.rumble
     ? de.rumble.entries.map(({ teamId, points }) => ({
         teamId,

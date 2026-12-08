@@ -336,9 +336,9 @@ export function doubleElimFormat(config: DoubleElimConfig): PlayoffFormat {
               rumbleWeek: afterBracket,
               finalWeek: afterBracket,
               finalBonus: config.finalBonus ?? 0,
-              ...(config.reseed ? { reseed: true } : {}),
             }
           : { rumbleWeek: afterBracket, finalWeek: afterBracket + 1 }),
+        ...(config.reseed ? { reseed: true } : {}),
       },
     ],
     championshipStageId: "doubleElim",

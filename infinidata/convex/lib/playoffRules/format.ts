@@ -126,10 +126,12 @@ export interface PointsStage {
 
 // Double elimination, ending one of two ways.
 //
-// "rumble" (absent = this): played as weekly brackets - every week the
-// unbeaten teams and the once-beaten teams each pair off best seed vs
-// worst (the best seed takes the bye in an odd field). A first loss drops
-// a team to the losers' side the next week; a second ends its season.
+// "rumble" (absent = this): played as weekly brackets. The unbeaten teams
+// play a seeded bracket (the top seeds take round 1's byes in a field
+// short of a power of two), or with `reseed` pair off best seed vs worst
+// every week; the once-beaten teams pair off best vs worst every week (the
+// best seed takes the bye in an odd field). A first loss drops a team to
+// the losers' side the next week; a second ends its season.
 // Then an InfiniRumble: everyone left plays one week and only the top score
 // wins - the last unbeaten team is champion if it's them; otherwise the
 // Rumble winner plays that team in a final.
@@ -137,9 +139,10 @@ export interface PointsStage {
 // "grandFinal": a fixed winners and losers bracket (see doubleElim.ts) for
 // a power-of-two field, then the two brackets' champions meet in the
 // final, the winners bracket's champion getting `finalBonus` points. No
-// rematch if the losers' champion wins. With `reseed`, the winners bracket
-// re-pairs best seed vs worst each round; otherwise upset winners keep
-// their place in the bracket.
+// rematch if the losers' champion wins.
+//
+// Either way, `reseed` re-pairs the winners bracket best seed vs worst
+// each round; without it, upset winners keep their place in the bracket.
 //
 // Ties go to the better seed (in the grand final, the winners' champion).
 export interface DoubleElimStage {
@@ -155,7 +158,7 @@ export interface DoubleElimStage {
   // The final: with the Rumble, only played if a once-beaten team wins it.
   finalWeek: number;
   finalBonus?: number;
-  // Grand final only (absent = off).
+  // Absent = off.
   reseed?: boolean;
   bonus?: Bonus;
 }
@@ -189,8 +192,8 @@ export type PresetConfig =
       bracketWeeks: number;
       // Grand final only: the winners bracket champion's head start.
       finalBonus?: number;
-      // Grand final only: reseed the winners bracket each round. Absent = off
-      // (switching it off clears it, so it matches formats saved before it).
+      // Reseed the winners bracket each round. Absent = off (switching it
+      // off clears it, so it matches formats saved before it).
       reseed?: boolean | undefined;
       seeding: "record" | "points";
     }

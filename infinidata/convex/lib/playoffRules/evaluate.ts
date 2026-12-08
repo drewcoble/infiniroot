@@ -845,6 +845,21 @@ function pairBestWorst(teams: string[], seedOf: (teamId: string) => number) {
   return { pairs: inBracketOrder(pairs), byes };
 }
 
+// A seeded bracket's slots paired off in order: two teams play, one alone
+// (or the last one standing) has a bye.
+function slotPairs(slots: (string | null)[]) {
+  if (slots.length === 1) return { pairs: [], byes: slots.filter((id) => id !== null) };
+  const pairs: [string, string][] = [];
+  const byes: string[] = [];
+  for (let i = 0; i + 1 < slots.length; i += 2) {
+    const a = slots[i] ?? null;
+    const b = slots[i + 1] ?? null;
+    if (a !== null && b !== null) pairs.push([a, b]);
+    else if (a !== null || b !== null) byes.push((a ?? b)!);
+  }
+  return { pairs, byes };
+}
+
 // Games listed best first (1 v 8, 2 v 7, 3 v 6, 4 v 5) put in a bracket's
 // order (1 v 8, 4 v 5, 3 v 6, 2 v 7) - where chalk winners would meet next
 // week sit side by side, the 2 seed at the far end from the 1.
@@ -870,13 +885,17 @@ function evaluateDoubleElim(ctx: Ctx, stage: DoubleElimStage): StageResult {
 
   let unbeaten = [...entrants];
   let onceBeaten: string[] = [];
+  // Not reseeded: the unbeaten side's bracket slots (null = a bye).
+  let slots: (string | null)[] = seedSlotOrder(2 ** Math.ceil(Math.log2(entrants.length))).map(
+    (seed) => entrants[seed - 1] ?? null,
+  );
   const weeks: DoubleElimWeek[] = [];
   // Every week so far decided - later weeks' pairings depend on it.
   let decided = true;
 
   for (const week of stage.weeks) {
-    const side = (teams: string[], tag: string) => {
-      const { pairs, byes } = pairBestWorst(teams, seedOf);
+    const side = (field: { pairs: [string, string][]; byes: string[] }, tag: string) => {
+      const { pairs, byes } = field;
       const games = pairs.map(([a, b], i) =>
         playGame(ctx.input, `${stage.id}${tag}w${week}g${i + 1}`, [week], [a, b], [
           bonus(a),
@@ -885,8 +904,11 @@ function evaluateDoubleElim(ctx: Ctx, stage: DoubleElimStage): StageResult {
       );
       return { games, byes };
     };
-    const winners = side(unbeaten, "W");
-    const losers = side(onceBeaten, "L");
+    const winners = side(
+      stage.reseed ? pairBestWorst(unbeaten, seedOf) : slotPairs(slots),
+      "W",
+    );
+    const losers = side(pairBestWorst(onceBeaten, seedOf), "L");
     weeks.push({
       week,
       winners: winners.games,
@@ -900,7 +922,18 @@ function evaluateDoubleElim(ctx: Ctx, stage: DoubleElimStage): StageResult {
     const loserOf = (game: GameResult) =>
       game.winnerId === game.teamIds[0] ? game.teamIds[1]! : game.teamIds[0]!;
     const dropped = winners.games.map(loserOf);
-    unbeaten = [...winners.byes, ...winners.games.map((game) => game.winnerId!)];
+    if (stage.reseed) {
+      unbeaten = [...winners.byes, ...winners.games.map((game) => game.winnerId!)];
+    } else if (slots.length > 1) {
+      // Each pair of slots is a game or a bye; its team keeps the spot.
+      slots = Array.from({ length: slots.length / 2 }, (_, p) => {
+        const a = slots[2 * p] ?? null;
+        const b = slots[2 * p + 1] ?? null;
+        if (a === null || b === null) return a ?? b;
+        return winners.games.find((game) => game.teamIds.includes(a))?.winnerId ?? null;
+      });
+      unbeaten = slots.filter((teamId): teamId is string => teamId !== null);
+    }
     onceBeaten = [...losers.byes, ...losers.games.map((game) => game.winnerId!), ...dropped];
   }
 
