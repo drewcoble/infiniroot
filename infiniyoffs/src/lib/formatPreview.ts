@@ -1,5 +1,5 @@
 import { inBracketOrder, seedSlotOrder } from "@playoffRules/evaluate";
-import { grandFinalWeekCounts } from "@playoffRules/doubleElim";
+import { grandFinalWeekCounts, rumbleWeekCounts } from "@playoffRules/doubleElim";
 import { serpentineSchedule } from "@playoffRules/serpentine";
 import { stageWeeks, type PlayoffFormat, type Stage, type TeamSource } from "@playoffRules/format";
 
@@ -141,8 +141,6 @@ function bracketColumns(
   return columns;
 }
 
-// Each week the unbeaten and the once-beaten each pair off best seed vs
-// worst, the best sitting out an odd field; only week 1's seeds are known.
 // The grand-final version: a seeded winners bracket (round 1's seeds, then
 // blanks), the losers bracket's games week by week, then the final.
 function grandFinalPreview(
@@ -170,21 +168,29 @@ function grandFinalPreview(
   };
 }
 
+// The InfiniRumble: the unbeaten side's seeded bracket (or, reseeded,
+// best seed vs worst each week) and the once-beaten side pairing off
+// best vs worst, the best sitting out an odd field; only week 1's seeds
+// are known.
 function doubleElimPreview(
   stage: Extract<Stage, { kind: "doubleElim" }>,
   labels: string[],
 ): DoubleElimPreview {
   if (stage.ending === "grandFinal") return grandFinalPreview(stage, labels);
-  const blanks = (teams: number): PreviewGame[] => [
-    ...(teams % 2 === 1 ? [{ sides: [null, null] as [null, null], bye: true }] : []),
-    ...Array.from({ length: Math.floor(teams / 2) }, (): PreviewGame => ({ sides: [null, null] })),
+  const reseed = stage.reseed ?? false;
+  const counts = rumbleWeekCounts(labels.length, stage.weeks.length, reseed);
+  const blanks = (games: number, byes: number): PreviewGame[] => [
+    ...Array.from({ length: byes }, (): PreviewGame => ({ sides: [null, null], bye: true })),
+    ...Array.from({ length: games }, (): PreviewGame => ({ sides: [null, null] })),
   ];
   const winners: PreviewGame[][] = [];
   const losers: PreviewGame[][] = [];
   let unbeaten = labels.length;
   let onceBeaten = 0;
-  stage.weeks.forEach((_, i) => {
-    if (i === 0) {
+  counts.weeks.forEach((count, i) => {
+    if (i > 0) {
+      winners.push(blanks(count.winners, unbeaten - 2 * count.winners));
+    } else if (reseed) {
       const field = [...labels];
       const bye: PreviewGame[] =
         field.length % 2 === 1 ? [{ sides: [field.shift()!, null], bye: true }] : [];
@@ -193,18 +199,25 @@ function doubleElimPreview(
       // In a bracket's order, as the engine lists them.
       winners.push([...bye, ...inBracketOrder(pairs)]);
     } else {
-      winners.push(blanks(unbeaten));
+      // The seeded bracket's slots, byes in place.
+      const order = seedSlotOrder(2 ** Math.ceil(Math.log2(labels.length)));
+      winners.push(
+        Array.from({ length: order.length / 2 }, (_, g): PreviewGame => {
+          const a = labels[order[2 * g]! - 1] ?? null;
+          const b = labels[order[2 * g + 1]! - 1] ?? null;
+          return a !== null && b !== null ? { sides: [a, b] } : { sides: [a ?? b, null], bye: true };
+        }),
+      );
     }
-    losers.push(onceBeaten > 0 ? blanks(onceBeaten) : []);
-    const drops = Math.floor(unbeaten / 2);
-    unbeaten = Math.ceil(unbeaten / 2);
-    onceBeaten = Math.ceil(onceBeaten / 2) + drops;
+    losers.push(blanks(count.losers, onceBeaten - 2 * count.losers));
+    unbeaten -= count.winners;
+    onceBeaten += count.winners - count.losers;
   });
   return {
     weeks: stage.weeks,
     winners,
     losers,
-    rumble: { week: stage.rumbleWeek, teams: unbeaten + onceBeaten, unbeaten },
+    rumble: { week: stage.rumbleWeek, teams: counts.unbeaten + counts.onceBeaten, unbeaten: counts.unbeaten },
     finalWeek: stage.finalWeek,
     final: { sides: [null, null], championship: true },
     finalNote: "*if needed",

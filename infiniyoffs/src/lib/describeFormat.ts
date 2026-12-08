@@ -111,7 +111,8 @@ function stageText(stage: Stage, format: PlayoffFormat, names: Map<string, strin
     }
     case "points":
       return `${stage.name} (${when}): ${from}; top ${stage.advance} in points advance.${bonus}`;
-    case "doubleElim":
+    case "doubleElim": {
+      const reseedText = stage.reseed ? " The winners bracket reseeds each round." : "";
       if (stage.ending === "grandFinal") {
         const bonusText = stage.finalBonus
           ? `, the winners bracket champion +${stage.finalBonus}`
@@ -119,16 +120,20 @@ function stageText(stage: Stage, format: PlayoffFormat, names: Map<string, strin
         return (
           `${stage.name} (${weekRange(stage.weeks)}): ${from}. Two losses and you're out; ` +
           `winners and losers brackets, then the two champions meet in week ` +
-          `${stage.finalWeek}${bonusText}.${bonus}`
+          `${stage.finalWeek}${bonusText}.${reseedText}${bonus}`
         );
       }
       return (
         `${stage.name} (${weekRange(stage.weeks)}): ${from}. Two losses and you're out; ` +
-        "each week, best seed plays worst. " +
+        (stage.reseed
+          ? "each week, best seed plays worst. "
+          : "the unbeaten play a seeded bracket; the once-beaten pair off best seed vs " +
+            "worst. ") +
         `InfiniRumble week ${stage.rumbleWeek}: everyone left plays, top score wins - ` +
         "the last unbeaten team is champion if it's them, otherwise the Rumble winner " +
         `plays them in week ${stage.finalWeek}.${bonus}`
       );
+    }
   }
 }
 

@@ -55,3 +55,31 @@ export function grandFinalWeekCounts(size: number): { winners: number; losers: n
 export function isPowerOfTwo(n: number): boolean {
   return n >= 2 && (n & (n - 1)) === 0;
 }
+
+// The InfiniRumble's games on each side, week by week, and who's left for
+// the Rumble. Reseeded, each side pairs off every week (the best seed
+// sitting out an odd field). Not, the unbeaten side is a seeded bracket:
+// the top seeds take round 1's byes in a field short of a power of two,
+// then it halves every week. The once-beaten side always pairs off.
+export function rumbleWeekCounts(
+  size: number,
+  weekCount: number,
+  reseed: boolean,
+): { weeks: { winners: number; losers: number }[]; unbeaten: number; onceBeaten: number } {
+  let unbeaten = size;
+  let onceBeaten = 0;
+  let slots = 2 ** Math.ceil(Math.log2(Math.max(1, size)));
+  const weeks = Array.from({ length: weekCount }, () => {
+    const winners = reseed
+      ? Math.floor(unbeaten / 2)
+      : slots > 1
+        ? unbeaten - slots / 2
+        : 0;
+    const losers = Math.floor(onceBeaten / 2);
+    onceBeaten = losers + (onceBeaten % 2) + winners;
+    unbeaten -= winners;
+    slots = Math.max(1, slots / 2);
+    return { winners, losers };
+  });
+  return { weeks, unbeaten, onceBeaten };
+}

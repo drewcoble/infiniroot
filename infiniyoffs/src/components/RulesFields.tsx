@@ -384,9 +384,10 @@ const DOUBLE_ELIM_STYLES = [
   },
 ] as const;
 
-// How a double elimination ends - each style a selectable glass card - and
-// the grand final's head start for the winners bracket champion. Picking
-// the grand final snaps the field to a size its bracket takes.
+// How a double elimination ends - each style a selectable glass card - with
+// the winners bracket's reseeding and the grand final's head start for its
+// champion. Picking the grand final snaps the field to a size its bracket
+// takes.
 export function DoubleElimStyle({
   config,
   onChange,
@@ -446,17 +447,26 @@ export function DoubleElimStyle({
               <Text size="sm" c="dimmed">
                 {style.about}
               </Text>
-              {selected && style.ending === "grandFinal" && (
-                // Taps here set the bonus, not the card.
+              {selected && (
+                // Taps here set the options, not the card.
                 <Stack gap="xs" onClick={(event) => event.stopPropagation()}>
                   <Switch
-                    label="Winners bracket champ gets a bonus in the final"
-                    checked={(config.finalBonus ?? 0) > 0}
+                    label="Reseed winners bracket each round"
+                    checked={config.reseed ?? false}
                     onChange={(event) =>
-                      onChange({ finalBonus: event.currentTarget.checked ? 10 : 0 })
+                      onChange({ reseed: event.currentTarget.checked || undefined })
                     }
                   />
-                  {(config.finalBonus ?? 0) > 0 && (
+                  {style.ending === "grandFinal" && (
+                    <Switch
+                      label="Winners bracket champ gets a bonus in the final"
+                      checked={(config.finalBonus ?? 0) > 0}
+                      onChange={(event) =>
+                        onChange({ finalBonus: event.currentTarget.checked ? 10 : 0 })
+                      }
+                    />
+                  )}
+                  {style.ending === "grandFinal" && (config.finalBonus ?? 0) > 0 && (
                     <NumberInput
                       label="Bonus points"
                       value={config.finalBonus ?? 0}
