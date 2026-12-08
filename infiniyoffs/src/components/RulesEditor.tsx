@@ -356,7 +356,7 @@ export function PresetCards({
         <>
           {card(
             "Style",
-            ["ending", "finalBonus", "playoffTeams"],
+            ["ending", "reseed", "finalBonus", "playoffTeams"],
             <DoubleElimStyle
               config={pending}
               onChange={set}

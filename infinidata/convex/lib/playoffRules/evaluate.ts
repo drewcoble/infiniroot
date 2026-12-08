@@ -986,6 +986,11 @@ function evaluateGrandFinalDoubleElim(ctx: Ctx, stage: DoubleElimStage): StageRe
   for (const [i, week] of stage.weeks.entries()) {
     const winnersGames: GameResult[] = [];
     if (i < winnersRounds) {
+      // Reseeded: the survivors re-pair best seed vs worst, in bracket order.
+      if (stage.reseed && i > 0) {
+        const bySeed = [...winners].sort((a, b) => seedOf(a) - seedOf(b));
+        winners = seedSlotOrder(bySeed.length).map((seed) => bySeed[seed - 1]!);
+      }
       for (let g = 0; g < winners.length; g += 2) {
         const id = `${stage.id}Ww${week}g${g / 2 + 1}`;
         winnersGames.push(play(id, week, winners[g]!, winners[g + 1]!));

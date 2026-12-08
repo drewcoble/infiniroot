@@ -385,8 +385,9 @@ const DOUBLE_ELIM_STYLES = [
 ] as const;
 
 // How a double elimination ends - each style a selectable glass card - and
-// the grand final's head start for the winners bracket champion. Picking
-// the grand final snaps the field to a size its bracket takes.
+// the grand final's winners bracket reseeding and head start for its
+// champion. Picking the grand final snaps the field to a size its bracket
+// takes.
 export function DoubleElimStyle({
   config,
   onChange,
@@ -449,6 +450,13 @@ export function DoubleElimStyle({
               {selected && style.ending === "grandFinal" && (
                 // Taps here set the bonus, not the card.
                 <Stack gap="xs" onClick={(event) => event.stopPropagation()}>
+                  <Switch
+                    label="Reseed winners bracket each round"
+                    checked={config.reseed ?? false}
+                    onChange={(event) =>
+                      onChange({ reseed: event.currentTarget.checked || undefined })
+                    }
+                  />
                   <Switch
                     label="Winners bracket champ gets a bonus in the final"
                     checked={(config.finalBonus ?? 0) > 0}

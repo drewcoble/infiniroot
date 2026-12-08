@@ -116,10 +116,11 @@ function stageText(stage: Stage, format: PlayoffFormat, names: Map<string, strin
         const bonusText = stage.finalBonus
           ? `, the winners bracket champion +${stage.finalBonus}`
           : "";
+        const reseedText = stage.reseed ? " The winners bracket reseeds each round." : "";
         return (
           `${stage.name} (${weekRange(stage.weeks)}): ${from}. Two losses and you're out; ` +
           `winners and losers brackets, then the two champions meet in week ` +
-          `${stage.finalWeek}${bonusText}.${bonus}`
+          `${stage.finalWeek}${bonusText}.${reseedText}${bonus}`
         );
       }
       return (

@@ -137,7 +137,9 @@ export interface PointsStage {
 // "grandFinal": a fixed winners and losers bracket (see doubleElim.ts) for
 // a power-of-two field, then the two brackets' champions meet in the
 // final, the winners bracket's champion getting `finalBonus` points. No
-// rematch if the losers' champion wins.
+// rematch if the losers' champion wins. With `reseed`, the winners bracket
+// re-pairs best seed vs worst each round; otherwise upset winners keep
+// their place in the bracket.
 //
 // Ties go to the better seed (in the grand final, the winners' champion).
 export interface DoubleElimStage {
@@ -153,6 +155,8 @@ export interface DoubleElimStage {
   // The final: with the Rumble, only played if a once-beaten team wins it.
   finalWeek: number;
   finalBonus?: number;
+  // Grand final only (absent = off).
+  reseed?: boolean;
   bonus?: Bonus;
 }
 
@@ -185,6 +189,9 @@ export type PresetConfig =
       bracketWeeks: number;
       // Grand final only: the winners bracket champion's head start.
       finalBonus?: number;
+      // Grand final only: reseed the winners bracket each round. Absent = off
+      // (switching it off clears it, so it matches formats saved before it).
+      reseed?: boolean | undefined;
       seeding: "record" | "points";
     }
   | {
