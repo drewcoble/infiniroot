@@ -1,18 +1,18 @@
 import { createFileRoute } from "@tanstack/react-router";
 import type { GenericId as Id } from "convex/values";
-import { Badge, Card, Center, Group, Loader, Stack, Text } from "@mantine/core";
+import { Center, Loader, Stack, Text } from "@mantine/core";
+import glass from "@shared/glass/GlassMatchupCard.module.css";
+import { pillStyle, rankPillStyle } from "@shared/glass/pills";
 import { useAuctionDashboard } from "@shared-core/useAuctionDashboard";
 
 export const Route = createFileRoute("/league/$leagueId/")({
   component: DashboardTab,
 });
 
-// Card layout matches the rest of the app's list style (PlayerCard/
-// TeamCard's "left label, flexible middle, stat stack right" shape),
-// simplified to just the three fields asked for. Data fetching lives in
-// shared-core's useAuctionDashboard, not here - see MOBILE_SPLIT_PLAN.md /
-// INFINIFAAB_MOBILE_PLAN.md for why (shared between the web and future
-// native FAAB apps).
+// FAAB standings as glass team rows: rank chip, team name | FAAB left, and
+// a Winning pill when the team leads any open auctions. Data fetching lives
+// in shared-core's useAuctionDashboard, not here - see MOBILE_SPLIT_PLAN.md
+// / INFINIFAAB_MOBILE_PLAN.md for why.
 function DashboardTab() {
   const { leagueId } = Route.useParams();
   const seasonId = leagueId as Id<"seasons">;
@@ -38,24 +38,31 @@ function DashboardTab() {
   return (
     <Stack gap={8}>
       {rows.map((row, index) => (
-        <Card key={row.teamId} padding="xs" radius="md">
-          <Group wrap="nowrap" gap="sm">
-            <Text size="sm" fw={700} c="dimmed" w={28} ta="right">
-              {index + 1}
-            </Text>
-            <Text size="sm" fw={500} style={{ flex: 1 }} truncate>
-              {row.teamName}
-            </Text>
-            {row.activeWinningBids > 0 && (
-              <Badge size="sm" variant="light" color="green">
-                Winning {row.activeWinningBids}
-              </Badge>
-            )}
-            <Text size="sm" fw={700} w={70} ta="right">
-              ${row.faabRemaining}
-            </Text>
-          </Group>
-        </Card>
+        <div key={row.teamId} className={glass.rosterRow}>
+          <span
+            className={`${glass.pill} ${glass.slotChip} ${glass.rankChip}`}
+            style={rankPillStyle(false)}
+            aria-hidden
+          >
+            {index + 1}
+          </span>
+          <div className={`${glass.card} ${glass.wide} ${glass.playerRow}`}>
+            <div className={`${glass.wideName} ${glass.teamCardName}`}>
+              <span className={glass.name}>{row.teamName}</span>
+            </div>
+            <div className={`${glass.widePoints} ${glass.points}`}>${row.faabRemaining}</div>
+            <div className={glass.wideDetail}>
+              {row.activeWinningBids > 0 ? (
+                <span className={glass.pill} style={pillStyle("green")}>
+                  Winning {row.activeWinningBids}
+                </span>
+              ) : (
+                <span className={glass.teamCardSecondary}>No winning bids</span>
+              )}
+            </div>
+            <div className={glass.wideProj}>FAAB left</div>
+          </div>
+        </div>
       ))}
     </Stack>
   );

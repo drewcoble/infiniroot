@@ -12,14 +12,13 @@ import {
   NumberInput,
   Stack,
   Text,
-  TextInput,
   Title,
 } from "@mantine/core";
-import { Search } from "lucide-react";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
-import { PlayerCard } from "@shared/PlayerCard";
+import { GlassSearch } from "@shared/glass/GlassSearch";
 import { getErrorMessage } from "@shared/errors";
 import { BidModal, type BidModalTarget } from "../../../components/BidModal";
+import { GlassAuctionPlayerRow } from "../../../components/cards/GlassAuctionPlayerRow";
 import { formatCountdown } from "@shared-core/countdown";
 import { useAuctionBoardState } from "@shared-core/useAuctionBoardState";
 import { useAuctionSettings } from "@shared-core/useAuctionSettings";
@@ -42,13 +41,11 @@ export const Route = createFileRoute("/league/$leagueId/players")({
 // Shadynasty's bug writeup - 2,950 eligible for one 10-team league), so
 // this is windowed against the page's own scroll the same way infinileague's
 // own Players tab is (useWindowVirtualizer) - only cards actually in the
-// viewport are ever mounted. Unlike that page, this card's footer (current
-// price/leading team/bid button) makes each row's real height less
-// predictable than infinileague's fixed PLAYER_CARD_HEIGHT constant (extra
-// injury badges, longer team names, etc.), so this measures each rendered
-// card's real height (measureElement) instead of trusting a single
-// hardcoded estimate.
-const ESTIMATED_ROW_HEIGHT = 110;
+// viewport are ever mounted. A card's note line (leading team, cycle, close
+// time) only shows when there's something to say, so rows come in two
+// heights - this measures each rendered card's real height
+// (measureElement) instead of trusting a single hardcoded estimate.
+const ESTIMATED_ROW_HEIGHT = 84;
 
 // Several cycles (the weekly one plus any number of drop-triggered/
 // commissioner ones) can be open at once now - this labels a card's own
@@ -299,11 +296,11 @@ function PlayersTab() {
       )}
 
       {players.length > 0 && (
-        <TextInput
-          placeholder="Search players..."
-          leftSection={<Search size={16} />}
+        <GlassSearch
+          placeholder="Search players"
+          label="Search players"
           value={search}
-          onChange={(event) => setSearch(event.currentTarget.value)}
+          onChange={setSearch}
         />
       )}
 
@@ -324,13 +321,20 @@ function PlayersTab() {
             const boardRow = key ? boardByKey.get(key) : undefined;
             const myMax = key ? myBidsByKey.get(key)?.[0]?.maxBid : undefined;
             const category = key ? categoryByKey.get(key) : undefined;
-            // Colors the price/leader text green when winning, red when
-            // outbid - not the whole card (tried that, too visually loud;
-            // see recent commit history) - undefined falls back to each
-            // Text's own default/dimmed color below.
-            const statusColor =
+            // Tints the price green when you're winning, red when outbid -
+            // not the whole card (tried that, too visually loud).
+            const priceColor =
               category === "winning" ? "green" : category === "outbid" ? "red" : undefined;
             const cycleLabel = CYCLE_TYPE_LABEL[row.cycleType];
+            const note = [
+              boardRow?.leadingTeamName ? `${boardRow.leadingTeamName} leads` : null,
+              myMax !== undefined ? `your max $${myMax}` : null,
+              cycleLabel,
+              row.closesAt !== undefined ? `closes in ${formatCountdown(row.closesAt)}` : null,
+            ]
+              .filter(Boolean)
+              .join(" · ");
+            const canBid = !!row.cycleId && participation.teams.length > 0;
             return (
               <div
                 key={row.fpid}
@@ -345,44 +349,24 @@ function PlayersTab() {
                   transform: `translateY(${item.start - virtualizer.options.scrollMargin}px)`,
                 }}
               >
-                <PlayerCard
-                  row={row}
-                  isRookie={rookieFpidSet.has(row.fpid)}
-                  footer={
-                    <Group justify="space-between" wrap="nowrap" gap={8}>
-                      <Stack gap={0}>
-                        {boardRow && (
-                          <>
-                            <Text size="sm" fw={700} {...(statusColor ? { c: statusColor } : {})} truncate>
-                              ${boardRow.currentPrice}
-                              {boardRow.leadingTeamName ? ` - ${boardRow.leadingTeamName}` : ""}
-                            </Text>
-                            <Text size="xs" c={statusColor ?? "dimmed"} truncate>
-                              ({boardRow.bidCount} bid{boardRow.bidCount === 1 ? "" : "s"})
-                              {myMax !== undefined ? ` - your max: $${myMax}` : ""}
-                            </Text>
-                          </>
-                        )}
-                        {(cycleLabel || row.closesAt !== undefined) && (
-                          <Text size="xs" c="dimmed" truncate>
-                            {cycleLabel ? `${cycleLabel}` : ""}
-                            {cycleLabel && row.closesAt !== undefined ? " - " : ""}
-                            {row.closesAt !== undefined
-                              ? `closes in ${formatCountdown(row.closesAt)}`
-                              : ""}
-                          </Text>
-                        )}
-                      </Stack>
-                      <Button
-                        size="xs"
-                        variant="light"
-                        disabled={!row.cycleId || participation.teams.length === 0}
-                        onClick={() => openBidModal(row)}
-                      >
-                        Bid
-                      </Button>
-                    </Group>
-                  }
+                <GlassAuctionPlayerRow
+                  data={{
+                    fpid: row.fpid,
+                    rank: row.rosRank,
+                    name: row.name,
+                    position: row.position,
+                    positionRank: row.positionRank,
+                    team: row.team,
+                    isRookie: rookieFpidSet.has(row.fpid),
+                    injury: row.injury,
+                    price: boardRow ? `$${boardRow.currentPrice}` : "",
+                    priceColor,
+                    bidLine: boardRow
+                      ? `${boardRow.bidCount} bid${boardRow.bidCount === 1 ? "" : "s"}`
+                      : "",
+                    note,
+                  }}
+                  onBid={canBid ? () => openBidModal(row) : undefined}
                 />
               </div>
             );

@@ -1,13 +1,15 @@
 import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import type { GenericId as Id } from "convex/values";
-import { Button, Center, Group, Loader, Stack, Text, Title } from "@mantine/core";
-import { PlayerCard } from "@shared/PlayerCard";
+import { Center, Loader, Stack, Text } from "@mantine/core";
+import glass from "@shared/glass/GlassMatchupCard.module.css";
 import { BidModal, type BidModalTarget } from "../../../components/BidModal";
+import { GlassAuctionPlayerRow } from "../../../components/cards/GlassAuctionPlayerRow";
 import { formatCountdown } from "@shared-core/countdown";
 import { useAuctionSettings } from "@shared-core/useAuctionSettings";
 import { useBidsBoard, type BidBoardRow } from "@shared-core/useBidsBoard";
 import { useMyParticipation } from "@shared-core/useMyParticipation";
+import { useRookieFpids } from "@shared-core/useRookieFpids";
 import type { CycleType } from "@shared-core/CycleType";
 
 export const Route = createFileRoute("/league/$leagueId/myBids")({
@@ -34,8 +36,8 @@ const CYCLE_TYPE_LABEL: Record<CycleType, string | null> = {
 // the signed-in user's own (see api.infinileague.auction.bids.getBidsBoard,
 // which already returns rows pre-grouped winning/outbid/other and pre-
 // sorted by price then rank within each group - this just renders them in
-// the three sections). Uses the same PlayerCard the Players tab does
-// (BidBoardRow satisfies PlayerCardRow directly). "Other" rows only ever
+// the three sections). Same glass player cards as the Players tab - tap one
+// to bid or raise your max. "Other" rows only ever
 // carry the same public currentPrice/leadingTeamName data the Players tab's
 // board shows - never another team's real max bid.
 function BidsTab() {
@@ -45,6 +47,7 @@ function BidsTab() {
   const rows = useBidsBoard(seasonId);
   const participation = useMyParticipation(seasonId);
   const settings = useAuctionSettings(seasonId);
+  const rookieFpidSet = useRookieFpids();
 
   const [bidTarget, setBidTarget] = useState<BidModalTarget | null>(null);
 
@@ -74,44 +77,41 @@ function BidsTab() {
           if (sectionRows.length === 0) return null;
           return (
             <Stack key={category} gap={8}>
-              <Title order={5}>{title}</Title>
+              <span className={glass.sectionLabel}>{title}</span>
               {sectionRows.map((row) => {
-                // Same green/red convention as the Players tab - not the
-                // whole card (tried that, too visually loud).
-                const statusColor =
-                  row.category === "winning" ? "green" : row.category === "outbid" ? "red" : undefined;
+                const cycleLabel = CYCLE_TYPE_LABEL[row.cycleType];
+                const note = [
+                  row.leadingTeamName ? `${row.leadingTeamName} leads` : null,
+                  row.myMaxBid !== null ? `your max $${row.myMaxBid}` : null,
+                  cycleLabel,
+                  `closes in ${formatCountdown(row.closesAt)}`,
+                ]
+                  .filter(Boolean)
+                  .join(" · ");
                 return (
-                  <PlayerCard
+                  <GlassAuctionPlayerRow
                     key={row.fpid}
-                    row={row}
-                    isRookie={false}
-                    footer={
-                      <Group justify="space-between" wrap="nowrap" gap={8}>
-                        <Stack gap={0}>
-                          <Text size="sm" fw={700} {...(statusColor ? { c: statusColor } : {})} truncate>
-                            ${row.currentPrice}
-                            {row.leadingTeamName ? ` - ${row.leadingTeamName}` : ""}
-                          </Text>
-                          <Text size="xs" c={statusColor ?? "dimmed"} truncate>
-                            ({row.bidCount} bid{row.bidCount === 1 ? "" : "s"})
-                            {row.myMaxBid !== null ? ` - your max: $${row.myMaxBid}` : ""}
-                          </Text>
-                          <Text size="xs" c="dimmed" truncate>
-                            {CYCLE_TYPE_LABEL[row.cycleType]
-                              ? `${CYCLE_TYPE_LABEL[row.cycleType]} - `
-                              : ""}
-                            Closes in {formatCountdown(row.closesAt)}
-                          </Text>
-                        </Stack>
-                        <Button
-                          size="xs"
-                          variant="light"
-                          disabled={participation.teams.length === 0}
-                          onClick={() => openBidModal(row)}
-                        >
-                          {row.category === "other" ? "Bid" : "Increase max bid"}
-                        </Button>
-                      </Group>
+                    data={{
+                      fpid: row.fpid,
+                      rank: row.rosRank,
+                      name: row.name,
+                      position: row.position,
+                      positionRank: row.positionRank,
+                      team: row.team,
+                      isRookie: rookieFpidSet.has(row.fpid),
+                      injury: row.injury,
+                      price: `$${row.currentPrice}`,
+                      priceColor:
+                        row.category === "winning"
+                          ? "green"
+                          : row.category === "outbid"
+                            ? "red"
+                            : undefined,
+                      bidLine: `${row.bidCount} bid${row.bidCount === 1 ? "" : "s"}`,
+                      note,
+                    }}
+                    onBid={
+                      participation.teams.length > 0 ? () => openBidModal(row) : undefined
                     }
                   />
                 );

@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import type { GenericId as Id } from "convex/values";
-import { Card, Center, Group, Loader, Stack, Text, Title } from "@mantine/core";
+import { Center, Loader, Stack, Text } from "@mantine/core";
+import glass from "@shared/glass/GlassMatchupCard.module.css";
 import { useAuctionResults, type AuctionResultRow } from "@shared-core/useAuctionResults";
 
 export const Route = createFileRoute("/league/$leagueId/results")({
@@ -40,29 +41,26 @@ function ResultsTab() {
     <Stack gap="lg">
       {[...cycles.entries()].map(([cycleId, { closesAt, rows }]) => (
         <Stack key={cycleId} gap={8}>
-          <Title order={5}>{new Date(closesAt).toLocaleDateString()}</Title>
+          <span className={glass.sectionLabel}>
+            {new Date(closesAt).toLocaleDateString()}
+          </span>
           {rows.map((row) => (
-            <Card key={`${cycleId}-${row.fpid}`} padding="xs" radius="md">
-              <Group justify="space-between" wrap="nowrap">
-                <Text size="sm" fw={500} truncate style={{ flex: 1 }}>
-                  {row.playerName ?? `Player #${row.fpid}`}
+            <div
+              key={`${cycleId}-${row.fpid}`}
+              className={`${glass.card} ${glass.wide} ${glass.playerRow}`}
+            >
+              <div className={`${glass.wideName} ${glass.teamCardName}`}>
+                <span className={glass.name}>{row.playerName ?? `Player #${row.fpid}`}</span>
+              </div>
+              <div className={`${glass.widePoints} ${glass.points}`}>
+                {row.winnerTeamName ? `$${row.price}` : ""}
+              </div>
+              <div className={`${glass.wideDetail} ${glass.teamCardSecondary}`}>
+                <Text span inherit truncate>
+                  {row.winnerTeamName ?? "No winner - cleared waivers before close"}
                 </Text>
-                {row.winnerTeamName ? (
-                  <>
-                    <Text size="sm" c="dimmed" truncate>
-                      {row.winnerTeamName}
-                    </Text>
-                    <Text size="sm" fw={700}>
-                      ${row.price}
-                    </Text>
-                  </>
-                ) : (
-                  <Text size="sm" c="dimmed">
-                    No winner - cleared waivers before close
-                  </Text>
-                )}
-              </Group>
-            </Card>
+              </div>
+            </div>
           ))}
         </Stack>
       ))}
