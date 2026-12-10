@@ -32,6 +32,9 @@ import {
   wr,
   yahoo,
 } from "@shared-core/colors";
+// Glass UI color tokens (text, tints, hairlines, shadows) for both color
+// schemes - loaded here so every app that uses this theme gets them.
+import "./glass/glassTokens.css";
 
 // Position/status badges (QB/RB/WR/..., HOLD/WAIT, target/avoid tags, etc.)
 // all use variant="light" with a plain color name and no explicit shade

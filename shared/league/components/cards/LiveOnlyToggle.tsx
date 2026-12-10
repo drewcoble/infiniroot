@@ -8,7 +8,7 @@ export function LiveOnlyToggle({ on, onChange }: { on: boolean; onChange: (on: b
     <button
       type="button"
       className={`${classes.filterChip} ${on ? classes.filterChipSelected : ""}`}
-      style={{ "--pill-tint": "#4ade80", "--chip-text": "#f0fdf4" } as CSSProperties}
+      style={{ "--pill-tint": "#4ade80", "--chip-text": "light-dark(#14532d, #f0fdf4)" } as CSSProperties}
       aria-pressed={on}
       onClick={() => onChange(!on)}
     >

@@ -29,7 +29,7 @@
 .aboveNav.aboveNav {
   bottom: calc(58px + 7px + 6px + env(safe-area-inset-bottom));
   padding-bottom: 10px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  border-bottom: 1px solid rgb(var(--glass-line-rgb) / calc(0.12 * var(--glass-line-k)));
   border-radius: 16px;
   left: 12px;
   right: 12px;
@@ -72,7 +72,7 @@
 .stageName {
   font-size: 14px;
   font-weight: 700;
-  color: #f8fafc;
+  color: var(--glass-fg);
 }
 
 .columns {
@@ -121,7 +121,7 @@
   font-family: var(--font-numeric);
   font-size: 11px;
   font-weight: 600;
-  color: rgba(248, 250, 252, 0.55);
+  color: rgb(var(--glass-fg-rgb) / 0.55);
 }
 
 /* One game: the better seed's badge on the left, the other on the right. */
@@ -133,8 +133,8 @@
   min-width: 72px;
   padding: 3px 4px;
   border-radius: 9px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgb(255 255 255 / calc(0.06 * var(--glass-hi-k)));
+  border: 1px solid rgb(var(--glass-line-rgb) / calc(0.1 * var(--glass-line-k)));
   white-space: nowrap;
 }
 
@@ -148,7 +148,7 @@
   padding: 0 4px 0 2px;
   font-size: 11px;
   font-weight: 700;
-  color: rgba(248, 250, 252, 0.6);
+  color: rgb(var(--glass-fg-rgb) / 0.6);
 }
 
 /* A double elimination's sides: winners' games blue, losers' red. */
@@ -171,7 +171,7 @@
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: #fde68a;
+  color: var(--glass-warn);
 }
 
 /* The title game, in gold. */
@@ -182,7 +182,7 @@
     rgba(234, 179, 8, 0.12) 100%
   );
   border-color: rgba(250, 204, 21, 0.6);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / calc(0.2 * var(--glass-hi-k)));
 }
 
 /* A double elimination's grand final: half winners' blue, half losers'
@@ -210,7 +210,7 @@
 .bye,
 .vs {
   font-size: 11px;
-  color: rgba(248, 250, 252, 0.5);
+  color: rgb(var(--glass-fg-rgb) / 0.5);
 }
 
 .bye {
@@ -219,7 +219,7 @@
 
 .note {
   font-size: 11px;
-  color: rgba(248, 250, 252, 0.6);
+  color: rgb(var(--glass-fg-rgb) / 0.6);
   max-width: 120px;
 }
 
@@ -251,7 +251,7 @@
   box-shadow: 0 0 0 3px var(--mantine-color-body);
   font-size: 11px;
   font-weight: 600;
-  color: rgba(248, 250, 252, 0.55);
+  color: rgb(var(--glass-fg-rgb) / 0.55);
   writing-mode: vertical-rl;
   transform: rotate(180deg);
 }
@@ -260,7 +260,7 @@
 .deDivider {
   grid-row: 3;
   height: 1px;
-  background: rgba(255, 255, 255, 0.08);
+  background: rgb(255 255 255 / calc(0.08 * var(--glass-hi-k)));
 }
 
 .deFinish {
@@ -332,11 +332,11 @@
 }
 
 .rumbleAdvance {
-  color: rgba(134, 239, 172, 0.8);
+  color: rgb(var(--glass-positive-rgb) / 0.8);
 }
 
 .rumbleOut {
-  color: rgba(252, 165, 165, 0.7);
+  color: rgb(var(--glass-negative-rgb) / 0.7);
 }
 
 /* A game box's width, its 3px top and bottom. */

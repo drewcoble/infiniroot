@@ -43,6 +43,7 @@ import {
   BOTTOM_NAV_BOTTOM_OFFSET,
   BOTTOM_NAV_HEIGHT,
 } from "@shared/constants";
+import { tintedTextColor } from "@shared/glass/pills";
 import { useHoldRepeat } from "@shared/useHoldRepeat";
 import { SearchBody, type SearchResult } from "./NominationPanel";
 import { BottomSheet, DraftFab, TeamChipRow } from "./mobileDraftSheet";
@@ -560,7 +561,7 @@ function AssignDrawerBody({
                   fontWeight: 700,
                   textAlign: "center",
                   fontSize: 22,
-                  color: "var(--mantine-color-saddlebrown-3)",
+                  color: "light-dark(var(--mantine-color-saddlebrown-7), var(--mantine-color-saddlebrown-3))",
                 },
               }}
             />
@@ -614,7 +615,7 @@ function AssignDrawerBody({
 function tintStyle(color: string): CSSProperties {
   return {
     "--pill-tint": `var(--mantine-color-${color}-6)`,
-    "--chip-text": `color-mix(in srgb, var(--mantine-color-${color}-1) 30%, #fff)`,
+    "--chip-text": tintedTextColor(color),
   } as CSSProperties;
 }
 

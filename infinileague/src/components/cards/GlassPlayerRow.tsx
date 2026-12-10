@@ -135,7 +135,7 @@ export function GlassPlayerRow({
                 className={classes.pill}
                 style={
                   {
-                    color: "#f8fafc",
+                    color: "var(--glass-fg)",
                     "--pill-tint": "var(--mantine-color-gray-5)",
                   } as CSSProperties
                 }

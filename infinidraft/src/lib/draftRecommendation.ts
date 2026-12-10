@@ -111,7 +111,7 @@ export function barStyle(
   // Neutral glass (the glass pills' top sheen over a light gray tint) - the
   // same in every position, so only length, fade and outline carry meaning.
   const background =
-    "linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.03) 100%), color-mix(in srgb, var(--mantine-color-gray-5) 22%, transparent)";
+    "linear-gradient(180deg, rgb(255 255 255 / calc(0.12 * var(--glass-hi-k))) 0%, rgb(255 255 255 / calc(0.03 * var(--glass-hi-k))) 100%), color-mix(in srgb, var(--mantine-color-gray-5) 22%, transparent)";
 
   const outline = consistencyOutline(consistency);
   const opacity = budgetOpacity(dollarValue, budgetAmount);

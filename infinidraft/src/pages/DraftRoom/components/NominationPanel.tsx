@@ -348,7 +348,7 @@ function ActiveNominationBody({
                 fontFamily: "var(--font-numeric)",
                 fontWeight: 700,
                 textAlign: "center",
-                color: "var(--mantine-color-saddlebrown-3)",
+                color: "light-dark(var(--mantine-color-saddlebrown-7), var(--mantine-color-saddlebrown-3))",
               },
             }}
           />

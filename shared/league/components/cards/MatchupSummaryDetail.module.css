@@ -15,7 +15,7 @@
 }
 
 .column + .column {
-  border-left: 1px solid rgba(255, 255, 255, 0.08);
+  border-left: 1px solid rgb(var(--glass-line-rgb) / calc(0.08 * var(--glass-line-k)));
 }
 
 .player {
@@ -25,7 +25,7 @@
 }
 
 .player + .player {
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  border-top: 1px solid rgb(var(--glass-line-rgb) / calc(0.08 * var(--glass-line-k)));
 }
 
 /* A team's standing column: rank badge and name, then record and PPG. */
@@ -59,7 +59,7 @@
   min-width: 0;
   font-size: 12px;
   line-height: 1.25;
-  color: rgba(248, 250, 252, 0.68);
+  color: rgb(var(--glass-fg-rgb) / 0.68);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -117,8 +117,8 @@
 @media (hover: hover) and (pointer: fine) {
   .cardLink:focus-visible > * {
     box-shadow:
-      0 0 0 2px rgba(255, 255, 255, 0.9),
+      0 0 0 2px rgb(255 255 255 / calc(0.9 * var(--glass-hi-k))),
       0 0 0 5px rgba(96, 165, 250, 0.9),
-      0 6px 20px rgba(0, 0, 0, 0.22);
+      0 6px 20px rgb(0 0 0 / calc(0.22 * var(--glass-shadow-k)));
   }
 }

@@ -7,13 +7,14 @@ import { pillStyle } from "@shared/glass/pills";
 import { StatGroups, type StatGroup } from "@shared/glass/StatGroups";
 import { PlayerHeadshot } from "@shared/league/components/cards/PlayerHeadshot";
 import classes from "@shared/glass/GlassMatchupCard.module.css";
+import { tintedTextColor } from "@shared/glass/pills";
 import type { DraftCardAction } from "./draftCardActions";
 import type { GlassDraftPlayerRowData } from "./GlassDraftPlayerRow";
 
 function tintStyle(color: string): CSSProperties {
   return {
     "--pill-tint": `var(--mantine-color-${color}-6)`,
-    "--chip-text": `color-mix(in srgb, var(--mantine-color-${color}-1) 30%, #fff)`,
+    "--chip-text": tintedTextColor(color),
   } as CSSProperties;
 }
 

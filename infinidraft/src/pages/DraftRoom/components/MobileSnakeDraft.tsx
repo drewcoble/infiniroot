@@ -312,7 +312,7 @@ export function MobileSnakeDraft({ seasonId, teams }: MobileSnakeDraftProps) {
               {currentTeamId && (
                 <>
                   {" · on the clock: "}
-                  <span style={{ color: "var(--mantine-color-saddlebrown-3)" }}>
+                  <span style={{ color: "light-dark(var(--mantine-color-saddlebrown-7), var(--mantine-color-saddlebrown-3))" }}>
                     {teams.find((t) => t._id === currentTeamId)?.name ?? "—"}
                   </span>
                 </>
@@ -391,7 +391,7 @@ export function MobileSnakeDraft({ seasonId, teams }: MobileSnakeDraftProps) {
                 position: "sticky",
                 bottom: 0,
                 borderRadius: 16,
-                borderBottom: "1px solid rgba(255, 255, 255, 0.12)",
+                borderBottom: "1px solid rgb(var(--glass-line-rgb) / calc(0.12 * var(--glass-line-k)))",
                 padding: 12,
                 display: "flex",
                 flexDirection: "column",

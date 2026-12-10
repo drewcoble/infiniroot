@@ -375,7 +375,7 @@ export function LeagueTab({ seasonId, teams, selfTeamId }: LeagueTabProps) {
                                       event.stopPropagation();
                                       setSelectedFpid(pick.fpid);
                                     }}
-                                    style={{ all: "unset", cursor: "pointer", color: "#f8fafc", fontWeight: 650 }}
+                                    style={{ all: "unset", cursor: "pointer", color: "var(--glass-fg)", fontWeight: 650 }}
                                   >
                                     {player?.name ?? `#${pick.fpid}`}
                                   </button>

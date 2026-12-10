@@ -107,7 +107,7 @@ export function RankLine({
                       width={plotWidth}
                       height={bottom - top + 6}
                       rx={4}
-                      fill="rgba(255, 255, 255, 0.035)"
+                      fill="rgb(var(--glass-fg-rgb) / 0.035)"
                     />
                   )}
                   <text

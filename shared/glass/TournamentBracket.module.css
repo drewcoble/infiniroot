@@ -104,7 +104,7 @@
   position: absolute;
   top: 0;
   height: 1px;
-  background: rgba(255, 255, 255, 0.18);
+  background: rgb(255 255 255 / calc(0.18 * var(--glass-hi-k)));
   will-change: transform;
 }
 
@@ -167,7 +167,7 @@
   flex-shrink: 0;
   font-size: 12px;
   font-weight: 600;
-  color: rgba(248, 250, 252, 0.6);
+  color: rgb(var(--glass-fg-rgb) / 0.6);
 }
 
 .entrant {
@@ -178,7 +178,7 @@
 }
 
 .entrant + .entrant {
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  border-top: 1px solid rgb(var(--glass-line-rgb) / calc(0.08 * var(--glass-line-k)));
 }
 
 .seed {
@@ -224,7 +224,7 @@
 }
 
 .tbd .name {
-  color: rgba(248, 250, 252, 0.45);
+  color: rgb(var(--glass-fg-rgb) / 0.45);
   font-weight: 500;
   font-style: italic;
 }
@@ -249,5 +249,5 @@
 .note {
   text-align: center;
   font-size: 13px;
-  color: rgba(248, 250, 252, 0.6);
+  color: rgb(var(--glass-fg-rgb) / 0.6);
 }

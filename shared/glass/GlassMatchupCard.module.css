@@ -11,20 +11,20 @@
   min-width: 0;
   padding: 10px;
   border-radius: 16px;
-  color: #f8fafc;
+  color: var(--glass-fg);
   background: linear-gradient(
     150deg,
-    rgba(255, 255, 255, 0.06) 0%,
-    rgba(255, 255, 255, 0.02) 100%
+    rgb(255 255 255 / calc(0.06 * var(--glass-hi-k))) 0%,
+    rgb(255 255 255 / calc(0.02 * var(--glass-hi-k))) 100%
   );
   /* No backdrop-filter: the cards sit on the flat page color, so a blur
      there is invisible - but each one is its own compositing pass, and a
      list of them (plus their pills) made scrolling janky. */
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid rgb(var(--glass-line-rgb) / calc(0.12 * var(--glass-line-k)));
   box-shadow:
-    0 4px 12px rgba(0, 0, 0, 0.12),
-    inset 0 1px 0 rgba(255, 255, 255, 0.16),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.04);
+    0 4px 12px rgb(0 0 0 / calc(0.12 * var(--glass-shadow-k))),
+    inset 0 1px 0 rgb(255 255 255 / calc(0.16 * var(--glass-hi-k))),
+    inset 0 -1px 0 rgb(255 255 255 / calc(0.04 * var(--glass-hi-k)));
   overflow: hidden;
   outline: none;
   transition:
@@ -41,8 +41,8 @@
   height: 45%;
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.05) 0%,
-    rgba(255, 255, 255, 0) 100%
+    rgb(255 255 255 / calc(0.05 * var(--glass-hi-k))) 0%,
+    rgb(255 255 255 / calc(0 * var(--glass-hi-k))) 100%
   );
   pointer-events: none;
 }
@@ -78,13 +78,13 @@
    or sheen since there's no glass. Shared by both card layouts. */
 .empty,
 .wideEmpty {
-  background: rgba(0, 0, 0, 0.22);
-  border: 1px solid rgba(0, 0, 0, 0.3);
+  background: rgb(0 0 0 / calc(0.22 * var(--glass-sink-k)));
+  border: 1px solid rgb(0 0 0 / calc(0.3 * var(--glass-sink-k)));
   box-shadow:
-    inset 0 3px 8px rgba(0, 0, 0, 0.5),
-    inset 0 1px 2px rgba(0, 0, 0, 0.4),
-    0 1px 0 rgba(255, 255, 255, 0.07);
-  color: rgba(248, 250, 252, 0.42);
+    inset 0 3px 8px rgb(0 0 0 / calc(0.5 * var(--glass-shadow-k))),
+    inset 0 1px 2px rgb(0 0 0 / calc(0.4 * var(--glass-shadow-k))),
+    0 1px 0 rgb(255 255 255 / calc(0.07 * var(--glass-hi-k)));
+  color: rgb(var(--glass-fg-rgb) / 0.42);
 }
 
 .empty {
@@ -122,7 +122,7 @@
   font-size: 12px;
   letter-spacing: 0;
   white-space: nowrap;
-  color: rgba(248, 250, 252, 0.85);
+  color: rgb(var(--glass-fg-rgb) / 0.85);
 }
 
 .pills {
@@ -149,16 +149,16 @@
   letter-spacing: 0.02em;
   line-height: 1;
   white-space: nowrap;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  text-shadow: 0 1px 2px rgb(0 0 0 / calc(0.45 * var(--glass-text-shadow-k)));
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.02) 100%),
+    linear-gradient(180deg, rgb(255 255 255 / calc(0.11 * var(--glass-hi-k))) 0%, rgb(255 255 255 / calc(0.02 * var(--glass-hi-k))) 100%),
     color-mix(in srgb, var(--pill-tint) 38%, transparent);
   /* No backdrop-filter, same reason as .card - it only ever blurred the
      card's own flat gradient. */
-  border: 1px solid color-mix(in srgb, var(--pill-tint) 50%, rgba(255, 255, 255, 0.15));
+  border: 1px solid color-mix(in srgb, var(--pill-tint) 50%, rgb(var(--glass-line-rgb) / calc(0.15 * var(--glass-line-k))));
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.24),
-    0 1px 3px rgba(0, 0, 0, 0.15);
+    inset 0 1px 0 rgb(255 255 255 / calc(0.24 * var(--glass-hi-k))),
+    0 1px 3px rgb(0 0 0 / calc(0.15 * var(--glass-shadow-k)));
 }
 
 
@@ -217,7 +217,7 @@
   min-width: 0;
   font-size: 12px;
   line-height: 1.25;
-  color: rgba(248, 250, 252, 0.78);
+  color: rgb(var(--glass-fg-rgb) / 0.78);
 }
 
 .gameLineText {
@@ -230,12 +230,12 @@
 /* Matchup difficulty (lib/matchupDifficulty.ts) - the opponent and its
    rank in the pace colors. The rank says the same thing as the color. */
 .matchup_easy {
-  color: #4ade80;
+  color: var(--glass-positive);
   font-weight: 600;
 }
 
 .matchup_hard {
-  color: #f87171;
+  color: var(--glass-negative);
   font-weight: 600;
 }
 
@@ -263,7 +263,7 @@
 }
 
 .status_pre {
-  color: rgba(248, 250, 252, 0.6);
+  color: rgb(var(--glass-fg-rgb) / 0.6);
 }
 
 .dot {
@@ -335,7 +335,7 @@
    been scored yet. */
 .projSmall {
   font-size: 12px;
-  color: rgba(248, 250, 252, 0.68);
+  color: rgb(var(--glass-fg-rgb) / 0.68);
   font-variant-numeric: tabular-nums;
   font-family: var(--font-numeric);
   font-weight: var(--font-numeric-weight);
@@ -352,14 +352,14 @@
 }
 
 .pointsPending {
-  color: rgba(248, 250, 252, 0.6);
+  color: rgb(var(--glass-fg-rgb) / 0.6);
 }
 
 .pointsUnit {
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;
-  color: rgba(248, 250, 252, 0.6);
+  color: rgb(var(--glass-fg-rgb) / 0.6);
 }
 
 /* Bullet meter - see PointsMeter. The fill is the same light gray as the
@@ -372,7 +372,7 @@
   height: 5px;
   margin: 4px 0 3px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.12);
+  background: rgb(255 255 255 / calc(0.12 * var(--glass-hi-k)));
 }
 
 /* On the half-width Matchup card the meter is the card's last row - pinned
@@ -397,7 +397,7 @@
 }
 
 .meterGhost {
-  background: rgba(248, 250, 252, 0.3);
+  background: rgb(var(--glass-fg-rgb) / 0.3);
 }
 
 /* Pace colors are a second cue, not the only one - the extension's end
@@ -433,7 +433,7 @@
   margin-left: -1px;
   border-radius: 1px;
   background: #d1d5db;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / calc(0.35 * var(--glass-shadow-k)));
 }
 
 /* Layout only - the glass look comes from .pill, tinted by slot color. */
@@ -491,9 +491,9 @@
   backdrop-filter: blur(20px) saturate(130%);
   -webkit-backdrop-filter: blur(20px) saturate(130%);
   box-shadow:
-    0 18px 50px rgba(0, 0, 0, 0.45),
-    inset 0 1px 0 rgba(255, 255, 255, 0.16),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.04);
+    0 18px 50px rgb(0 0 0 / calc(0.45 * var(--glass-shadow-k))),
+    inset 0 1px 0 rgb(255 255 255 / calc(0.16 * var(--glass-hi-k))),
+    inset 0 -1px 0 rgb(255 255 255 / calc(0.04 * var(--glass-hi-k)));
   /* Hidden until ExpandedMatchupCard's layout pass has placed it, then
      grows out of the base card's corner (transform-origin set there). */
   visibility: hidden;
@@ -579,12 +579,12 @@
   height: 32px;
   margin: -4px -4px 0 0;
   border-radius: 50%;
-  color: #f8fafc;
+  color: var(--glass-fg);
   cursor: pointer;
   outline: none;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.025) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.17);
+  background: linear-gradient(180deg, rgb(255 255 255 / calc(0.09 * var(--glass-hi-k))) 0%, rgb(255 255 255 / calc(0.025 * var(--glass-hi-k))) 100%);
+  border: 1px solid rgb(var(--glass-line-rgb) / calc(0.12 * var(--glass-line-k)));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / calc(0.17 * var(--glass-hi-k)));
 }
 
 /* Detail card's status - the corner icon plus its name, pushed to the end
@@ -598,7 +598,7 @@
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: rgba(248, 250, 252, 0.85);
+  color: rgb(var(--glass-fg-rgb) / 0.85);
 }
 
 .expandedPoints {
@@ -629,7 +629,7 @@
   flex-wrap: wrap;
   gap: 4px 14px;
   font-size: 12px;
-  color: rgba(248, 250, 252, 0.82);
+  color: rgb(var(--glass-fg-rgb) / 0.82);
   font-variant-numeric: tabular-nums;
   font-family: var(--font-numeric);
   font-weight: var(--font-numeric-weight);
@@ -655,7 +655,7 @@
 }
 
 :where(.swatchGhost) {
-  background: rgba(248, 250, 252, 0.3);
+  background: rgb(var(--glass-fg-rgb) / 0.3);
 }
 
 .swatchTick {
@@ -663,7 +663,7 @@
   height: 12px;
   border-radius: 1px;
   background: #d1d5db;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / calc(0.35 * var(--glass-shadow-k)));
 }
 
 .paceLine {
@@ -677,15 +677,15 @@
 }
 
 .paceIcon_ahead {
-  color: #4ade80;
+  color: var(--glass-positive);
 }
 
 .paceIcon_behind {
-  color: #f87171;
+  color: var(--glass-negative);
 }
 
 .paceIcon_even {
-  color: rgba(248, 250, 252, 0.7);
+  color: rgb(var(--glass-fg-rgb) / 0.7);
 }
 
 .statValue {
@@ -705,7 +705,7 @@
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: rgba(248, 250, 252, 0.65);
+  color: rgb(var(--glass-fg-rgb) / 0.65);
 }
 
 /* Focus rings only where there's a precise pointer (desktop). On touch,
@@ -714,16 +714,16 @@
 @media (hover: hover) and (pointer: fine) {
   .card:focus-visible {
     box-shadow:
-      0 0 0 2px rgba(255, 255, 255, 0.9),
+      0 0 0 2px rgb(255 255 255 / calc(0.9 * var(--glass-hi-k))),
       0 0 0 5px rgba(96, 165, 250, 0.9),
-      0 6px 20px rgba(0, 0, 0, 0.22);
+      0 6px 20px rgb(0 0 0 / calc(0.22 * var(--glass-shadow-k)));
   }
 
   .expanded:focus-visible {
     box-shadow:
-      0 0 0 2px rgba(255, 255, 255, 0.9),
+      0 0 0 2px rgb(255 255 255 / calc(0.9 * var(--glass-hi-k))),
       0 0 0 5px rgba(96, 165, 250, 0.9),
-      0 18px 50px rgba(0, 0, 0, 0.45);
+      0 18px 50px rgb(0 0 0 / calc(0.45 * var(--glass-shadow-k)));
   }
 
   .closeButton:focus-visible {
@@ -844,7 +844,7 @@
   align-items: center;
   gap: 2px 10px;
   font-size: 12px;
-  color: rgba(248, 250, 252, 0.68);
+  color: rgb(var(--glass-fg-rgb) / 0.68);
   font-variant-numeric: tabular-nums;
   font-family: var(--font-numeric);
   font-weight: var(--font-numeric-weight);
@@ -858,7 +858,7 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  color: rgba(248, 250, 252, 0.78);
+  color: rgb(var(--glass-fg-rgb) / 0.78);
 }
 
 .headerCount .statusSlot {
@@ -882,7 +882,7 @@
   text-align: center;
   font-size: 13px;
   font-weight: 700;
-  color: rgba(248, 250, 252, 0.85);
+  color: rgb(var(--glass-fg-rgb) / 0.85);
 }
 
 /* Percentages flank the bar on one line. */
@@ -911,10 +911,10 @@
   min-width: 4px;
   border-radius: 999px;
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.02) 100%),
+    linear-gradient(180deg, rgb(255 255 255 / calc(0.2 * var(--glass-hi-k))) 0%, rgb(255 255 255 / calc(0.02 * var(--glass-hi-k))) 100%),
     color-mix(in srgb, var(--pill-tint) 70%, transparent);
-  border: 1px solid color-mix(in srgb, var(--pill-tint) 75%, rgba(255, 255, 255, 0.35));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  border: 1px solid color-mix(in srgb, var(--pill-tint) 75%, rgb(var(--glass-line-rgb) / calc(0.35 * var(--glass-line-k))));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / calc(0.3 * var(--glass-hi-k)));
   transition: width 500ms ease;
 }
 
@@ -1038,7 +1038,7 @@
   grid-area: proj;
   justify-self: end;
   font-size: 12px;
-  color: rgba(248, 250, 252, 0.68);
+  color: rgb(var(--glass-fg-rgb) / 0.68);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   font-family: var(--font-numeric);
@@ -1106,11 +1106,11 @@
   overflow: hidden;
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.1) 0%,
-    rgba(255, 255, 255, 0.03) 100%
+    rgb(255 255 255 / calc(0.1 * var(--glass-hi-k))) 0%,
+    rgb(255 255 255 / calc(0.03 * var(--glass-hi-k))) 100%
   );
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  border: 1px solid rgb(var(--glass-line-rgb) / calc(0.14 * var(--glass-line-k)));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / calc(0.12 * var(--glass-hi-k)));
 }
 
 /* With a photo (or DST logo) in it, the team logos' glass (TeamLogo),
@@ -1129,11 +1129,11 @@
   pointer-events: none;
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.15) 0%,
-    rgba(255, 255, 255, 0.05) 38%,
-    rgba(255, 255, 255, 0) 60%
+    rgb(255 255 255 / calc(0.15 * var(--glass-hi-k))) 0%,
+    rgb(255 255 255 / calc(0.05 * var(--glass-hi-k))) 38%,
+    rgb(255 255 255 / calc(0 * var(--glass-hi-k))) 60%
   );
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / calc(0.18 * var(--glass-hi-k)));
 }
 
 /* Half-width cards (Matchup, Trade, Buys / Sells): at the start of the
@@ -1153,11 +1153,11 @@
 .headshotInline:has(img)::after {
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.08) 0%,
-    rgba(255, 255, 255, 0.03) 38%,
-    rgba(255, 255, 255, 0) 60%
+    rgb(255 255 255 / calc(0.08 * var(--glass-hi-k))) 0%,
+    rgb(255 255 255 / calc(0.03 * var(--glass-hi-k))) 38%,
+    rgb(255 255 255 / calc(0 * var(--glass-hi-k))) 60%
   );
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / calc(0.1 * var(--glass-hi-k)));
 }
 
 .headshotInline .headshotLogo {
@@ -1220,11 +1220,11 @@
   overflow: hidden;
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.1) 0%,
-    rgba(255, 255, 255, 0.03) 100%
+    rgb(255 255 255 / calc(0.1 * var(--glass-hi-k))) 0%,
+    rgb(255 255 255 / calc(0.03 * var(--glass-hi-k))) 100%
   );
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  border: 1px solid rgb(var(--glass-line-rgb) / calc(0.14 * var(--glass-line-k)));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / calc(0.12 * var(--glass-hi-k)));
 }
 
 /* Logos are mostly square art with their own background - fill the well. */
@@ -1253,42 +1253,42 @@
   pointer-events: none;
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.32) 0%,
-    rgba(255, 255, 255, 0.1) 38%,
-    rgba(255, 255, 255, 0) 60%
+    rgb(255 255 255 / calc(0.32 * var(--glass-hi-k))) 0%,
+    rgb(255 255 255 / calc(0.1 * var(--glass-hi-k))) 38%,
+    rgb(255 255 255 / calc(0 * var(--glass-hi-k))) 60%
   );
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / calc(0.35 * var(--glass-hi-k)));
 }
 
 /* No logo: the initials on clear, uncolored glass - a white sheen and
    edge only, so whatever's behind it (the card, a live card's green)
    shows through. */
 .teamLogoInitials {
-  color: rgba(248, 250, 252, 0.88);
+  color: rgb(var(--glass-fg-rgb) / 0.88);
   font-family: var(--font-badge);
   font-weight: var(--font-badge-weight);
   letter-spacing: 0.02em;
   line-height: 1;
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.14) 0%,
-    rgba(255, 255, 255, 0.03) 100%
+    rgb(255 255 255 / calc(0.14 * var(--glass-hi-k))) 0%,
+    rgb(255 255 255 / calc(0.03 * var(--glass-hi-k))) 100%
   );
-  border-color: rgba(255, 255, 255, 0.18);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  border-color: rgb(var(--glass-line-rgb) / calc(0.18 * var(--glass-line-k)));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / calc(0.2 * var(--glass-hi-k)));
 }
 
 /* League initials (the dashboard's league cards): the same glass, tinted
    with the app's primary color instead of clear. */
 .leagueLogo.teamLogoInitials {
-  color: #fff;
+  color: var(--glass-fg);
   background: linear-gradient(
     180deg,
     color-mix(in srgb, var(--mantine-primary-color-5) 55%, transparent) 0%,
     color-mix(in srgb, var(--mantine-primary-color-7) 35%, transparent) 100%
   );
   border-color: color-mix(in srgb, var(--mantine-primary-color-3) 45%, transparent);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / calc(0.3 * var(--glass-hi-k)));
 }
 
 /* --- Loading skeletons --------------------------------------------------- */
@@ -1304,9 +1304,9 @@
   border-radius: 999px;
   background: linear-gradient(
     90deg,
-    rgba(255, 255, 255, 0.07) 0%,
-    rgba(255, 255, 255, 0.16) 50%,
-    rgba(255, 255, 255, 0.07) 100%
+    rgb(255 255 255 / calc(0.07 * var(--glass-hi-k))) 0%,
+    rgb(255 255 255 / calc(0.16 * var(--glass-hi-k))) 50%,
+    rgb(255 255 255 / calc(0.07 * var(--glass-hi-k))) 100%
   );
   background-size: 200% 100%;
   animation: shimmer 1.4s ease-in-out infinite;
@@ -1347,9 +1347,9 @@
   height: 1px;
   background: linear-gradient(
     90deg,
-    rgba(255, 255, 255, 0) 0%,
-    rgba(255, 255, 255, 0.22) 50%,
-    rgba(255, 255, 255, 0) 100%
+    rgb(255 255 255 / calc(0 * var(--glass-hi-k))) 0%,
+    rgb(255 255 255 / calc(0.22 * var(--glass-hi-k))) 50%,
+    rgb(255 255 255 / calc(0 * var(--glass-hi-k))) 100%
   );
 }
 
@@ -1358,7 +1358,7 @@
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: rgba(248, 250, 252, 0.55);
+  color: rgb(var(--glass-fg-rgb) / 0.55);
 }
 
 /* --- My Team header (GlassTeamHeader) ---------------------------------- */
@@ -1426,7 +1426,7 @@
   gap: 8px;
   min-width: 0;
   font-size: 13px;
-  color: rgba(248, 250, 252, 0.68);
+  color: rgb(var(--glass-fg-rgb) / 0.68);
   font-variant-numeric: tabular-nums;
   font-family: var(--font-numeric);
   font-weight: var(--font-numeric-weight);
@@ -1480,12 +1480,12 @@
 .teamCardChevron {
   grid-area: chevron;
   margin-right: -2px;
-  color: rgba(248, 250, 252, 0.5);
+  color: rgb(var(--glass-fg-rgb) / 0.5);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .teamCard:hover .teamCardChevron {
-    color: rgba(248, 250, 252, 0.85);
+    color: rgb(var(--glass-fg-rgb) / 0.85);
   }
 }
 
@@ -1493,7 +1493,7 @@
   gap: 8px;
   font-size: 12px;
   font-weight: 600;
-  color: rgba(248, 250, 252, 0.68);
+  color: rgb(var(--glass-fg-rgb) / 0.68);
 }
 
 .teamCardPopoverTitle {
@@ -1516,15 +1516,15 @@
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: rgba(248, 250, 252, 0.65);
+  color: rgb(var(--glass-fg-rgb) / 0.65);
 }
 
 .radarTooltip {
   padding: 6px 10px;
   border-radius: 10px;
-  color: #f8fafc;
-  background: rgba(20, 24, 28, 0.82);
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: var(--glass-fg);
+  background: rgb(var(--glass-popover-rgb) / 0.82);
+  border: 1px solid rgb(var(--glass-line-rgb) / calc(0.2 * var(--glass-line-k)));
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
 }
@@ -1538,11 +1538,11 @@
   gap: 4px;
   padding: 4px;
   border-radius: 16px;
-  background: rgba(0, 0, 0, 0.22);
-  border: 1px solid rgba(0, 0, 0, 0.3);
+  background: rgb(0 0 0 / calc(0.22 * var(--glass-sink-k)));
+  border: 1px solid rgb(0 0 0 / calc(0.3 * var(--glass-sink-k)));
   box-shadow:
-    inset 0 2px 6px rgba(0, 0, 0, 0.45),
-    0 1px 0 rgba(255, 255, 255, 0.07);
+    inset 0 2px 6px rgb(0 0 0 / calc(0.45 * var(--glass-shadow-k))),
+    0 1px 0 rgb(255 255 255 / calc(0.07 * var(--glass-hi-k)));
 }
 
 .segment {
@@ -1553,7 +1553,7 @@
   border: 1px solid transparent;
   border-radius: 12px;
   background: transparent;
-  color: rgba(248, 250, 252, 0.62);
+  color: rgb(var(--glass-fg-rgb) / 0.62);
   font: inherit;
   font-size: 14px;
   font-weight: 600;
@@ -1568,17 +1568,17 @@
 }
 
 .segmentSelected {
-  color: #f8fafc;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.05) 100%);
-  border-color: rgba(255, 255, 255, 0.2);
+  color: var(--glass-fg);
+  background: linear-gradient(180deg, rgb(255 255 255 / calc(0.16 * var(--glass-hi-k))) 0%, rgb(255 255 255 / calc(0.05 * var(--glass-hi-k))) 100%);
+  border-color: rgb(var(--glass-line-rgb) / calc(0.2 * var(--glass-line-k)));
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.28),
-    0 2px 6px rgba(0, 0, 0, 0.25);
+    inset 0 1px 0 rgb(255 255 255 / calc(0.28 * var(--glass-hi-k))),
+    0 2px 6px rgb(0 0 0 / calc(0.25 * var(--glass-shadow-k)));
 }
 
 @media (hover: hover) and (pointer: fine) {
   .segment:not(.segmentSelected):hover {
-    color: rgba(248, 250, 252, 0.85);
+    color: rgb(var(--glass-fg-rgb) / 0.85);
   }
 
   .segment:focus-visible {
@@ -1604,12 +1604,12 @@
   height: 36px;
   padding: 0;
   border-radius: 50%;
-  color: #f8fafc;
+  color: var(--glass-fg);
   cursor: pointer;
   outline: none;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.025) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.17);
+  background: linear-gradient(180deg, rgb(255 255 255 / calc(0.09 * var(--glass-hi-k))) 0%, rgb(255 255 255 / calc(0.025 * var(--glass-hi-k))) 100%);
+  border: 1px solid rgb(var(--glass-line-rgb) / calc(0.12 * var(--glass-line-k)));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / calc(0.17 * var(--glass-hi-k)));
 }
 
 .glassIconButton:disabled {
@@ -1651,7 +1651,7 @@
   margin-top: 2px;
   font-size: 13px;
   font-weight: 500;
-  color: rgba(248, 250, 252, 0.6);
+  color: rgb(var(--glass-fg-rgb) / 0.6);
 }
 
 /* --- Players board row (GlassPlayerRow) --------------------------------- */
@@ -1706,18 +1706,18 @@
   font-family: var(--font-badge);
   font-weight: var(--font-badge-weight);
   letter-spacing: 0.02em;
-  color: rgba(248, 250, 252, 0.7);
+  color: rgb(var(--glass-fg-rgb) / 0.7);
   cursor: pointer;
   outline: none;
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0.03) 100%),
+    linear-gradient(180deg, rgb(255 255 255 / calc(0.1 * var(--glass-hi-k))) 0%, rgb(255 255 255 / calc(0.03 * var(--glass-hi-k))) 100%),
     color-mix(in srgb, var(--mantine-color-body) 60%, transparent);
   backdrop-filter: blur(16px) saturate(170%);
   -webkit-backdrop-filter: blur(16px) saturate(170%);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  border: 1px solid rgb(var(--glass-line-rgb) / calc(0.16 * var(--glass-line-k)));
   box-shadow:
-    0 3px 10px rgba(0, 0, 0, 0.25),
-    inset 0 1px 0 rgba(255, 255, 255, 0.2);
+    0 3px 10px rgb(0 0 0 / calc(0.25 * var(--glass-shadow-k))),
+    inset 0 1px 0 rgb(255 255 255 / calc(0.2 * var(--glass-hi-k)));
   transition:
     background 160ms ease,
     color 160ms ease,
@@ -1730,10 +1730,10 @@
    page-color base, since the chips float over scrolling rows rather than
    sitting on a card. */
 .filterChipSelected {
-  color: var(--chip-text, #f8fafc);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  color: var(--chip-text, var(--glass-fg));
+  text-shadow: 0 1px 2px rgb(0 0 0 / calc(0.45 * var(--glass-text-shadow-k)));
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.02) 100%),
+    linear-gradient(180deg, rgb(255 255 255 / calc(0.11 * var(--glass-hi-k))) 0%, rgb(255 255 255 / calc(0.02 * var(--glass-hi-k))) 100%),
     /* A flat gradient, not a bare color: only a background's last layer
        may be a plain color, so a bare color here would void the whole
        declaration (no fill at all). */
@@ -1742,10 +1742,10 @@
       color-mix(in srgb, var(--pill-tint) 38%, transparent)
     ),
     color-mix(in srgb, var(--mantine-color-body) 60%, transparent);
-  border-color: color-mix(in srgb, var(--pill-tint) 50%, rgba(255, 255, 255, 0.15));
+  border-color: color-mix(in srgb, var(--pill-tint) 50%, rgb(var(--glass-line-rgb) / calc(0.15 * var(--glass-line-k))));
   box-shadow:
-    0 3px 10px rgba(0, 0, 0, 0.25),
-    inset 0 1px 0 rgba(255, 255, 255, 0.24);
+    0 3px 10px rgb(0 0 0 / calc(0.25 * var(--glass-shadow-k))),
+    inset 0 1px 0 rgb(255 255 255 / calc(0.24 * var(--glass-hi-k)));
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -1790,7 +1790,7 @@
   min-width: 0;
   font-size: 12px;
   line-height: 1.3;
-  color: rgba(248, 250, 252, 0.6);
+  color: rgb(var(--glass-fg-rgb) / 0.6);
 }
 
 .freeAgentPopoverNotes {
@@ -1799,7 +1799,7 @@
   gap: 6px;
   font-size: 13px;
   line-height: 1.4;
-  color: rgba(248, 250, 252, 0.78);
+  color: rgb(var(--glass-fg-rgb) / 0.78);
 }
 
 .freeAgentPopoverNotes p {
@@ -1833,15 +1833,15 @@
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  border: 1.5px solid rgba(248, 250, 252, 0.4);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  border: 1.5px solid rgb(var(--glass-fg-rgb) / 0.4);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / calc(0.16 * var(--glass-hi-k)));
   transition:
     background 160ms ease,
     border-color 160ms ease;
 }
 
 .tradeSelected .tradeCheck {
-  color: #f8fafc;
+  color: var(--glass-fg);
   background: rgba(96, 165, 250, 0.85);
   border-color: rgba(147, 197, 253, 0.95);
 }
@@ -1867,7 +1867,7 @@
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.06em;
-  color: rgba(248, 250, 252, 0.6);
+  color: rgb(var(--glass-fg-rgb) / 0.6);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1879,18 +1879,18 @@
 /* Trade header: what each side sends, under its team name. */
 .tradeHeaderSends {
   font-size: 12px;
-  color: rgba(248, 250, 252, 0.68);
+  color: rgb(var(--glass-fg-rgb) / 0.68);
   font-variant-numeric: tabular-nums;
   font-family: var(--font-numeric);
   font-weight: var(--font-numeric-weight);
 }
 
 .impactUp {
-  color: #4ade80;
+  color: var(--glass-positive);
 }
 
 .impactDown {
-  color: #f87171;
+  color: var(--glass-negative);
 }
 
 /* Trade header's partner picker - the right side's team name with a
@@ -1915,7 +1915,7 @@
 
 .partnerPickerChevron {
   flex-shrink: 0;
-  color: rgba(248, 250, 252, 0.6);
+  color: rgb(var(--glass-fg-rgb) / 0.6);
 }
 
 .partnerPickerSelect {
@@ -1954,9 +1954,9 @@
   top: -4px;
   bottom: -4px;
   border-radius: 5px;
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  background: rgba(255, 255, 255, 0.06);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  border: 1px solid rgb(var(--glass-line-rgb) / calc(0.28 * var(--glass-line-k)));
+  background: rgb(255 255 255 / calc(0.06 * var(--glass-hi-k)));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / calc(0.18 * var(--glass-hi-k)));
   pointer-events: none;
   transition:
     background 200ms ease,
@@ -1965,11 +1965,11 @@
 }
 
 .fairZoneActive {
-  border-color: rgba(255, 255, 255, 0.75);
-  background: rgba(255, 255, 255, 0.18);
+  border-color: rgb(var(--glass-line-rgb) / calc(0.75 * var(--glass-line-k)));
+  background: rgb(255 255 255 / calc(0.18 * var(--glass-hi-k)));
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.35),
-    0 0 10px rgba(255, 255, 255, 0.25);
+    inset 0 1px 0 rgb(255 255 255 / calc(0.35 * var(--glass-hi-k))),
+    0 0 10px rgb(255 255 255 / calc(0.25 * var(--glass-hi-k)));
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2029,7 +2029,7 @@
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: rgba(248, 250, 252, 0.55);
+  color: rgb(var(--glass-fg-rgb) / 0.55);
 }
 
 .suggestionPlayers {
@@ -2086,7 +2086,7 @@
   flex-shrink: 0;
   margin-left: auto;
   font-size: 12px;
-  color: rgba(248, 250, 252, 0.68);
+  color: rgb(var(--glass-fg-rgb) / 0.68);
   font-variant-numeric: tabular-nums;
   font-family: var(--font-numeric);
   font-weight: var(--font-numeric-weight);
@@ -2099,16 +2099,16 @@
   font: inherit;
   font-size: 14px;
   font-weight: 650;
-  color: #f8fafc;
+  color: var(--glass-fg);
   cursor: pointer;
   outline: none;
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.03) 100%),
+    linear-gradient(180deg, rgb(255 255 255 / calc(0.16 * var(--glass-hi-k))) 0%, rgb(255 255 255 / calc(0.03 * var(--glass-hi-k))) 100%),
     rgba(96, 165, 250, 0.4);
   border: 1px solid rgba(147, 197, 253, 0.7);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.28),
-    0 2px 6px rgba(0, 0, 0, 0.25);
+    inset 0 1px 0 rgb(255 255 255 / calc(0.28 * var(--glass-hi-k))),
+    0 2px 6px rgb(0 0 0 / calc(0.25 * var(--glass-shadow-k)));
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -2120,7 +2120,7 @@
 
 .suggestionEmpty {
   font-size: 13px;
-  color: rgba(248, 250, 252, 0.6);
+  color: rgb(var(--glass-fg-rgb) / 0.6);
 }
 
 /* Suggestion card's first row: partner name, grade badge at the right. */
@@ -2171,16 +2171,16 @@
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: rgba(248, 250, 252, 0.55);
+  color: rgb(var(--glass-fg-rgb) / 0.55);
 }
 
 /* One glass panel per group - the old stat tiles' treatment, holding the
    whole group instead of one number. */
 .statPanel {
   border-radius: 12px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.02) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  background: linear-gradient(180deg, rgb(255 255 255 / calc(0.08 * var(--glass-hi-k))) 0%, rgb(255 255 255 / calc(0.02 * var(--glass-hi-k))) 100%);
+  border: 1px solid rgb(var(--glass-line-rgb) / calc(0.14 * var(--glass-line-k)));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / calc(0.14 * var(--glass-hi-k)));
 }
 
 /* A row group: numbers side by side, hairlines between them. */
@@ -2196,11 +2196,11 @@
 
 /* Hairlines between neighbours, and above a wrapped second line. */
 .statRowItemLeft {
-  border-left: 1px solid rgba(255, 255, 255, 0.1);
+  border-left: 1px solid rgb(var(--glass-line-rgb) / calc(0.1 * var(--glass-line-k)));
 }
 
 .statRowItemTop {
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  border-top: 1px solid rgb(var(--glass-line-rgb) / calc(0.1 * var(--glass-line-k)));
 }
 
 /* A table group: measures down the side, time frames across the top. */
@@ -2224,14 +2224,14 @@
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: rgba(248, 250, 252, 0.6);
+  color: rgb(var(--glass-fg-rgb) / 0.6);
 }
 
 .statTable tbody th {
   text-align: left;
   font-size: 12px;
   font-weight: 600;
-  color: rgba(248, 250, 252, 0.72);
+  color: rgb(var(--glass-fg-rgb) / 0.72);
 }
 
 .statTable tbody td {
@@ -2243,11 +2243,11 @@
 
 .statTable tbody tr th,
 .statTable tbody tr td {
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  border-top: 1px solid rgb(var(--glass-line-rgb) / calc(0.08 * var(--glass-line-k)));
 }
 
 .statEmpty {
-  color: rgba(248, 250, 252, 0.35);
+  color: rgb(var(--glass-fg-rgb) / 0.35);
 }
 
 /* Trade header's verdict line ("X wins by 238" / "Fair trade") over the
@@ -2262,7 +2262,7 @@
   text-align: center;
   font-size: 14px;
   font-weight: 650;
-  color: rgba(248, 250, 252, 0.92);
+  color: rgb(var(--glass-fg-rgb) / 0.92);
 }
 
 /* Trade header: four shared rows (name, total, total's line, player list)
@@ -2332,7 +2332,7 @@
   gap: 10px;
   font-size: 13px;
   line-height: 1.15;
-  color: rgba(248, 250, 252, 0.6);
+  color: rgb(var(--glass-fg-rgb) / 0.6);
   font-variant-numeric: tabular-nums;
   font-family: var(--font-numeric);
   font-weight: var(--font-numeric-weight);
@@ -2346,7 +2346,7 @@
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: rgba(248, 250, 252, 0.5);
+  color: rgb(var(--glass-fg-rgb) / 0.5);
 }
 
 
@@ -2384,16 +2384,16 @@
   height: 42px;
   padding: 0 12px;
   border-radius: 16px;
-  background: rgba(0, 0, 0, 0.22);
-  border: 1px solid rgba(0, 0, 0, 0.3);
+  background: rgb(0 0 0 / calc(0.22 * var(--glass-sink-k)));
+  border: 1px solid rgb(0 0 0 / calc(0.3 * var(--glass-sink-k)));
   box-shadow:
-    inset 0 2px 6px rgba(0, 0, 0, 0.45),
-    0 1px 0 rgba(255, 255, 255, 0.07);
-  color: rgba(248, 250, 252, 0.55);
+    inset 0 2px 6px rgb(0 0 0 / calc(0.45 * var(--glass-shadow-k))),
+    0 1px 0 rgb(255 255 255 / calc(0.07 * var(--glass-hi-k)));
+  color: rgb(var(--glass-fg-rgb) / 0.55);
 }
 
 .search:focus-within {
-  border-color: rgba(255, 255, 255, 0.22);
+  border-color: rgb(var(--glass-line-rgb) / calc(0.22 * var(--glass-line-k)));
 }
 
 .searchInput {
@@ -2403,14 +2403,14 @@
   border: none;
   outline: none;
   background: transparent;
-  color: #f8fafc;
+  color: var(--glass-fg);
   font: inherit;
   font-size: 15px;
   font-weight: 500;
 }
 
 .searchInput::placeholder {
-  color: rgba(248, 250, 252, 0.45);
+  color: rgb(var(--glass-fg-rgb) / 0.45);
 }
 
 .searchClear {
@@ -2453,25 +2453,25 @@
   font-size: 14px;
   font-weight: 650;
   white-space: nowrap;
-  color: #f8fafc;
+  color: var(--glass-fg);
   cursor: pointer;
   outline: none;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.025) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.17);
+  background: linear-gradient(180deg, rgb(255 255 255 / calc(0.09 * var(--glass-hi-k))) 0%, rgb(255 255 255 / calc(0.025 * var(--glass-hi-k))) 100%);
+  border: 1px solid rgb(var(--glass-line-rgb) / calc(0.12 * var(--glass-line-k)));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / calc(0.17 * var(--glass-hi-k)));
   transition:
     background 160ms ease,
     border-color 160ms ease;
 }
 
 .actionButtonTinted {
-  color: var(--chip-text, #f8fafc);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  color: var(--chip-text, var(--glass-fg));
+  text-shadow: 0 1px 2px rgb(0 0 0 / calc(0.45 * var(--glass-text-shadow-k)));
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.02) 100%),
+    linear-gradient(180deg, rgb(255 255 255 / calc(0.11 * var(--glass-hi-k))) 0%, rgb(255 255 255 / calc(0.02 * var(--glass-hi-k))) 100%),
     color-mix(in srgb, var(--pill-tint) 42%, transparent);
-  border-color: color-mix(in srgb, var(--pill-tint) 55%, rgba(255, 255, 255, 0.15));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  border-color: color-mix(in srgb, var(--pill-tint) 55%, rgb(var(--glass-line-rgb) / calc(0.15 * var(--glass-line-k))));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / calc(0.24 * var(--glass-hi-k)));
 }
 
 .actionButton:disabled {
@@ -2497,23 +2497,23 @@
 /* The detail card's floating glass, docked to the bottom: the cards' sheen
    over a translucent page color, blurred, rounded on top only. */
 .sheet {
-  color: #f8fafc;
+  color: var(--glass-fg);
   background:
-    linear-gradient(150deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.025) 100%),
+    linear-gradient(150deg, rgb(255 255 255 / calc(0.08 * var(--glass-hi-k))) 0%, rgb(255 255 255 / calc(0.025 * var(--glass-hi-k))) 100%),
     color-mix(in srgb, var(--mantine-color-body) 86%, transparent);
   backdrop-filter: blur(20px) saturate(130%);
   -webkit-backdrop-filter: blur(20px) saturate(130%);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid rgb(var(--glass-line-rgb) / calc(0.12 * var(--glass-line-k)));
   border-bottom: none;
   border-radius: 22px 22px 0 0;
   box-shadow:
-    0 -12px 40px rgba(0, 0, 0, 0.4),
-    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    0 -12px 40px rgb(0 0 0 / calc(0.4 * var(--glass-shadow-k))),
+    inset 0 1px 0 rgb(255 255 255 / calc(0.16 * var(--glass-hi-k)));
 }
 
 .sheetHandle {
   width: 36px;
   height: 4px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.28);
+  background: rgb(255 255 255 / calc(0.28 * var(--glass-hi-k)));
 }

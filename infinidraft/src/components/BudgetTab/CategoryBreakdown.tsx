@@ -21,7 +21,7 @@ export function CategoryBreakdown({
           display: "flex",
           height: 10,
           borderRadius: 999,
-          background: "rgba(255, 255, 255, 0.12)",
+          background: "rgb(var(--glass-fg-rgb) / 0.12)",
           overflow: "hidden",
         }}
       >

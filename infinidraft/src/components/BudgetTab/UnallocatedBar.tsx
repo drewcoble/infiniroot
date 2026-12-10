@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import { Box } from "@mantine/core";
 import glass from "@shared/glass/GlassMatchupCard.module.css";
+import { tintedTextColor } from "@shared/glass/pills";
 import { BUDGET_UNALLOCATED_BAR_HEIGHT } from "../../constants/general";
 import {
   unallocatedBadgeColor,
@@ -24,7 +25,7 @@ function TintedPill({ color, label }: { color: string; label: string }) {
           cursor: "default",
           pointerEvents: "auto",
           "--pill-tint": `var(--mantine-color-${color}-5)`,
-          "--chip-text": `color-mix(in srgb, var(--mantine-color-${color}-1) 30%, #fff)`,
+          "--chip-text": tintedTextColor(color),
         } as CSSProperties
       }
     >

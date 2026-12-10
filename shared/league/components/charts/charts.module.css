@@ -21,12 +21,12 @@
 
 .readoutMain {
   font-weight: 600;
-  color: #f8fafc;
+  color: var(--glass-fg);
 }
 
 .readoutSub {
   font-size: 12px;
-  color: rgba(248, 250, 252, 0.65);
+  color: rgb(var(--glass-fg-rgb) / 0.65);
 }
 
 .svg {
@@ -41,7 +41,7 @@
 }
 
 .svg:focus-visible {
-  outline: 2px solid rgba(248, 250, 252, 0.6);
+  outline: 2px solid rgb(var(--glass-fg-rgb) / 0.6);
   outline-offset: 4px;
   border-radius: 6px;
 }
@@ -60,27 +60,27 @@
 .axisText {
   font-size: 10px;
   font-family: var(--font-numeric);
-  fill: rgba(248, 250, 252, 0.42);
+  fill: rgb(var(--glass-fg-rgb) / 0.42);
 }
 
 .columnLabel {
   font-size: 10px;
   font-weight: 600;
   font-family: var(--font-numeric);
-  fill: rgba(248, 250, 252, 0.8);
+  fill: rgb(var(--glass-fg-rgb) / 0.8);
 }
 
 .markLabel {
   font-size: 11px;
   font-weight: 600;
   font-family: var(--font-numeric);
-  fill: #f8fafc;
+  fill: var(--glass-fg);
 }
 
 .markLabelMuted {
   font-size: 10px;
   font-weight: 600;
-  fill: rgba(248, 250, 252, 0.65);
+  fill: rgb(var(--glass-fg-rgb) / 0.65);
 }
 
 .legend {
@@ -88,7 +88,7 @@
   flex-wrap: wrap;
   gap: 4px 12px;
   font-size: 11px;
-  color: rgba(248, 250, 252, 0.65);
+  color: rgb(var(--glass-fg-rgb) / 0.65);
 }
 
 .legendItem {
@@ -113,7 +113,7 @@
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  border: 2px solid rgba(248, 250, 252, 0.65);
+  border: 2px solid rgb(var(--glass-fg-rgb) / 0.65);
 }
 
 /* HTML bar rows (value bars, diverging bars): a label column and the bar
@@ -137,7 +137,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: rgba(248, 250, 252, 0.8);
+  color: rgb(var(--glass-fg-rgb) / 0.8);
 }
 
 .barTrack {
@@ -166,7 +166,7 @@
   font-size: 11px;
   font-weight: 600;
   font-family: var(--font-numeric);
-  color: #f8fafc;
+  color: var(--glass-fg);
   white-space: nowrap;
 }
 
@@ -177,7 +177,7 @@
   width: 2px;
   margin-left: -1px;
   border-radius: 1px;
-  background: #f8fafc;
+  background: var(--glass-fg);
 }
 
 .barZero {
@@ -185,7 +185,7 @@
   top: 0;
   bottom: 0;
   width: 1px;
-  background: rgba(255, 255, 255, 0.22);
+  background: rgb(255 255 255 / calc(0.22 * var(--glass-hi-k)));
 }
 
 /* Segmented gauge: a fixed row of steps, filled up to the level. */
@@ -204,12 +204,12 @@
 }
 
 .gaugeTitle {
-  color: rgba(248, 250, 252, 0.65);
+  color: rgb(var(--glass-fg-rgb) / 0.65);
 }
 
 .gaugeValue {
   font-weight: 600;
-  color: #f8fafc;
+  color: var(--glass-fg);
 }
 
 .gaugeSteps {
@@ -219,7 +219,7 @@
 
 .gaugeStep {
   height: 8px;
-  background: rgba(255, 255, 255, 0.1);
+  background: rgb(255 255 255 / calc(0.1 * var(--glass-hi-k)));
 }
 
 .gaugeStep:first-child {
@@ -234,7 +234,7 @@
   display: grid;
   gap: 2px;
   font-size: 10px;
-  color: rgba(248, 250, 252, 0.42);
+  color: rgb(var(--glass-fg-rgb) / 0.42);
 }
 
 .gaugeScale > span {
@@ -253,7 +253,7 @@
   gap: 3px;
   font-size: 12px;
   font-weight: 600;
-  color: #f8fafc;
+  color: var(--glass-fg);
 }
 
 /* Chart title row: name and info button on the left, the headline stat on
@@ -277,7 +277,7 @@
   font-size: 13px;
   font-weight: 600;
   font-family: var(--font-numeric);
-  color: rgba(248, 250, 252, 0.8);
+  color: rgb(var(--glass-fg-rgb) / 0.8);
   white-space: nowrap;
 }
 
@@ -287,7 +287,7 @@
   border: 0;
   border-radius: 999px;
   background: none;
-  color: rgba(248, 250, 252, 0.55);
+  color: rgb(var(--glass-fg-rgb) / 0.55);
   cursor: pointer;
 }
 
@@ -296,19 +296,19 @@
 }
 
 .infoButton:focus-visible {
-  outline: 2px solid rgba(248, 250, 252, 0.6);
+  outline: 2px solid rgb(var(--glass-fg-rgb) / 0.6);
 }
 
 .infoPopover {
   max-width: 240px;
   padding: 8px 10px;
   border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(20, 24, 28, 0.92);
+  border: 1px solid rgb(var(--glass-line-rgb) / calc(0.14 * var(--glass-line-k)));
+  background: rgb(var(--glass-popover-rgb) / 0.92);
   backdrop-filter: blur(12px);
   font-size: 12px;
   line-height: 1.4;
-  color: #f8fafc;
+  color: var(--glass-fg);
 }
 
 /* PlayerTrends' points / usage switch: the two charts side by side in a

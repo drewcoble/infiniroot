@@ -274,7 +274,7 @@ export function PlayerBar({
               // header, so the bar's color never competes with the
               // consistency outline.
               background: style.background,
-              border: "1px solid rgba(255, 255, 255, 0.14)",
+              border: "1px solid rgb(var(--glass-line-rgb) / calc(0.14 * var(--glass-line-k)))",
               opacity: isNominated
                 ? 1
                 : hovered
@@ -286,7 +286,7 @@ export function PlayerBar({
               cursor: "pointer",
               boxShadow: isNominated
                 ? "0 0 0 2px var(--mantine-color-yellow-4), 0 0 10px 3px var(--mantine-color-yellow-6)"
-                : "inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 2px 6px rgba(0, 0, 0, 0.25)",
+                : "inset 0 1px 0 rgb(255 255 255 / calc(0.2 * var(--glass-hi-k))), 0 2px 6px rgb(0 0 0 / calc(0.25 * var(--glass-shadow-k)))",
             }}
           >
             {renderRow(!hovered)}

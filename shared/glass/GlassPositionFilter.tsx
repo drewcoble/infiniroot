@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import { positionColorOrDefault, type Position } from "@shared/positionColors";
 import classes from "./GlassMatchupCard.module.css";
+import { tintedTextColor } from "./pills";
 
 // Players board position filter: a row of glass chips that sticks just under
 // the header while the list scrolls (no bar behind it - each chip carries
@@ -77,7 +78,7 @@ export function GlassPositionFilter({
                 // Same tint/text as the position badges (cardShared's
                 // pillStyle).
                 "--pill-tint": `var(--mantine-color-${color}-4)`,
-                "--chip-text": `color-mix(in srgb, var(--mantine-color-${color}-1) 30%, #fff)`,
+                "--chip-text": tintedTextColor(color),
               } as CSSProperties
             }
             aria-pressed={isSelected}
