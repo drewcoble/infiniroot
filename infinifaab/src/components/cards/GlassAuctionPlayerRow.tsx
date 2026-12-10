@@ -108,7 +108,9 @@ export function GlassAuctionPlayerRow({
           className={`${classes.widePoints} ${classes.points}`}
           style={
             data.priceColor
-              ? ({ color: `var(--mantine-color-${data.priceColor}-4)` } as CSSProperties)
+              ? ({
+                  color: `light-dark(var(--mantine-color-${data.priceColor}-7), var(--mantine-color-${data.priceColor}-4))`,
+                } as CSSProperties)
               : undefined
           }
         >
