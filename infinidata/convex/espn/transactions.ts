@@ -35,8 +35,7 @@ export async function fetchEspnDrops(
       if (txn.status !== "EXECUTED") continue;
       const droppedAt = txn.processDate ?? txn.proposedDate ?? Date.now();
       for (const item of txn.items ?? []) {
-        // Negative ids are D/ST - waivers on defenses aren't modeled.
-        if (item.type !== "DROP" || item.playerId <= 0) continue;
+        if (item.type !== "DROP") continue;
         raw.push({ transactionId: `espn:${txn.id}`, espnId: item.playerId, droppedAt });
       }
     }
@@ -45,9 +44,16 @@ export async function fetchEspnDrops(
 
   // The crosswalk join only - a drop's name/position aren't in the
   // transaction, so there's no name-match fallback for crosswalk misses.
+  // A D/ST's id is -16000 - proTeamId, which resolves by team instead.
   const resolved: Array<{ espnId: number; fpid: number }> = await ctx.runQuery(
     internal.espn.league.resolveEspnPlayersToFpids,
-    { players: [...new Set(raw.map((r) => r.espnId))].map((espnId) => ({ espnId, name: "" })) },
+    {
+      players: [...new Set(raw.map((r) => r.espnId))].map((espnId) =>
+        espnId < 0
+          ? { espnId, name: "", position: "DST", proTeamId: -16000 - espnId }
+          : { espnId, name: "" },
+      ),
+    },
   );
   const fpidByEspnId = new Map(resolved.map((r) => [r.espnId, r.fpid]));
   return raw.flatMap(({ transactionId, espnId, droppedAt }) => {

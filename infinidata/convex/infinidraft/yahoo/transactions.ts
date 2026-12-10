@@ -11,7 +11,8 @@ import { matchPlayersToFpids } from "./league";
  * Yahoo's side of infinifaab's drop detection (convex/infinileague/auction/
  * drops.ts): the league's most recent transactions, keeping each player
  * whose transaction_data says he was dropped - standalone drops and the
- * drop half of an add/drop alike. Unfiltered by type, since "add/drop"
+ * drop half of an add/drop alike. Defenses (position DEF) resolve by team
+ * through the same matcher the roster sync uses. Unfiltered by type, since "add/drop"
  * isn't a documented `types` filter value.
  *
  * NOT verified against a live response (see YAHOO.md - this repo's whole

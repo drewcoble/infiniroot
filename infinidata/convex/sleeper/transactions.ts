@@ -1,4 +1,5 @@
 import type { DropCandidate } from "../infinileague/auction/drops";
+import { sleeperPlayerIdToFpid } from "./league";
 
 /**
  * Sleeper's side of infinifaab's drop detection (convex/infinileague/
@@ -44,12 +45,9 @@ export async function fetchSleeperDrops(
       // is when it was put in (the same moment for a free-agent drop).
       const droppedAt = txn.status_updated ?? txn.created ?? Date.now();
       for (const playerId of Object.keys(txn.drops)) {
-        // fpid IS Sleeper's numeric player_id in this app (see
-        // convex/sleeper/playerLinks.ts) - DST rows use a team
-        // abbreviation as their Sleeper id instead, which Number()
-        // rejects here (waivers on defenses aren't modeled).
-        const fpid = Number(playerId);
-        if (!Number.isFinite(fpid)) continue;
+        // A numeric player_id, or a team abbreviation for a defense.
+        const fpid = sleeperPlayerIdToFpid(playerId);
+        if (fpid === null) continue;
         drops.push({ transactionId: `sleeper:${txn.transaction_id}`, fpid, droppedAt });
       }
     }
