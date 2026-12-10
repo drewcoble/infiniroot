@@ -16,6 +16,8 @@ export interface LinkedSeason {
   scoring: "STD" | "HALF" | "PPR";
   isOwner: boolean;
   auctionEnabled: boolean;
+  // The league's image on its provider (Sleeper/Yahoo); absent = initials.
+  logoUrl?: string;
 }
 
 // Every season across every league the signed-in user can run an auction

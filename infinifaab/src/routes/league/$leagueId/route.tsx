@@ -1,12 +1,13 @@
 import { useState } from "react";
 import type { GenericId as Id } from "convex/values";
-import { Alert, Box, Button, Center, Loader, Stack, Tabs, Text } from "@mantine/core";
+import { Alert, Box, Button, Center, Stack, Tabs, Text } from "@mantine/core";
 import { createFileRoute, Link, Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import type { LucideIcon } from "lucide-react";
 import { Gavel, LayoutGrid, ListChecks, Settings, UserSearch } from "lucide-react";
 import { AppHeader } from "../../../components/AppHeader";
 import { BottomNav } from "@shared/BottomNav";
 import { getErrorMessage } from "@shared/errors";
+import { useLoadingSplash } from "@shared/LoadingSplash";
 import { PageContainer } from "@shared/PageContainer";
 import { useAuctionSettings } from "@shared-core/useAuctionSettings";
 import { useMyParticipation } from "@shared-core/useMyParticipation";
@@ -120,17 +121,12 @@ function LeagueLayout() {
               ? "settings"
               : undefined;
 
+  // The splash covers the page until this league's auction settings and
+  // your teams are in, so the tabs and the blocking screen never flash.
+  useLoadingSplash(settings === undefined || participation === undefined);
+
   if (settings === undefined || participation === undefined) {
-    return (
-      <PageContainer pb={{ base: "calc(100px + env(safe-area-inset-bottom))", sm: "xl" }}>
-        <Stack gap="md">
-          <AppHeader />
-          <Center py="xl">
-            <Loader />
-          </Center>
-        </Stack>
-      </PageContainer>
-    );
+    return null;
   }
 
   if (!settings.enabled) {
@@ -201,6 +197,7 @@ function LeagueLayout() {
         items={tabs.slice(0, BOTTOM_NAV_DIRECT_COUNT)}
         more={{ label: "More", items: tabs.slice(BOTTOM_NAV_DIRECT_COUNT) }}
         activeValue={activeValue}
+        glass
       />
     </PageContainer>
   );

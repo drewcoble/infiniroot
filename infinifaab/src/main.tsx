@@ -1,6 +1,6 @@
 import { ConvexAuthProvider } from "@convex-dev/auth/react";
 import { ConvexQueryClient } from "@convex-dev/react-query";
-import { MantineProvider } from "@mantine/core";
+import { Card, MantineProvider, Modal, SegmentedControl, mergeThemeOverrides } from "@mantine/core";
 import "@mantine/core/styles.css";
 import "@mantine/charts/styles.css";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -9,15 +9,57 @@ import { Analytics } from "@vercel/analytics/react";
 import { ConvexReactClient } from "convex/react";
 import React from "react";
 import ReactDOM from "react-dom/client";
+// Barlow for all text and numbers, same as the other glass apps (see
+// index.css's --app-font-* / --font-numeric) - Latin subset, bundled
+// rather than loaded from Google Fonts.
+import "@fontsource/barlow/latin-400.css";
+import "@fontsource/barlow/latin-500.css";
+import "@fontsource/barlow/latin-600.css";
+import "@fontsource/barlow/latin-700.css";
+// Red Hat Mono (semibold) for badge text - see index.css's --font-badge.
+import "@fontsource/red-hat-mono/latin-600.css";
 import "./index.css";
 import { routeTree } from "./routeTree.gen";
 import { cssVariablesResolver, theme } from "@shared/theme";
 import { installStaleChunkReload } from "@shared/errors";
+import glassMantine from "@shared/glass/GlassMantine.module.css";
+import glassModal from "@shared/glass/GlassModal.module.css";
 
 // A stale JS chunk after a deploy replaces this tab's already-loaded build -
 // see shared/errors.ts's own comment. Installed before the router even
 // renders so most cases reload before React ever shows an error.
 installStaleChunkReload();
+
+// The glass apps' text font (Barlow), overriding the shared theme's
+// Inter / Space Grotesk. Every Mantine Card, SegmentedControl and Modal is
+// glass too (shared/glass's Mantine skins), so Settings and the bid modal
+// read as glass without being rebuilt from the glass card primitives -
+// same as infinidraft.
+const faabTheme = mergeThemeOverrides(theme, {
+  fontFamily: "var(--app-font-body)",
+  headings: {
+    fontFamily: "var(--app-font-heading)",
+    fontWeight: "var(--app-heading-weight)",
+  },
+  components: {
+    Card: Card.extend({ classNames: { root: glassMantine.card ?? "" } }),
+    SegmentedControl: SegmentedControl.extend({
+      classNames: {
+        root: glassMantine.segmentedRoot ?? "",
+        indicator: glassMantine.segmentedIndicator ?? "",
+        label: glassMantine.segmentedLabel ?? "",
+      },
+    }),
+    Modal: Modal.extend({
+      classNames: {
+        content: glassModal.content ?? "",
+        header: glassModal.header ?? "",
+        title: glassModal.title ?? "",
+        overlay: glassModal.overlay ?? "",
+      },
+    }),
+  },
+});
 
 const convexUrl = import.meta.env.VITE_CONVEX_URL as string | undefined;
 
@@ -73,7 +115,7 @@ ReactDOM.createRoot(rootElement).render(
     <ConvexAuthProvider client={convex} shouldHandleCode={false}>
       <QueryClientProvider client={queryClient}>
         <MantineProvider
-          theme={theme}
+          theme={faabTheme}
           defaultColorScheme="dark"
           cssVariablesResolver={cssVariablesResolver}
         >

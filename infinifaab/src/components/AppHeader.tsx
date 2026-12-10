@@ -30,6 +30,7 @@ export function AppHeader() {
   return (
     <SharedAppHeader
       wordmark="faab"
+      glass
       selectedLeagueLabel={selectedLeague?.name}
       leagueMenuItems={
         <>

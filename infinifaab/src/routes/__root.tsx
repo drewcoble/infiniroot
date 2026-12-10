@@ -1,12 +1,13 @@
 import { useEffect } from "react";
 import { createRootRoute, Outlet } from "@tanstack/react-router";
-import { Center, Loader, Stack, Text } from "@mantine/core";
+import { Stack, Text } from "@mantine/core";
 // convex/react's useConvexAuth, not @convex-dev/auth/react's - same reason
 // as the other two apps' __root.tsx: this one waits for server confirmation
 // of the token, not just "we have some token value in local state".
 import { useConvexAuth, useMutation } from "convex/react";
 import { api } from "@infinidata/api";
 import { AuthPanel } from "@shared/AuthPanel";
+import { LoadingSplash, useLoadingSplash } from "@shared/LoadingSplash";
 import { PageContainer } from "@shared/PageContainer";
 import { RouteErrorFallback } from "@shared/RouteErrorFallback";
 import { SignedOutHeader } from "@shared/SignedOutHeader";
@@ -27,17 +28,26 @@ function RootComponent() {
     }
   }, [ensureUser, isAuthenticated]);
 
+  useLoadingSplash(isLoading);
+
+  return (
+    <>
+      <RootContent isLoading={isLoading} isAuthenticated={isAuthenticated} />
+      <LoadingSplash wordmark="faab" />
+    </>
+  );
+}
+
+function RootContent({
+  isLoading,
+  isAuthenticated,
+}: {
+  isLoading: boolean;
+  isAuthenticated: boolean;
+}) {
+  // The splash covers the whole viewport while auth resolves.
   if (isLoading) {
-    return (
-      <PageContainer>
-        <Stack gap="md">
-          <SignedOutHeader wordmark="faab" />
-          <Center>
-            <Loader />
-          </Center>
-        </Stack>
-      </PageContainer>
-    );
+    return null;
   }
 
   if (!isAuthenticated) {
