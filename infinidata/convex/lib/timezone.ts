@@ -141,3 +141,39 @@ export function nextWeeklyOccurrence(
     "nextWeeklyOccurrence: no matching day found within a week - this should never happen",
   );
 }
+
+// The run `days` calendar days after `at`'s own date in `timeZone`, at
+// `hour`:`minute` local time there - infinifaab's daily auction runs
+// (convex/infinileague/auction/drops.ts): a player dropped on day N runs on
+// day N+days. `runDate` ("2026-12-11") names that day's run; `weekday`
+// (0=Sun..6=Sat) lets the caller skip the weekly run's day.
+export function dailyRunAfterDays(
+  at: number,
+  days: number,
+  hour: number,
+  minute: number,
+  timeZone: string,
+): { runAt: number; runDate: string; weekday: number } {
+  const parts = formatPartsAt(at, timeZone, {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  // Calendar-day arithmetic in UTC, where every day is 24h - the time zone
+  // only matters again when turning the target date into an instant.
+  const target = new Date(
+    Date.UTC(
+      Number(requirePart(parts, "year")),
+      Number(requirePart(parts, "month")) - 1,
+      Number(requirePart(parts, "day")) + days,
+    ),
+  );
+  const year = target.getUTCFullYear();
+  const month = target.getUTCMonth() + 1;
+  const day = target.getUTCDate();
+  return {
+    runAt: zonedTimeToUtc(year, month, day, hour, minute, timeZone),
+    runDate: `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`,
+    weekday: target.getUTCDay(),
+  };
+}

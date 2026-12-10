@@ -3,7 +3,7 @@ import type { Doc, Id } from "../../_generated/dataModel";
 import { isFpidEligible } from "./eligibility";
 
 // Every currently-open cycle for a season - can now be more than one
-// (at most one "weekly" plus any number of "playerDrop"/"manual"). Used
+// (at most one "weekly" plus any number of daily/manual). Used
 // wherever bids.ts used to look up "the" open cycle via .first().
 export async function listOpenCyclesForSeason(
   ctx: QueryCtx | MutationCtx,

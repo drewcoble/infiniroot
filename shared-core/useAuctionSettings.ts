@@ -13,7 +13,7 @@ export interface AuctionSettings {
   startingBid: number;
   antiSnipeMinutes: number;
   tieBreakMode: "earliest" | "waiverOrder";
-  dropCycleDurationHours: number;
+  dropDelayDays: number;
 }
 
 // Any season participant can read these (closesAt/tieBreakMode context for

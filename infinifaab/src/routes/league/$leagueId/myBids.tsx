@@ -28,6 +28,7 @@ const SECTIONS: Array<{ category: BidBoardRow["category"]; title: string }> = [
 // without implying every row shares the same weekly close time.
 const CYCLE_TYPE_LABEL: Record<CycleType, string | null> = {
   weekly: null,
+  daily: "Daily run",
   playerDrop: "Drop window",
   manual: "Commissioner cycle",
 };

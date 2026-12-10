@@ -1217,8 +1217,8 @@ export default defineSchema({
   // schedule (convex/tank01/schedule.ts) - the one piece of "when does this
   // player's own game happen" context infinifaab's Sleeper bid-eligibility
   // now directly depends on: kickoffAt gates rule 1's always-open weekly
-  // cycle and rule 2's drop-cycle fold-into-weekly exception (see convex/
-  // infinileague/auction/eligibility.ts and convex/sleeper/transactions.ts).
+  // cycle and a dropped player's pin-to-weekly check (see convex/
+  // infinileague/auction/eligibility.ts and drops.ts).
   // estimatedEndAt (kickoff + a fixed ~3.5h game-length approximation -
   // Tank01's schedule endpoint gives kickoff only, not a real final-whistle
   // timestamp) is otherwise unused today, kept from an earlier abandoned
@@ -1306,11 +1306,11 @@ export default defineSchema({
   // tieBreakMode is the commissioner's explicit choice (no silent default)
   // between earliest-bid-wins and waiver-order-wins, the two conventions
   // real fantasy platforms use - see convex/infinileague/auction/bids.ts.
-  // dropCycleDurationHours is optional (added after launch, so existing rows
-  // lack it - read with a `?? 48` fallback everywhere, same as
-  // DEFAULT_SETTINGS) - how long a Sleeper drop-triggered dedicated cycle
-  // (faAuctionCycles.type "playerDrop") stays open, see sleeper/
-  // transactions.ts's detectSleeperDrops.
+  // dropDelayDays: a player dropped on day N joins day N+dropDelayDays's
+  // daily run (see convex/infinileague/auction/drops.ts) - optional, read
+  // with a `?? 1` fallback (DEFAULT_SETTINGS). dropCycleDurationHours is
+  // the retired per-player drop window's length, no longer read or written;
+  // kept only so existing rows still validate.
   faAuctionSettings: defineTable({
     seasonId: v.id("seasons"),
     enabled: v.boolean(),
@@ -1323,14 +1323,15 @@ export default defineSchema({
     antiSnipeMinutes: v.number(),
     tieBreakMode: v.union(v.literal("earliest"), v.literal("waiverOrder")),
     dropCycleDurationHours: v.optional(v.number()),
+    dropDelayDays: v.optional(v.number()),
   }).index("by_season", ["seasonId"]),
 
   // A bidding window scoped by `type`: "weekly" is the always-on recurring
   // cycle (one per season, membership computed dynamically by
-  // eligibility.ts - never a fixed player list); "playerDrop" and "manual"
-  // are dedicated cycles scoped to a fixed, explicit set of fpids (see
-  // faAuctionFpidCycles below), created respectively by a detected Sleeper
-  // drop transaction (sleeper/transactions.ts's detectSleeperDrops) or a
+  // eligibility.ts - never a fixed player list); "daily", "playerDrop" and
+  // "manual" are dedicated cycles scoped to a fixed, explicit set of fpids
+  // (see faAuctionFpidCycles below), created respectively by a detected
+  // drop (infinileague/auction/drops.ts) or a
   // commissioner (cycles.ts's startManualAuctionCycle). Multiple cycles can
   // be open at once per season now (one weekly + any number of dedicated),
   // but a given fpid can only ever be scoped to one open cycle at a time -
@@ -1342,14 +1343,26 @@ export default defineSchema({
   // stored so an anti-snipe extension (convex/infinileague/auction/bids.ts's
   // placeBid) can cancel and reschedule it at the new closesAt.
   //
+  // "daily" is one day's run for every player dropped into it (see
+  // convex/infinileague/auction/drops.ts) - `runDate` ("2026-12-11", the
+  // run's day in the auction's time zone) identifies it, since anti-snipe
+  // can move closesAt. "playerDrop" is the retired one-window-per-dropped-
+  // player cycle, kept for existing rows.
+  //
   // `type` is v.optional for existing rows predating this field - a one-off
   // migration mutation backfills every row to "weekly" (the only type that
   // existed before), after which this should be tightened to required.
   faAuctionCycles: defineTable({
     seasonId: v.id("seasons"),
     type: v.optional(
-      v.union(v.literal("weekly"), v.literal("playerDrop"), v.literal("manual")),
+      v.union(
+        v.literal("weekly"),
+        v.literal("daily"),
+        v.literal("playerDrop"),
+        v.literal("manual"),
+      ),
     ),
+    runDate: v.optional(v.string()),
     opensAt: v.number(),
     closesAt: v.number(),
     status: v.union(v.literal("open"), v.literal("closed")),
@@ -1358,14 +1371,14 @@ export default defineSchema({
     .index("by_season_status", ["seasonId", "status"])
     .index("by_season_type_status", ["seasonId", "type", "status"]),
 
-  // The exclusivity lock for dedicated ("playerDrop"/"manual") cycles: a row
-  // exists here IF AND ONLY IF that fpid is currently scoped to a specific
-  // open dedicated cycle. Inserted transactionally when such a cycle is
-  // created (one row per scoped fpid, see cycles.ts's
-  // openDedicatedCycleHandler) and deleted transactionally when that cycle
-  // closes (cycles.ts's closeCycleHandler), whatever the outcome. A "weekly"
-  // cycle never has rows here - its membership is fully dynamic, computed by
-  // eligibility.ts, not a fixed list. This table is what lets eligibility.ts
+  // The exclusivity lock pinning an fpid to one open cycle: a row exists
+  // here IF AND ONLY IF that fpid is currently scoped to a specific open
+  // cycle - a daily run or manual cycle (fixed player lists), or the weekly
+  // cycle for a dropped player pinned there (drops.ts - the weekly cycle's
+  // own membership is otherwise dynamic, computed by eligibility.ts).
+  // Inserted transactionally when the fpid is scoped and deleted
+  // transactionally when that cycle closes (cycles.ts's closeCycleHandler),
+  // whatever the outcome. This table is what lets eligibility.ts
   // and cycles.ts answer "is fpid X already locked to a cycle" (by_season_fpid),
   // "which fpids does cycle Y own" (by_cycle), and "every locked fpid this
   // season" (by_season) as single indexed lookups instead of scanning every
@@ -1378,26 +1391,36 @@ export default defineSchema({
     .index("by_season_fpid", ["seasonId", "fpid"])
     .index("by_cycle", ["cycleId"]),
 
-  // Idempotency log for sleeper/transactions.ts's detectSleeperDrops (runs
-  // every 20 min, re-fetching overlapping rounds of Sleeper transactions
+  // Idempotency log for infinileague/auction/drops.ts's drop detection (runs
+  // every 20 min, re-fetching overlapping weeks of provider transactions
   // each time) - without this, the same drop would be reprocessed on every
-  // poll. Dedup key is (seasonId, sleeperTransactionId, fpid), NOT just fpid
+  // poll. Dedup key is (seasonId, transactionId, fpid), NOT just fpid
   // - the same player can legitimately be dropped, auctioned, re-rostered,
   // and dropped again later in the same season, and each of those is a
   // distinct real transaction that must be processed on its own.
   faAuctionProcessedDrops: defineTable({
     seasonId: v.id("seasons"),
-    sleeperTransactionId: v.string(),
+    // The provider's transaction id - "sleeper:", "espn:" or "yahoo:"
+    // prefixed. Rows from before ESPN/Yahoo support carry the bare Sleeper
+    // id in sleeperTransactionId instead.
+    transactionId: v.optional(v.string()),
+    sleeperTransactionId: v.optional(v.string()),
     fpid: v.number(),
     processedAt: v.number(),
     outcome: v.union(
+      v.literal("dailyRun"),
+      v.literal("pinnedToWeekly"),
+      v.literal("skippedStale"),
+      // The retired per-player drop window's outcomes.
       v.literal("cycleCreated"),
       v.literal("foldedIntoWeekly"),
       v.literal("skippedAlreadyCovered"),
       v.literal("skippedRerostered"),
     ),
     cycleId: v.optional(v.id("faAuctionCycles")),
-  }).index("by_season_txn_fpid", ["seasonId", "sleeperTransactionId", "fpid"]),
+  })
+    .index("by_season_txn_fpid", ["seasonId", "sleeperTransactionId", "fpid"])
+    .index("by_season_transaction_fpid", ["seasonId", "transactionId", "fpid"]),
 
   // A team's standing proxy ("max") bid on one player in one cycle - the
   // private half of the eBay analogy. Raise-only (see placeBid): a team's

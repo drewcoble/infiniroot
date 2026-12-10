@@ -12,7 +12,8 @@ const AUCTION_TIME_ZONE = "America/New_York";
 
 // Sensible defaults for a season that's never configured the auction
 // before - Tuesday 10pm Eastern, $1 minimum bid/increment, 5-minute
-// anti-snipe, earliest-bid-wins tiebreak, 48h Sleeper drop-cycle window.
+// anti-snipe, earliest-bid-wins tiebreak, dropped players up for bid the
+// next day.
 // Never written on their own; only used to seed a real faAuctionSettings
 // row the first time the commissioner opens Settings or saves a change.
 const DEFAULT_SETTINGS = {
@@ -25,19 +26,19 @@ const DEFAULT_SETTINGS = {
   startingBid: 1,
   antiSnipeMinutes: 5,
   tieBreakMode: "earliest" as const,
-  dropCycleDurationHours: 48,
+  dropDelayDays: 1,
 };
 
 type AuctionSettingsPayload = Omit<
   Doc<"faAuctionSettings">,
-  "_id" | "_creationTime" | "seasonId" | "dropCycleDurationHours"
-> & { dropCycleDurationHours: number };
+  "_id" | "_creationTime" | "seasonId" | "dropCycleDurationHours" | "dropDelayDays"
+> & { dropDelayDays: number };
 
 // Any participant can read the settings (they need closesAt/tieBreakMode
 // context on the board), but only the commissioner can change them.
-// dropCycleDurationHours is normalized to a concrete number here (added
-// after launch as v.optional, see schema.ts) so no caller has to repeat the
-// `?? 48` fallback.
+// dropDelayDays is normalized to a concrete number here (added after launch
+// as v.optional, see schema.ts) so no caller has to repeat the `?? 1`
+// fallback.
 export const getAuctionSettings = query({
   args: { seasonId: v.id("seasons") },
   handler: async (ctx, args): Promise<AuctionSettingsPayload> => {
@@ -49,8 +50,7 @@ export const getAuctionSettings = query({
     if (!existing) return DEFAULT_SETTINGS;
     return {
       ...existing,
-      dropCycleDurationHours:
-        existing.dropCycleDurationHours ?? DEFAULT_SETTINGS.dropCycleDurationHours,
+      dropDelayDays: existing.dropDelayDays ?? DEFAULT_SETTINGS.dropDelayDays,
     };
   },
 });
@@ -70,10 +70,13 @@ export const updateAuctionSettings = mutation({
     startingBid: v.number(),
     antiSnipeMinutes: v.number(),
     tieBreakMode: v.union(v.literal("earliest"), v.literal("waiverOrder")),
-    dropCycleDurationHours: v.number(),
+    dropDelayDays: v.number(),
   },
   handler: async (ctx, args): Promise<void> => {
     await requireSeasonOwner(ctx, args.seasonId);
+    if (!Number.isInteger(args.dropDelayDays) || args.dropDelayDays < 1 || args.dropDelayDays > 7) {
+      throw new Error("Days until a dropped player is up for bid must be 1 to 7.");
+    }
     const { seasonId, ...fields } = args;
     const existing = await ctx.db
       .query("faAuctionSettings")

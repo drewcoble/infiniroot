@@ -36,8 +36,8 @@ crons.cron(
 
 // Tank01's weekly game schedule - re-enabled (was parked): infinifaab's
 // Sleeper bid-eligibility now directly gates on kickoff time (see
-// convex/infinileague/auction/eligibility.ts's rule 1 and convex/sleeper/
-// transactions.ts's drop-cycle exception check), making fresh nflGames data
+// convex/infinileague/auction/eligibility.ts and drops.ts's pin-to-weekly
+// check), making fresh nflGames data
 // a hard dependency rather than the abandoned drop-derived waiver-clear
 // computation this used to only feed. Every 6h (not once/day like the
 // depth-charts cron above) since staleness here now has real bidding
@@ -87,16 +87,13 @@ crons.interval(
   {},
 )
 
-// Sleeper's own equivalent of the refresh above - detects drop transactions
-// and opens a dedicated bid cycle for the dropped player (see convex/
-// sleeper/transactions.ts's detectSleeperDrops for the full mechanism, and
-// its own comment for why this is a separate cron entry rather than folded
-// into refreshAllSeasons above, which is Yahoo-only by design). Same 20-min
-// cadence, a no-op for every Yahoo-linked or disabled league.
+// Detects dropped players on every provider and puts each in a later day's
+// daily auction run (see convex/infinileague/auction/drops.ts). Same 20-min
+// cadence as the refresh above, a no-op for every disabled league.
 crons.interval(
-  'detect sleeper player drops',
+  'detect player drops',
   { minutes: 20 },
-  internal.sleeper.transactions.detectSleeperDropsAllSeasons,
+  internal.infinileague.auction.drops.detectDropsAllSeasons,
   {},
 )
 

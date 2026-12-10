@@ -2,15 +2,16 @@ import type { QueryCtx, MutationCtx } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { normalizeTank01Team } from "../../tank01/client";
 
-export type CycleType = "weekly" | "playerDrop" | "manual";
+export type CycleType = "weekly" | "daily" | "playerDrop" | "manual";
 
 // cycleId/closesAt are only absent for a "weekly"-tagged row when no weekly
 // cycle happens to be open right now (auction disabled, or the brief gap
 // before ensureAuctionCycles' next tick reopens one) - the player still
 // shows up as eligible (matches this app's long-standing "show the waiver
 // board even with no live cycle, just disable bidding" UX), it's just not
-// bid-able yet. A "playerDrop"/"manual" row always has both, since a
-// faAuctionFpidCycles lock row only ever exists while its cycle is open.
+// bid-able yet. A locked row (daily/manual, or pinned to the weekly cycle)
+// always has both, since a faAuctionFpidCycles lock row only ever exists
+// while its cycle is open.
 export interface EligibleCycleRef {
   cycleType: CycleType;
   cycleId?: Id<"faAuctionCycles">;
@@ -24,30 +25,21 @@ export interface EligibleCycleRef {
  * disagree: a player rejected by placeBid must never have been shown as
  * biddable in the first place.
  *
- * Sleeper has three distinct ways a player becomes bid-eligible (see the
- * plan this shipped from - "Multi-cycle Sleeper waiver eligibility"):
+ * Every provider: a locked fpid (convex/schema.ts's faAuctionFpidCycles) is
+ * biddable in exactly the cycle it's locked to, while unrostered, with no
+ * kickoff gate - a dropped player's daily run, or the weekly cycle he was
+ * pinned to (both drops.ts), or a commissioner's manual cycle (cycles.ts's
+ * startManualAuctionCycle). Never counted under a second cycle - the whole
+ * point of that table is one open cycle per fpid at a time.
  *
- * 1. Weekly cycle, game-start gated: an unrostered player joins the always-
- *    open weekly cycle once their CURRENT NFL WEEK game has kicked off
- *    (getCurrentWeekKickoffByFpid below), staying eligible until that
- *    cycle's own close - not the moment they become unrostered. Before
- *    kickoff they're hidden entirely (no "pending" state).
- * 2. Drop-triggered dedicated cycle (sleeper/transactions.ts's
- *    detectSleeperDrops): scopes a single fpid to its own cycle for a
- *    bounded window, deliberately WITHOUT the kickoff gate - a real drop
- *    event is a distinct, bounded-window signal from the general
- *    always-unrostered pool rule 1 gates.
- * 3. Commissioner manual cycle (cycles.ts's startManualAuctionCycle): same
- *    "no kickoff gate, just unrostered" rule as #2.
- *
- * A locked fpid (convex/schema.ts's faAuctionFpidCycles - scoped to an open
- * playerDrop/manual cycle) is never simultaneously counted under the weekly
- * cycle - the whole point of that table is one open cycle per fpid at a
- * time.
- *
- * Yahoo: unchanged - a real, live signal from the platform itself
- * (`;status=W`, convex/infinidraft/yahoo/waivers.ts), not derived. Yahoo
- * seasons never have playerDrop/manual cycles.
+ * Unlocked players fall to the weekly cycle by provider:
+ * - Sleeper, game-start gated: an unrostered player joins the always-open
+ *   weekly cycle once their CURRENT NFL WEEK game has kicked off
+ *   (getCurrentWeekKickoffByFpid below), staying eligible until that
+ *   cycle's own close. Before kickoff they're hidden entirely.
+ * - Yahoo: a real, live signal from the platform itself (`;status=W`,
+ *   convex/infinidraft/yahoo/waivers.ts), not derived.
+ * - ESPN: no weekly pool of its own - only pinned drops.
  */
 
 async function getCurrentWeekKickoffByTeam(
@@ -93,7 +85,7 @@ export async function getCurrentWeekKickoffByFpid(
   return kickoffByFpid;
 }
 
-// Every fpid currently locked to an open playerDrop/manual cycle, tagged
+// Every fpid currently locked to an open cycle, tagged
 // with that cycle's own type/closesAt - by invariant (schema.ts's
 // faAuctionFpidCycles comment) a lock row only exists while its cycle is
 // open, so this never needs to filter out stale/closed cycles defensively.
@@ -170,20 +162,30 @@ export async function getEligibleFpidSet(
   }
 
   const now = Date.now();
-  const [waiverRows, weeklyCycle] = await Promise.all([
+  const [waiverRows, rosteredRows, lockedFpidCycles, weeklyCycle] = await Promise.all([
     ctx.db
       .query("waiverPlayers")
       .withIndex("by_season_fpid", (q) => q.eq("seasonId", season._id))
       .collect(),
+    ctx.db
+      .query("rosterPlayers")
+      .withIndex("by_season", (q) => q.eq("seasonId", season._id))
+      .collect(),
+    getLockedFpidCycles(ctx, season),
     getOpenWeeklyCycle(ctx, season._id),
   ]);
   const result = new Map<number, EligibleCycleRef>();
   for (const row of waiverRows) {
     if (row.clearsAt !== undefined && row.clearsAt <= now) continue;
+    if (lockedFpidCycles.has(row.fpid)) continue;
     result.set(row.fpid, {
       cycleType: "weekly",
       ...(weeklyCycle ? { cycleId: weeklyCycle._id, closesAt: weeklyCycle.closesAt } : {}),
     });
+  }
+  const rosteredFpids = new Set(rosteredRows.map((r) => r.fpid));
+  for (const [fpid, ref] of lockedFpidCycles) {
+    if (!rosteredFpids.has(fpid)) result.set(fpid, ref);
   }
   return result;
 }
@@ -194,30 +196,25 @@ export async function isFpidEligible(
   cycle: Doc<"faAuctionCycles">,
   fpid: number,
 ): Promise<boolean> {
-  if (season.sleeperLeagueId !== undefined) {
-    const rosteredRows = await ctx.db
+  const [rosteredRows, lock] = await Promise.all([
+    ctx.db
       .query("rosterPlayers")
       .withIndex("by_season", (q) => q.eq("seasonId", season._id))
-      .collect();
-    if (rosteredRows.some((r) => r.fpid === fpid)) return false;
-
-    const cycleType = cycle.type ?? "weekly";
-    if (cycleType !== "weekly") {
-      // Dedicated cycles (playerDrop/manual): no kickoff gate, just
-      // "still unrostered" - see this file's header comment for why.
-      return true;
-    }
-
-    // Weekly: kickoff must have passed, AND the fpid must not have since
-    // been claimed by its own dedicated cycle mid-week (the safety net
-    // that voids a stale weekly bid if a drop/manual cycle scooped this
-    // player up after the bid was placed).
-    const lock = await ctx.db
+      .collect(),
+    ctx.db
       .query("faAuctionFpidCycles")
       .withIndex("by_season_fpid", (q) => q.eq("seasonId", season._id).eq("fpid", fpid))
-      .unique();
-    if (lock) return false;
+      .unique(),
+  ]);
+  if (rosteredRows.some((r) => r.fpid === fpid)) return false;
+  // Locked: biddable in his own cycle only, no kickoff gate - see this
+  // file's header comment. Also voids a stale weekly bid placed before a
+  // daily run or manual cycle scooped him up.
+  if (lock) return lock.cycleId === cycle._id;
+  // Daily/manual cycles hold only locked players.
+  if ((cycle.type ?? "weekly") !== "weekly") return false;
 
+  if (season.sleeperLeagueId !== undefined) {
     const kickoffByFpid = await getCurrentWeekKickoffByFpid(ctx, season);
     const kickoffAt = kickoffByFpid.get(fpid);
     return kickoffAt !== undefined && kickoffAt <= Date.now();

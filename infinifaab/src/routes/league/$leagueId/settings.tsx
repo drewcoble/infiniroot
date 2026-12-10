@@ -98,7 +98,7 @@ function SettingsTab() {
         startingBid: form.startingBid,
         antiSnipeMinutes: form.antiSnipeMinutes,
         tieBreakMode: form.tieBreakMode,
-        dropCycleDurationHours: form.dropCycleDurationHours,
+        dropDelayDays: form.dropDelayDays,
       });
       setSaved(true);
     } catch (err) {
@@ -249,22 +249,20 @@ function SettingsTab() {
           />
           <Stack gap={4}>
             <Text size="sm" fw={500}>
-              Drop-triggered bid window (hours)
+              Days until a dropped player is up for bid
             </Text>
             <Text size="xs" c="dimmed">
-              When a player is dropped on Sleeper, this is how long their own
-              dedicated bid cycle stays open (unless their next game starts
-              sooner, in which case they join the regular weekly cycle
-              instead).
+              Dropped players run in that day's auction at your close time.
             </Text>
             <EditableNumberStepper
-              value={form.dropCycleDurationHours}
+              value={form.dropDelayDays}
               onChange={(value) =>
-                value !== undefined && setForm({ ...form, dropCycleDurationHours: value })
+                value !== undefined && setForm({ ...form, dropDelayDays: value })
               }
               min={1}
+              max={7}
               width={90}
-              label="drop-triggered bid window"
+              label="days until a dropped player is up for bid"
               disabled={!isCommissioner}
             />
           </Stack>

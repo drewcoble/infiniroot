@@ -53,6 +53,7 @@ const ESTIMATED_ROW_HEIGHT = 84;
 // doesn't read as a typo against the weekly banner above it.
 const CYCLE_TYPE_LABEL: Record<CycleType, string | null> = {
   weekly: null,
+  daily: "Daily run",
   playerDrop: "Drop window",
   manual: "Commissioner cycle",
 };

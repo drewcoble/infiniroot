@@ -47,7 +47,7 @@ export const placeBid = mutation({
 
     const now = Date.now();
     // Resolves which of the season's potentially-several open cycles (the
-    // weekly one, or this fpid's own dedicated playerDrop/manual cycle)
+    // weekly one, or the daily/manual cycle this fpid is locked to)
     // this bid actually belongs to - see cycleScope.ts's own comment. Null
     // covers both "no open cycle at all" and "not currently eligible",
     // which under this model are really the same question.
@@ -179,7 +179,7 @@ export const placeBid = mutation({
     // Hard FAAB cap: sum of this team's max bids across only the players
     // it's CURRENTLY WINNING, across EVERY currently-open cycle this season
     // (not just this one) - must never exceed remaining FAAB. Several
-    // cycles (the weekly one plus any number of playerDrop/manual ones) can
+    // cycles (the weekly one plus any number of daily/manual ones) can
     // be open at once now, and a team can hold winning bids in more than
     // one simultaneously, so the cap has to look across all of them or a
     // team could pass this check independently in each and collectively
@@ -476,7 +476,7 @@ export const getBidsBoard = query({
     // (cycle, state) pairs, not a fpid-keyed flattening - a fpid can in
     // principle have a lingering state row in more than one currently-open
     // cycle at once (e.g. a stale weekly-cycle row from before it was
-    // re-rostered-then-dropped into a fresh playerDrop cycle), so every
+    // re-rostered-then-dropped into a daily run), so every
     // lookup below is keyed by `${cycleId}:${fpid}`, never fpid alone.
     const statePairsByCycle = await Promise.all(
       openCycles.map(async (cycle) => ({

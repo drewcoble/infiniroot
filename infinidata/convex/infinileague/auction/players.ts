@@ -102,7 +102,7 @@ export interface WaiverPlayerRow extends PlayerDisplayInfo {
   // open right now (auction disabled, or the brief gap before
   // ensureAuctionCycles' next tick reopens one) - the row still shows, just
   // not bid-able yet (see eligibility.ts's EligibleCycleRef comment).
-  // Always present for "playerDrop"/"manual" rows.
+  // Always present for daily/manual rows and pinned drops.
   cycleId?: Id<"faAuctionCycles">;
   closesAt?: number;
 }

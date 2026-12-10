@@ -351,7 +351,7 @@ function normalizeYahooTeamAbbr(abbr: string): string {
 // sent in at that position, since unmatched/DEF entries are dropped rather
 // than returned as null (a dense, positional array would force every caller
 // to filter out placeholders anyway).
-async function matchPlayersToFpids(
+export async function matchPlayersToFpids(
   ctx: QueryCtx,
   players: Array<{ name: string; position: string; teamAbbr?: string }>,
 ): Promise<Array<{ index: number; fpid: number }>> {

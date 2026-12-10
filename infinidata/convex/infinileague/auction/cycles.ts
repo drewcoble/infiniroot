@@ -10,8 +10,8 @@ import { isFpidEligible } from "./eligibility";
 // closed - no roster writes (this is a coordination tool, not a source of
 // truth for rosters - see AUCTION_PLAN). Re-checks eligibility (see
 // eligibility.ts) right before freezing each winner, now passing the cycle
-// itself so a dedicated (playerDrop/manual) cycle's looser "just unrostered"
-// rule applies instead of the weekly cycle's kickoff gate: if a player
+// itself so a locked player's looser "just unrostered" rule applies instead
+// of the weekly cycle's kickoff gate: if a player
 // cleared waivers (or got synced as a real add on the platform) before the
 // cycle actually closed, that player's result is voided (resolvedAt set,
 // resolvedWinnerTeamId left absent) instead of declaring a false winner.
@@ -54,17 +54,15 @@ async function closeCycleHandler(
 
   await ctx.db.patch(cycleId, { status: "closed" });
 
-  // A dedicated cycle's locked fpid(s) are freed back to the pool the
-  // instant it closes - a "weekly" cycle never has lock rows to begin with
-  // (see schema.ts's faAuctionFpidCycles comment), so this is a no-op there.
-  if ((cycle.type ?? "weekly") !== "weekly") {
-    const lockRows = await ctx.db
-      .query("faAuctionFpidCycles")
-      .withIndex("by_cycle", (q) => q.eq("cycleId", cycleId))
-      .collect();
-    for (const lock of lockRows) {
-      await ctx.db.delete(lock._id);
-    }
+  // The cycle's locked fpids (a daily run's or manual cycle's players, or
+  // drops pinned to the weekly cycle) are freed back to the pool the
+  // instant it closes.
+  const lockRows = await ctx.db
+    .query("faAuctionFpidCycles")
+    .withIndex("by_cycle", (q) => q.eq("cycleId", cycleId))
+    .collect();
+  for (const lock of lockRows) {
+    await ctx.db.delete(lock._id);
   }
 }
 
@@ -79,10 +77,9 @@ export const closeCycle = internalMutation({
 });
 
 // Cron-driven (see convex/crons.ts) - for every season with the auction
-// enabled, ensure there's an open, non-expired WEEKLY cycle (dedicated
-// playerDrop/manual cycles are created on their own, out-of-band - see
-// startManualAuctionCycle below and sleeper/transactions.ts's
-// detectSleeperDrops). The scheduler call below is what actually fires each
+// enabled, ensure there's an open, non-expired WEEKLY cycle (daily runs
+// and manual cycles are created on their own, out-of-band - see drops.ts
+// and startManualAuctionCycle below). The scheduler call below is what actually fires each
 // cycle's close precisely on time; this loop is the self-healing backstop
 // (same philosophy as this codebase's other syncs) in case a scheduled job
 // was somehow lost - now generalized to self-heal ANY open cycle's type,
@@ -160,8 +157,7 @@ export const backfillCycleTypes = internalMutation({
   },
 });
 
-// Shared by startManualAuctionCycle (mechanism 3) and sleeper/
-// transactions.ts's detectSleeperDrops (mechanism 2) - creates a cycle
+// startManualAuctionCycle's write path - creates a cycle
 // scoped to a fixed, explicit set of fpids and locks each one via
 // faAuctionFpidCycles so it's excluded from the weekly pool and rejected by
 // any other attempt to scope it into a second cycle. Callers must have
@@ -172,7 +168,7 @@ export async function openDedicatedCycleHandler(
   ctx: MutationCtx,
   args: {
     seasonId: Id<"seasons">;
-    type: "playerDrop" | "manual";
+    type: "manual";
     fpids: number[];
     durationMs: number;
   },
