@@ -1129,11 +1129,11 @@
   pointer-events: none;
   background: linear-gradient(
     180deg,
-    rgb(255 255 255 / calc(0.15 * var(--glass-hi-k))) 0%,
-    rgb(255 255 255 / calc(0.05 * var(--glass-hi-k))) 38%,
-    rgb(255 255 255 / calc(0 * var(--glass-hi-k))) 60%
+    rgb(255 255 255 / 0.15) 0%,
+    rgb(255 255 255 / 0.05) 38%,
+    rgb(255 255 255 / 0) 60%
   );
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / calc(0.18 * var(--glass-hi-k)));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18);
 }
 
 /* Half-width cards (Matchup, Trade, Buys / Sells): at the start of the
@@ -1153,11 +1153,11 @@
 .headshotInline:has(img)::after {
   background: linear-gradient(
     180deg,
-    rgb(255 255 255 / calc(0.08 * var(--glass-hi-k))) 0%,
-    rgb(255 255 255 / calc(0.03 * var(--glass-hi-k))) 38%,
-    rgb(255 255 255 / calc(0 * var(--glass-hi-k))) 60%
+    rgb(255 255 255 / 0.08) 0%,
+    rgb(255 255 255 / 0.03) 38%,
+    rgb(255 255 255 / 0) 60%
   );
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / calc(0.1 * var(--glass-hi-k)));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.1);
 }
 
 .headshotInline .headshotLogo {
@@ -1244,7 +1244,9 @@
 /* Glass over the logo: a soft white fade from the top and a thin bright
    top edge, like the cards' own sheen - the logo reads as sitting under
    glass rather than pasted on. Initials already carry it in their
-   background (.teamLogoInitials). */
+   background (.teamLogoInitials). Plain white alphas, not --glass-hi-k:
+   this sits over the image, not the page, so it shouldn't brighten in
+   light mode (same for the headshot overlays above). */
 .teamLogo:not(.teamLogoInitials)::after {
   content: "";
   position: absolute;
@@ -1253,11 +1255,11 @@
   pointer-events: none;
   background: linear-gradient(
     180deg,
-    rgb(255 255 255 / calc(0.32 * var(--glass-hi-k))) 0%,
-    rgb(255 255 255 / calc(0.1 * var(--glass-hi-k))) 38%,
-    rgb(255 255 255 / calc(0 * var(--glass-hi-k))) 60%
+    rgb(255 255 255 / 0.32) 0%,
+    rgb(255 255 255 / 0.1) 38%,
+    rgb(255 255 255 / 0) 60%
   );
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / calc(0.35 * var(--glass-hi-k)));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35);
 }
 
 /* No logo: the initials on clear, uncolored glass - a white sheen and
