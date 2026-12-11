@@ -5,6 +5,14 @@ import type { Doc, Id } from "../../_generated/dataModel";
 import { requireSeasonOwner, requireSeasonParticipant } from "../../lib/access";
 import { nextWeeklyOccurrence } from "../../lib/timezone";
 import { isFpidEligible } from "./eligibility";
+import {
+  listBidsForPlayer,
+  loadWaiverPositions,
+  rankBids,
+  readBidRules,
+  refreshTiedLeaders,
+} from "./ranking";
+import { auctionOrder, moveToBottom, seedWaiverOrderIfUnset } from "./waiverOrder";
 
 // Freezes resolved*  on every faAuctionState row in the cycle and marks it
 // closed - no roster writes (this is a coordination tool, not a source of
@@ -34,16 +42,61 @@ async function closeCycleHandler(
     .query("faAuctionState")
     .withIndex("by_cycle_fpid", (q) => q.eq("cycleId", cycleId))
     .collect();
+  // Wins that close at the same moment resolve higher price first (fpid
+  // keeps it deterministic) - the order a tie sees the waiver order in.
+  stateRows.sort((a, b) => b.currentPrice - a.currentPrice || a.fpid - b.fpid);
+
+  const rules = await readBidRules(ctx, season._id);
+  const byWaiverOrder = rules.tieBreakMode === "waiverOrder";
+  if (byWaiverOrder) await seedWaiverOrderIfUnset(ctx, season._id);
+  const teams = await ctx.db
+    .query("seasonTeams")
+    .withIndex("by_season", (q) => q.eq("seasonId", season._id))
+    .collect();
+  const teamNameById = new Map(teams.map((t) => [t._id, t.name]));
+  const orderBefore = auctionOrder(teams).map((t) => t._id);
+  let orderAfter: Id<"seasonTeams">[] | null = null;
+  const warnings: string[] = [];
 
   for (const state of stateRows) {
     const stillEligible = await isFpidEligible(ctx, season, cycle, state.fpid);
+    // Re-ranked here rather than trusting leadingTeamId: an earlier tie in
+    // this same run may have moved the waiver order since the last bid.
+    const positions = byWaiverOrder ? await loadWaiverPositions(ctx, season._id) : new Map();
+    const ranked = rankBids(
+      await listBidsForPlayer(ctx, cycleId, state.fpid),
+      rules.tieBreakMode,
+      positions,
+    );
+    const winner = ranked.sorted[0];
 
-    if (stillEligible && state.leadingTeamId !== undefined) {
+    if (stillEligible && winner) {
       await ctx.db.patch(state._id, {
-        resolvedWinnerTeamId: state.leadingTeamId,
+        leadingTeamId: winner.teamId,
+        resolvedWinnerTeamId: winner.teamId,
         resolvedPrice: state.currentPrice,
         resolvedAt: now,
+        ...(ranked.tie ? { resolvedByTie: true } : {}),
       });
+      if (!ranked.tie || !byWaiverOrder) continue;
+
+      // A tie decided by waiver order sends the winner to the bottom. Any
+      // team without a position makes the order incomplete, so the
+      // commissioner hears about it instead of a silent fallback.
+      const unpositioned = [...positions.entries()]
+        .filter(([, position]) => position === undefined)
+        .map(([teamId]) => teamNameById.get(teamId) ?? "A team");
+      if (unpositioned.length > 0) {
+        const player = await ctx.db
+          .query("players")
+          .withIndex("by_fpid", (q) => q.eq("fpid", state.fpid))
+          .first();
+        warnings.push(
+          `${player?.name ?? `Player #${state.fpid}`} was decided by a tie while ` +
+            `${unpositioned.join(", ")} had no waiver position. Set the waiver order in Settings.`,
+        );
+      }
+      orderAfter = await moveToBottom(ctx, season._id, winner.teamId);
     } else {
       // Voided - the player cleared waivers (or was never bid on) before
       // close. resolvedAt alone (no winner) marks "checked, no result" -
@@ -51,6 +104,15 @@ async function closeCycleHandler(
       await ctx.db.patch(state._id, { resolvedAt: now });
     }
   }
+
+  if (orderAfter || warnings.length > 0) {
+    await ctx.db.patch(cycleId, {
+      ...(orderAfter ? { waiverOrderBefore: orderBefore, waiverOrderAfter: orderAfter } : {}),
+      ...(warnings.length > 0 ? { warnings } : {}),
+    });
+  }
+  // A tie still open in another run may belong to someone else now.
+  if (orderAfter) await refreshTiedLeaders(ctx, season._id);
 
   await ctx.db.patch(cycleId, { status: "closed" });
 
@@ -351,6 +413,7 @@ export interface AuctionResultRow {
   playerName: string | null;
   winnerTeamName: string | null;
   price: number | null;
+  wonOnTie: boolean;
 }
 
 // Resolved cycles' results, newest cycle first - infinifaab's Results tab.
@@ -389,9 +452,53 @@ export const listResults = query({
           playerName: player?.name ?? null,
           winnerTeamName: winnerTeam?.name ?? null,
           price: state.resolvedPrice ?? null,
+          wonOnTie: state.resolvedByTie === true,
         });
       }
     }
     return rows;
+  },
+});
+
+export interface AuctionRunReport {
+  cycleId: Id<"faAuctionCycles">;
+  closesAt: number;
+  // Team names first to last, when a tie moved the order in this run.
+  waiverOrderBefore: string[] | null;
+  waiverOrderAfter: string[] | null;
+  // Commissioner only - empty for everyone else.
+  warnings: string[];
+}
+
+// Each closed run's waiver order change and warnings, for the Results tab.
+// Runs with neither are left out.
+export const listRunReports = query({
+  args: { seasonId: v.id("seasons") },
+  handler: async (ctx, args): Promise<AuctionRunReport[]> => {
+    const { isCommissioner } = await requireSeasonParticipant(ctx, args.seasonId);
+    const closedCycles = await ctx.db
+      .query("faAuctionCycles")
+      .withIndex("by_season_status", (q) =>
+        q.eq("seasonId", args.seasonId).eq("status", "closed"),
+      )
+      .collect();
+    const teams = await ctx.db
+      .query("seasonTeams")
+      .withIndex("by_season", (q) => q.eq("seasonId", args.seasonId))
+      .collect();
+    const nameById = new Map(teams.map((t) => [t._id, t.name]));
+    const names = (ids: Id<"seasonTeams">[] | undefined) =>
+      ids ? ids.map((id) => nameById.get(id) ?? "Removed team") : null;
+
+    return closedCycles
+      .map((cycle) => ({
+        cycleId: cycle._id,
+        closesAt: cycle.closesAt,
+        waiverOrderBefore: names(cycle.waiverOrderBefore),
+        waiverOrderAfter: names(cycle.waiverOrderAfter),
+        warnings: isCommissioner ? (cycle.warnings ?? []) : [],
+      }))
+      .filter((report) => report.waiverOrderAfter !== null || report.warnings.length > 0)
+      .sort((a, b) => b.closesAt - a.closesAt);
   },
 });

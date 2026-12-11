@@ -501,6 +501,8 @@ interface YahooTeamRoster {
   players: Array<{ name: string; position: string; teamAbbr?: string }>;
   // Remaining FAAB dollars, when the response carried it.
   faabBalance: number | undefined;
+  // Yahoo's waiver priority (1 = first), when the response carried it.
+  waiverPriority: number | undefined;
 }
 
 // A team resource's remaining FAAB balance - field name not confirmed live
@@ -511,6 +513,18 @@ function readFaabBalance(fields: Record<string, unknown>): number | undefined {
   if (typeof raw !== "string" && typeof raw !== "number") return undefined;
   const balance = Number(raw);
   return Number.isFinite(balance) ? balance : undefined;
+}
+
+// A team resource's waiver priority - Yahoo's team metadata field
+// waiver_priority, present for FAAB leagues too (Yahoo breaks FAAB ties
+// with it). Name from Yahoo's Fantasy API docs, not confirmed against a
+// live response (see YAHOO.md). Seeds InfiniFaab's own waiver order
+// (convex/infinileague/auction/waiverOrder.ts).
+function readWaiverPriority(fields: Record<string, unknown>): number | undefined {
+  const raw = fields.waiver_priority;
+  if (typeof raw !== "string" && typeof raw !== "number") return undefined;
+  const priority = Number(raw);
+  return Number.isInteger(priority) && priority > 0 ? priority : undefined;
 }
 
 // Every team's current roster (and FAAB balance, when the team resource
@@ -533,6 +547,7 @@ async function fetchYahooLeagueRosters(
     rosters.set(fields.team_key, {
       players: extractRosterPlayers(findNodesByKey(teamNode, "player")),
       faabBalance: readFaabBalance(fields),
+      waiverPriority: readWaiverPriority(fields),
     });
   }
   if (![...rosters.values()].some((roster) => roster.players.length > 0)) {
@@ -642,9 +657,11 @@ export async function runYahooRosterSync(
           `/team/${team.yahooTeamKey}/roster`,
         );
         const rosterTeamNode = findNodesByKey(rosterJson, "team")[0] ?? rosterJson;
+        const rosterTeamFields = mergeYahooFields(rosterTeamNode);
         teamRoster = {
           players: extractRosterPlayers(findNodesByKey(rosterJson, "player")),
-          faabBalance: readFaabBalance(mergeYahooFields(rosterTeamNode)),
+          faabBalance: readFaabBalance(rosterTeamFields),
+          waiverPriority: readWaiverPriority(rosterTeamFields),
         };
       }
       const resolved: Array<{ fpid: number; position: string }> = await ctx.runQuery(
@@ -694,6 +711,9 @@ export async function runYahooRosterSync(
         teamId: team._id as Id<"seasonTeams">,
         fpids,
         faabSpent,
+        ...(teamRoster.waiverPriority !== undefined
+          ? { waiverPosition: teamRoster.waiverPriority }
+          : {}),
         ...(standings?.name ? { name: standings.name } : {}),
         ...(standings?.logoUrl ? { logoUrl: standings.logoUrl } : {}),
       });

@@ -1091,9 +1091,17 @@ export default defineSchema({
     ties: v.optional(v.number()),
     pointsFor: v.optional(v.number()),
     pointsAgainst: v.optional(v.number()),
-    // Only meaningful when seasons.waiverType is "priority" - lower means
-    // higher priority (1 = first). Absent for a FAAB league.
+    // The provider's waiver priority as of the last sync - lower means
+    // higher priority (1 = first). Sleeper and Yahoo report it for every
+    // league; ESPN only for a priority league.
     waiverPosition: v.optional(v.number()),
+    // InfiniFaab's own waiver order (1 = first), which decides auction ties
+    // (convex/infinileague/auction/waiverOrder.ts). Seeded from
+    // waiverPosition when the auction is turned on, then owned here: later
+    // provider syncs never overwrite it, since on Yahoo nobody claims
+    // waivers and the provider's order never moves. A tie win sends the
+    // winner to the bottom.
+    auctionWaiverPosition: v.optional(v.number()),
   }).index("by_season", ["seasonId"]),
 
   // One team's currently-rostered players, synced from whichever provider
@@ -1303,9 +1311,10 @@ export default defineSchema({
   // Per-season auction configuration, set by the commissioner in
   // infinifaab's Settings tab (convex/infinileague/auction/*) - absent
   // entirely means the feature has never been turned on for this season.
-  // tieBreakMode is the commissioner's explicit choice (no silent default)
-  // between earliest-bid-wins and waiver-order-wins, the two conventions
-  // real fantasy platforms use - see convex/infinileague/auction/bids.ts.
+  // tieBreakMode decides equal maxes: "waiverOrder" (the default) uses
+  // InfiniFaab's own order (seasonTeams.auctionWaiverPosition), "earliest"
+  // is first bid wins - whoever placed that max first. See
+  // convex/infinileague/auction/ranking.ts.
   // dropDelayDays: a player dropped on day N joins day N+dropDelayDays's
   // daily run (see convex/infinileague/auction/drops.ts) - optional, read
   // with a `?? 1` fallback (DEFAULT_SETTINGS). dropCycleDurationHours is
@@ -1367,6 +1376,13 @@ export default defineSchema({
     closesAt: v.number(),
     status: v.union(v.literal("open"), v.literal("closed")),
     closeJobId: v.optional(v.id("_scheduled_functions")),
+    // The run report's waiver order change (team ids, first to last), set
+    // by closeCycle only when a tie moved the order in this run.
+    waiverOrderBefore: v.optional(v.array(v.id("seasonTeams"))),
+    waiverOrderAfter: v.optional(v.array(v.id("seasonTeams"))),
+    // Commissioner-only notes from closeCycle, e.g. a tie decided while a
+    // team had no waiver position.
+    warnings: v.optional(v.array(v.string())),
   })
     .index("by_season_status", ["seasonId", "status"])
     .index("by_season_type_status", ["seasonId", "type", "status"]),
@@ -1439,6 +1455,11 @@ export default defineSchema({
     maxBid: v.number(),
     createdAt: v.number(),
     updatedAt: v.number(),
+    // When the current maxBid was placed - set on the first bid and every
+    // raise. First-bid-wins ties compare this, not createdAt, so a team
+    // that raises later to match the leader's max doesn't take the tie.
+    // Optional for rows from before it existed (read `?? createdAt`).
+    maxPlacedAt: v.optional(v.number()),
   })
     .index("by_cycle_fpid_team", ["cycleId", "fpid", "teamId"])
     .index("by_cycle_team", ["cycleId", "teamId"])
@@ -1462,6 +1483,9 @@ export default defineSchema({
     resolvedWinnerTeamId: v.optional(v.id("seasonTeams")),
     resolvedPrice: v.optional(v.number()),
     resolvedAt: v.optional(v.number()),
+    // True when the win came down to equal maxes (decided by waiver order
+    // or first bid) - only those wins move the waiver order.
+    resolvedByTie: v.optional(v.boolean()),
   })
     .index("by_cycle_fpid", ["cycleId", "fpid"]),
 

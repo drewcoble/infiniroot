@@ -88,6 +88,99 @@ describe("placeBid: starting bid $0", () => {
   });
 });
 
+describe("launch defaults (no settings row)", () => {
+  it("starts at $0, steps $1, and breaks ties by waiver order", async () => {
+    const a = await setupAuction({ settings: null });
+    const settings = await a.owner.query(api.infinileague.auction.settings.getAuctionSettings, {
+      seasonId: a.seasonId,
+    });
+    expect(settings).toMatchObject({
+      startingBid: 0,
+      minIncrement: 1,
+      tieBreakMode: "waiverOrder",
+    });
+  });
+
+  it("accepts a $0 first bid and rejects a second $0 bid", async () => {
+    const a = await setupAuction({ settings: null });
+    await a.bid("A", 1, 0);
+    expect(await a.board(1)).toEqual({ price: 0, leader: "A", bidCount: 1 });
+    await expect(a.bid("B", 1, 0)).rejects.toThrow("Your bid must be at least $1");
+  });
+
+  it("every new bid must be at least $1 over the current winning bid", async () => {
+    const a = await setupAuction({ settings: null });
+    await a.bid("A", 1, 10);
+    await a.bid("B", 1, 4); // A leads at 5
+    await expect(a.bid("C", 1, 5)).rejects.toThrow("Your bid must be at least $6");
+    await a.bid("C", 1, 6);
+    expect(await a.board(1)).toEqual({ price: 7, leader: "A", bidCount: 3 });
+  });
+
+  it("a tie on equal maxes goes to the better waiver position", async () => {
+    const a = await setupAuction({ settings: null });
+    await a.bid("A", 1, 4); // waiver #3
+    await a.bid("A", 1, 10);
+    await a.bid("C", 1, 10); // waiver #2, matches A's hidden max later
+    expect(await a.board(1)).toEqual({ price: 10, leader: "C", bidCount: 2 });
+  });
+
+  it("a $0 bid uses no FAAB", async () => {
+    const a = await setupAuction({ settings: null, teams: { A: { faabSpent: 100 }, B: {} } });
+    await a.bid("A", 1, 0);
+    expect(await a.board(1)).toEqual({ price: 0, leader: "A", bidCount: 1 });
+    await expect(a.bid("A", 2, 1)).rejects.toThrow("more than your $0 remaining");
+  });
+});
+
+describe("cancelBid", () => {
+  it("cancels a leading $0 bid and clears the board", async () => {
+    const a = await setupAuction({ settings: null });
+    await a.bid("A", 1, 0);
+    await a.cancel("A", 1);
+    expect(await a.state(1)).toBeNull();
+    // The player is open again at $0.
+    await a.bid("B", 1, 0);
+    expect(await a.board(1)).toEqual({ price: 0, leader: "B", bidCount: 1 });
+  });
+
+  it("re-ranks the auction when an outbid $0 bid is canceled", async () => {
+    const a = await setupAuction({ settings: null });
+    await a.bid("A", 1, 0);
+    await a.bid("B", 1, 5); // B leads at $1
+    await a.cancel("A", 1);
+    expect(await a.board(1)).toEqual({ price: 0, leader: "B", bidCount: 1 });
+  });
+
+  it("is refused once the bid is raised", async () => {
+    const a = await setupAuction({ settings: null });
+    await a.bid("A", 1, 0);
+    await a.bid("A", 1, 1);
+    await expect(a.cancel("A", 1)).rejects.toThrow("Bids over $0 are locked in");
+    expect(await a.board(1)).toEqual({ price: 0, leader: "A", bidCount: 1 });
+  });
+
+  it("is refused without an open bid, or after the run closes", async () => {
+    const a = await setupAuction({ settings: null, weeklyMinutes: 60 });
+    await expect(a.cancel("A", 1)).rejects.toThrow("don't have an open bid");
+    await a.bid("A", 1, 0);
+    await a.advance(60 * MINUTE);
+    await expect(a.cancel("A", 1)).rejects.toThrow("don't have an open bid");
+  });
+
+  it("doesn't extend the close", async () => {
+    const a = await setupAuction({ settings: null, weeklyMinutes: 60 });
+    await a.bid("A", 1, 0);
+    const before = await a.cycle(a.weeklyCycleId);
+    await a.advance(58 * MINUTE);
+    await a.cancel("A", 1);
+    expect(await a.cycle(a.weeklyCycleId)).toMatchObject({
+      closesAt: before.closesAt,
+      closeJobId: before.closeJobId,
+    });
+  });
+});
+
 describe("placeBid: raise-only", () => {
   it("rejects a repeat or lower max from the leader", async () => {
     const a = await setupAuction();
@@ -170,15 +263,22 @@ describe("placeBid: ties", () => {
     expect(await a.board(1)).toEqual({ price: 11, leader: "C", bidCount: 3 });
   });
 
-  // Current behavior, flagged in the story: "earliest" compares each bid's
-  // createdAt, which a raise doesn't touch. A team that first bid early can
-  // raise to match the leader's max later and take the lead with the tie.
-  it("earliest: a raise to match keeps the raiser's original bid time", async () => {
+  // Story 118: first bid wins compares when each team placed its current
+  // max, so B's earlier first bid doesn't help a later raise to match.
+  it("earliest: a later raise to match the leader's max loses the tie", async () => {
     const a = await setupAuction();
     await a.bid("B", 1, 5);
     await a.bid("A", 1, 10); // A leads at 6
     await a.bid("B", 1, 10); // B ties A's max with a later raise
-    expect(await a.board(1)).toEqual({ price: 10, leader: "B", bidCount: 2 });
+    expect(await a.board(1)).toEqual({ price: 10, leader: "A", bidCount: 2 });
+  });
+
+  it("earliest: a leader's raise moves its max time too", async () => {
+    const a = await setupAuction();
+    await a.bid("A", 1, 5);
+    await a.bid("B", 1, 12); // B leads at 6
+    await a.bid("A", 1, 12); // A matches later - B placed $12 first
+    expect(await a.board(1)).toEqual({ price: 12, leader: "B", bidCount: 2 });
   });
 
   it("waiverOrder: the better waiver position wins regardless of bid time", async () => {
@@ -346,7 +446,7 @@ describe("placeBid: anti-snipe", () => {
     });
   });
 
-  it("a bid in the window that doesn't change the leader still extends", async () => {
+  it("a challenger's bid in the window extends even when it doesn't take the lead", async () => {
     const a = await setupAuction({ weeklyMinutes: 60 });
     await a.bid("A", 1, 30);
     await a.advance(58 * MINUTE);
@@ -355,12 +455,28 @@ describe("placeBid: anti-snipe", () => {
     expect((await a.board(1))?.leader).toBe("A");
   });
 
-  it("a leader raising their own max in the window extends too", async () => {
+  // Story 118: only a team that isn't leading extends the close.
+  it("a leader raising their own max in the window doesn't extend", async () => {
     const a = await setupAuction({ weeklyMinutes: 60 });
     await a.bid("A", 1, 30);
+    await a.bid("B", 1, 10);
+    const before = await a.cycle(a.weeklyCycleId);
     await a.advance(58 * MINUTE);
     await a.bid("A", 1, 31);
+    expect(await a.cycle(a.weeklyCycleId)).toMatchObject({
+      closesAt: before.closesAt,
+      closeJobId: before.closeJobId,
+    });
+    expect(await a.board(1)).toEqual({ price: 11, leader: "A", bidCount: 2 });
+  });
+
+  it("a challenger taking the lead in the window extends", async () => {
+    const a = await setupAuction({ weeklyMinutes: 60 });
+    await a.bid("A", 1, 10);
+    await a.advance(58 * MINUTE);
+    await a.bid("B", 1, 20);
     expect((await a.cycle(a.weeklyCycleId)).closesAt).toBe(Date.now() + 5 * MINUTE);
+    expect((await a.board(1))?.leader).toBe("B");
   });
 
   it("antiSnipeMinutes 0 never extends", async () => {

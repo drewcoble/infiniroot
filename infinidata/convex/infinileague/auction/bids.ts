@@ -8,10 +8,8 @@ import type { CycleType } from "./eligibility";
 import { listOpenCyclesForSeason, resolveOpenCycleForFpid } from "./cycleScope";
 import { getPlayerDisplayInfoByFpid, type PlayerDisplayInfo } from "./players";
 import { POSITIONS } from "../../positions";
+import { readBidRules, recomputeAuctionState } from "./ranking";
 
-const DEFAULT_MIN_INCREMENT = 1;
-const DEFAULT_STARTING_BID = 1;
-const DEFAULT_ANTI_SNIPE_MINUTES = 5;
 const MS_PER_MINUTE = 60 * 1000;
 
 // The eBay-style proxy bidding engine - see AUCTION_PLAN's "Bidding engine"
@@ -59,14 +57,8 @@ export const placeBid = mutation({
       throw new Error("This auction cycle has already closed.");
     }
 
-    const settings = await ctx.db
-      .query("faAuctionSettings")
-      .withIndex("by_season", (q) => q.eq("seasonId", args.seasonId))
-      .unique();
-    const minIncrement = settings?.minIncrement ?? DEFAULT_MIN_INCREMENT;
-    const startingBid = settings?.startingBid ?? DEFAULT_STARTING_BID;
-    const antiSnipeMinutes = settings?.antiSnipeMinutes ?? DEFAULT_ANTI_SNIPE_MINUTES;
-    const tieBreakMode = settings?.tieBreakMode ?? "earliest";
+    const rules = await readBidRules(ctx, args.seasonId);
+    const { minIncrement, startingBid, antiSnipeMinutes } = rules;
 
     const existingBid = await ctx.db
       .query("faAuctionBids")
@@ -89,7 +81,8 @@ export const placeBid = mutation({
 
     // The current leader may freely raise their own max with no extra
     // floor; anyone else's bid (new or a re-raise after being outbid) must
-    // clear the visible price by at least minIncrement.
+    // clear the visible price by at least minIncrement - so once a player
+    // has any bid, even a $0 one, the next must be at least $1.
     const alreadyLeading = state?.leadingTeamId === args.teamId;
     if (!alreadyLeading) {
       const requiredMin = state ? state.currentPrice + minIncrement : startingBid;
@@ -98,8 +91,15 @@ export const placeBid = mutation({
       }
     }
 
+    // maxPlacedAt moves on every raise: first bid wins compares when each
+    // team placed its current max, so raising later to match the leader
+    // doesn't take the tie.
     if (existingBid) {
-      await ctx.db.patch(existingBid._id, { maxBid: args.maxBid, updatedAt: now });
+      await ctx.db.patch(existingBid._id, {
+        maxBid: args.maxBid,
+        updatedAt: now,
+        maxPlacedAt: now,
+      });
     } else {
       await ctx.db.insert("faAuctionBids", {
         cycleId: cycle._id,
@@ -110,71 +110,11 @@ export const placeBid = mutation({
         maxBid: args.maxBid,
         createdAt: now,
         updatedAt: now,
+        maxPlacedAt: now,
       });
     }
 
-    const allBids = await ctx.db
-      .query("faAuctionBids")
-      .withIndex("by_cycle_fpid_team", (q) =>
-        q.eq("cycleId", cycle._id).eq("fpid", args.fpid),
-      )
-      .collect();
-
-    const sorted = [...allBids];
-    if (tieBreakMode === "waiverOrder") {
-      const teams = await ctx.db
-        .query("seasonTeams")
-        .withIndex("by_season", (q) => q.eq("seasonId", args.seasonId))
-        .collect();
-      const waiverPositionByTeam = new Map(
-        teams.map((t) => [t._id, t.waiverPosition]),
-      );
-      sorted.sort((a, b) => {
-        if (b.maxBid !== a.maxBid) return b.maxBid - a.maxBid;
-        const posA = waiverPositionByTeam.get(a.teamId);
-        const posB = waiverPositionByTeam.get(b.teamId);
-        // Falls back to earliest-bid if either team has no synced waiver
-        // position (only meaningful for a priority-waiver league - see
-        // schema.ts's seasonTeams.waiverPosition comment) - keeps a tie
-        // resolvable rather than silently unordered.
-        if (posA !== undefined && posB !== undefined && posA !== posB) {
-          return posA - posB;
-        }
-        return a.createdAt - b.createdAt;
-      });
-    } else {
-      sorted.sort((a, b) =>
-        b.maxBid !== a.maxBid ? b.maxBid - a.maxBid : a.createdAt - b.createdAt,
-      );
-    }
-
-    const leader = sorted[0];
-    if (!leader) {
-      throw new Error("Bid recorded but no bids found - this should never happen.");
-    }
-    const second = sorted[1];
-    const newCurrentPrice = second
-      ? Math.min(leader.maxBid, second.maxBid + minIncrement)
-      : startingBid;
-
-    if (state) {
-      await ctx.db.patch(state._id, {
-        currentPrice: newCurrentPrice,
-        leadingTeamId: leader.teamId,
-        bidCount: sorted.length,
-        updatedAt: now,
-      });
-    } else {
-      await ctx.db.insert("faAuctionState", {
-        cycleId: cycle._id,
-        seasonId: args.seasonId,
-        fpid: args.fpid,
-        currentPrice: newCurrentPrice,
-        leadingTeamId: leader.teamId,
-        bidCount: sorted.length,
-        updatedAt: now,
-      });
-    }
+    await recomputeAuctionState(ctx, cycle, args.fpid, rules, now);
 
     // Hard FAAB cap: sum of this team's max bids across only the players
     // it's CURRENTLY WINNING, across EVERY currently-open cycle this season
@@ -223,12 +163,14 @@ export const placeBid = mutation({
       );
     }
 
-    // Anti-snipe: a bid inside the window extends the close and reschedules
-    // the exact close job - the standard "soft close" pattern silent
-    // auctions use to stop last-second sniping. Applies the same way
-    // regardless of cycle type.
+    // Anti-snipe: a challenger's bid inside the window extends the close
+    // and reschedules the exact close job - the standard "soft close"
+    // pattern silent auctions use to stop last-second sniping. Only a team
+    // that wasn't leading extends it: the leader raising its own max gives
+    // nobody anything new to answer. Applies the same way regardless of
+    // cycle type.
     const msRemaining = cycle.closesAt - now;
-    if (msRemaining < antiSnipeMinutes * MS_PER_MINUTE) {
+    if (!alreadyLeading && msRemaining < antiSnipeMinutes * MS_PER_MINUTE) {
       const newClosesAt = now + antiSnipeMinutes * MS_PER_MINUTE;
       if (cycle.closeJobId) {
         await ctx.scheduler.cancel(cycle.closeJobId);
@@ -240,6 +182,48 @@ export const placeBid = mutation({
       );
       await ctx.db.patch(cycle._id, { closesAt: newClosesAt, closeJobId: newJobId });
     }
+  },
+});
+
+// Takes back a $0 bid while its run is open - any bid over $0 is locked in
+// and can only be raised. Re-ranks the player's auction (the next bid in
+// line may take the lead) and never extends the close.
+export const cancelBid = mutation({
+  args: {
+    seasonId: v.id("seasons"),
+    teamId: v.id("seasonTeams"),
+    fpid: v.number(),
+  },
+  handler: async (ctx, args): Promise<void> => {
+    await requireTeamAccess(ctx, args.seasonId, args.teamId);
+    const now = Date.now();
+
+    const teamBids = await ctx.db
+      .query("faAuctionBids")
+      .withIndex("by_season_team", (q) =>
+        q.eq("seasonId", args.seasonId).eq("teamId", args.teamId),
+      )
+      .collect();
+    let bid: Doc<"faAuctionBids"> | null = null;
+    let cycle: Doc<"faAuctionCycles"> | null = null;
+    for (const candidate of teamBids) {
+      if (candidate.fpid !== args.fpid) continue;
+      const candidateCycle = await ctx.db.get(candidate.cycleId);
+      if (candidateCycle?.status === "open" && candidateCycle.closesAt > now) {
+        bid = candidate;
+        cycle = candidateCycle;
+        break;
+      }
+    }
+    if (!bid || !cycle) {
+      throw new Error("You don't have an open bid on this player.");
+    }
+    if (bid.maxBid > 0) {
+      throw new Error("Bids over $0 are locked in. You can only raise them.");
+    }
+
+    await ctx.db.delete(bid._id);
+    await recomputeAuctionState(ctx, cycle, args.fpid, await readBidRules(ctx, args.seasonId), now);
   },
 });
 
@@ -440,6 +424,7 @@ export interface BidBoardRow extends PlayerDisplayInfo {
   // and leadingTeamName is one of my teams, "outbid" if myMaxBid exists but
   // someone else leads, "other" if I haven't bid on this player at all.
   myMaxBid: number | null;
+  myTeamId: Id<"seasonTeams"> | null;
   myTeamName: string | null;
   category: "winning" | "outbid" | "other";
 }
@@ -494,7 +479,10 @@ export const getBidsBoard = query({
 
     const key = (cycleId: Id<"faAuctionCycles">, fpid: number) => `${cycleId}:${fpid}`;
 
-    const myBidByKey = new Map<string, { teamName: string; maxBid: number }>();
+    const myBidByKey = new Map<
+      string,
+      { teamId: Id<"seasonTeams">; teamName: string; maxBid: number }
+    >();
     for (const teamId of teamIds) {
       const team = await ctx.db.get(teamId);
       if (!team) continue;
@@ -506,7 +494,11 @@ export const getBidsBoard = query({
           )
           .collect();
         for (const bid of bids) {
-          myBidByKey.set(key(cycle._id, bid.fpid), { teamName: team.name, maxBid: bid.maxBid });
+          myBidByKey.set(key(cycle._id, bid.fpid), {
+            teamId,
+            teamName: team.name,
+            maxBid: bid.maxBid,
+          });
         }
       }
     }
@@ -562,6 +554,7 @@ export const getBidsBoard = query({
         leadingTeamName,
         bidCount: state.bidCount,
         myMaxBid: mine?.maxBid ?? null,
+        myTeamId: mine?.teamId ?? null,
         myTeamName: mine?.teamName ?? null,
         category,
       };

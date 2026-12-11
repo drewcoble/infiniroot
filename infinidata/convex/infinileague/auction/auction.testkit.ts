@@ -17,7 +17,10 @@ export const T0 = Date.UTC(2026, 9, 4, 17, 0, 0);
 type Settings = Omit<Doc<"faAuctionSettings">, "_id" | "_creationTime" | "seasonId">;
 
 export interface TeamSpec {
+  // InfiniFaab's own waiver order (seasonTeams.auctionWaiverPosition).
   waiverPosition?: number;
+  // The provider's synced waiver priority (seasonTeams.waiverPosition).
+  providerWaiverPosition?: number;
   faabSpent?: number;
   faabBudgetOverride?: number;
 }
@@ -26,7 +29,8 @@ export interface AuctionSetup {
   // Teams default to A (waiver #3), B (#1), C (#2) so waiverOrder ties
   // resolve differently from earliest-bid ties.
   teams?: Record<string, TeamSpec>;
-  settings?: Partial<Settings>;
+  // null skips the faAuctionSettings row, so the engine's own defaults apply.
+  settings?: Partial<Settings> | null;
   faabBudget?: number;
   // Players on the platform's waiver list - eligible for the weekly cycle
   // (non-Sleeper seasons read waiverPlayers directly).
@@ -68,28 +72,33 @@ export async function setupAuction(opts: AuctionSetup = {}) {
     const teams: Record<string, Id<"seasonTeams">> = {};
     let order = 0;
     for (const [name, spec] of Object.entries(teamSpecs)) {
+      const { waiverPosition, providerWaiverPosition, ...rest } = spec;
       teams[name] = await ctx.db.insert("seasonTeams", {
         seasonId,
         name,
         isSelf: order === 0,
         order: order++,
         createdAt: T0,
-        ...spec,
+        ...rest,
+        ...(waiverPosition !== undefined ? { auctionWaiverPosition: waiverPosition } : {}),
+        ...(providerWaiverPosition !== undefined ? { waiverPosition: providerWaiverPosition } : {}),
       });
     }
-    await ctx.db.insert("faAuctionSettings", {
-      seasonId,
-      enabled: false,
-      closeWeekday: 3,
-      closeHour: 12,
-      closeMinute: 0,
-      timeZone: "America/New_York",
-      minIncrement: 1,
-      startingBid: 1,
-      antiSnipeMinutes: 5,
-      tieBreakMode: "earliest",
-      ...opts.settings,
-    });
+    if (opts.settings !== null) {
+      await ctx.db.insert("faAuctionSettings", {
+        seasonId,
+        enabled: false,
+        closeWeekday: 3,
+        closeHour: 12,
+        closeMinute: 0,
+        timeZone: "America/New_York",
+        minIncrement: 1,
+        startingBid: 1,
+        antiSnipeMinutes: 5,
+        tieBreakMode: "earliest",
+        ...opts.settings,
+      });
+    }
     for (const fpid of opts.waiverFpids ?? [1, 2, 3, 4, 5]) {
       await ctx.db.insert("waiverPlayers", { seasonId, fpid, syncedAt: T0 });
     }
@@ -122,6 +131,28 @@ export async function setupAuction(opts: AuctionSetup = {}) {
       fpid,
       maxBid,
     });
+  }
+
+  async function cancel(team: string, fpid: number) {
+    vi.advanceTimersByTime(1000);
+    const teamId = teams[team];
+    if (!teamId) throw new Error(`No team ${team} in fixture`);
+    await owner.mutation(api.infinileague.auction.bids.cancelBid, { seasonId, teamId, fpid });
+  }
+
+  // InfiniFaab's waiver order as team letters, first to last (teams with no
+  // position left out).
+  async function waiverOrder() {
+    const rows = await t.run(async (ctx) =>
+      ctx.db
+        .query("seasonTeams")
+        .withIndex("by_season", (q) => q.eq("seasonId", seasonId))
+        .collect(),
+    );
+    return rows
+      .filter((row) => row.auctionWaiverPosition !== undefined)
+      .sort((a, b) => a.auctionWaiverPosition! - b.auctionWaiverPosition!)
+      .map((row) => row.name);
   }
 
   async function state(fpid: number, cycleId = weeklyCycleId) {
@@ -182,6 +213,8 @@ export async function setupAuction(opts: AuctionSetup = {}) {
     teams,
     weeklyCycleId: weeklyCycleId as Id<"faAuctionCycles">,
     bid,
+    cancel,
+    waiverOrder,
     state,
     board,
     cycle,

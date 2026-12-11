@@ -73,7 +73,9 @@ import type * as infinileague_auction_eligibility from "../infinileague/auction/
 import type * as infinileague_auction_invites from "../infinileague/auction/invites.js";
 import type * as infinileague_auction_participant from "../infinileague/auction/participant.js";
 import type * as infinileague_auction_players from "../infinileague/auction/players.js";
+import type * as infinileague_auction_ranking from "../infinileague/auction/ranking.js";
 import type * as infinileague_auction_settings from "../infinileague/auction/settings.js";
+import type * as infinileague_auction_waiverOrder from "../infinileague/auction/waiverOrder.js";
 import type * as infinileague_auction_waiverPlayersData from "../infinileague/auction/waiverPlayersData.js";
 import type * as infinileague_auction_waiverSync from "../infinileague/auction/waiverSync.js";
 import type * as infinileague_injuryAssessment from "../infinileague/injuryAssessment.js";
@@ -251,7 +253,9 @@ declare const fullApi: ApiFromModules<{
   "infinileague/auction/invites": typeof infinileague_auction_invites;
   "infinileague/auction/participant": typeof infinileague_auction_participant;
   "infinileague/auction/players": typeof infinileague_auction_players;
+  "infinileague/auction/ranking": typeof infinileague_auction_ranking;
   "infinileague/auction/settings": typeof infinileague_auction_settings;
+  "infinileague/auction/waiverOrder": typeof infinileague_auction_waiverOrder;
   "infinileague/auction/waiverPlayersData": typeof infinileague_auction_waiverPlayersData;
   "infinileague/auction/waiverSync": typeof infinileague_auction_waiverSync;
   "infinileague/injuryAssessment": typeof infinileague_injuryAssessment;

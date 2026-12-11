@@ -2,6 +2,8 @@ import { v } from "convex/values";
 import { mutation, query } from "../../_generated/server";
 import type { Doc } from "../../_generated/dataModel";
 import { requireSeasonOwner, requireSeasonParticipant } from "../../lib/access";
+import { BID_RULE_DEFAULTS } from "./ranking";
+import { seedWaiverOrderIfUnset } from "./waiverOrder";
 
 // The only time zone infinifaab's auction schedule ever runs on - not a
 // per-league setting. Not exposed as a mutation arg at all (see
@@ -11,9 +13,9 @@ import { requireSeasonOwner, requireSeasonParticipant } from "../../lib/access";
 const AUCTION_TIME_ZONE = "America/New_York";
 
 // Sensible defaults for a season that's never configured the auction
-// before - Tuesday 10pm Eastern, $1 minimum bid/increment, 5-minute
-// anti-snipe, earliest-bid-wins tiebreak, dropped players up for bid the
-// next day.
+// before - Tuesday 10pm Eastern, bidding from $0 in $1 steps, 5-minute
+// anti-snipe, ties by waiver order, dropped players up for bid the next
+// day.
 // Never written on their own; only used to seed a real faAuctionSettings
 // row the first time the commissioner opens Settings or saves a change.
 const DEFAULT_SETTINGS = {
@@ -22,10 +24,7 @@ const DEFAULT_SETTINGS = {
   closeHour: 22,
   closeMinute: 0,
   timeZone: AUCTION_TIME_ZONE,
-  minIncrement: 1,
-  startingBid: 1,
-  antiSnipeMinutes: 5,
-  tieBreakMode: "earliest" as const,
+  ...BID_RULE_DEFAULTS,
   dropDelayDays: 1,
 };
 
@@ -91,6 +90,7 @@ export const updateAuctionSettings = mutation({
         timeZone: AUCTION_TIME_ZONE,
       });
     }
+    if (args.enabled) await seedWaiverOrderIfUnset(ctx, seasonId);
   },
 });
 
@@ -118,5 +118,6 @@ export const setAuctionEnabled = mutation({
         enabled: args.enabled,
       });
     }
+    if (args.enabled) await seedWaiverOrderIfUnset(ctx, args.seasonId);
   },
 });
