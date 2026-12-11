@@ -1,0 +1,193 @@
+// Shared fixture for the bidding engine tests (bids.test.ts, cycles.test.ts).
+// Multi-dot filename on purpose: the Convex CLI skips it, so it never deploys.
+import { convexTest } from "convex-test";
+import { vi } from "vitest";
+import schema from "../../schema";
+import { modules } from "../../test.setup";
+import { api, internal } from "../../_generated/api";
+import type { Doc, Id } from "../../_generated/dataModel";
+import { GENERIC_LEAGUE_SETTINGS } from "../../genericLeague";
+import { openDedicatedCycleHandler } from "./cycles";
+
+export const MINUTE = 60 * 1000;
+export const HOUR = 60 * MINUTE;
+// Fixed wall clock so createdAt/closesAt are deterministic.
+export const T0 = Date.UTC(2026, 9, 4, 17, 0, 0);
+
+type Settings = Omit<Doc<"faAuctionSettings">, "_id" | "_creationTime" | "seasonId">;
+
+export interface TeamSpec {
+  waiverPosition?: number;
+  faabSpent?: number;
+  faabBudgetOverride?: number;
+}
+
+export interface AuctionSetup {
+  // Teams default to A (waiver #3), B (#1), C (#2) so waiverOrder ties
+  // resolve differently from earliest-bid ties.
+  teams?: Record<string, TeamSpec>;
+  settings?: Partial<Settings>;
+  faabBudget?: number;
+  // Players on the platform's waiver list - eligible for the weekly cycle
+  // (non-Sleeper seasons read waiverPlayers directly).
+  waiverFpids?: number[];
+  // Weekly cycle length; null skips opening one.
+  weeklyMinutes?: number | null;
+}
+
+export async function setupAuction(opts: AuctionSetup = {}) {
+  vi.useFakeTimers();
+  vi.setSystemTime(T0);
+
+  const t = convexTest(schema, modules);
+  const teamSpecs = opts.teams ?? {
+    A: { waiverPosition: 3 },
+    B: { waiverPosition: 1 },
+    C: { waiverPosition: 2 },
+  };
+
+  const ids = await t.run(async (ctx) => {
+    const userId = await ctx.db.insert("users", {});
+    const leagueId = await ctx.db.insert("leagues", {
+      ownerId: userId,
+      name: "Test league",
+      createdAt: T0,
+    });
+    const seasonId = await ctx.db.insert("seasons", {
+      leagueId,
+      year: "2026",
+      teamCount: Object.keys(teamSpecs).length,
+      salaryCap: GENERIC_LEAGUE_SETTINGS.salaryCap,
+      scoring: GENERIC_LEAGUE_SETTINGS.scoring,
+      rosterSlots: GENERIC_LEAGUE_SETTINGS.rosterSlots,
+      flexPositions: GENERIC_LEAGUE_SETTINGS.flexPositions,
+      superflexPositions: GENERIC_LEAGUE_SETTINGS.superflexPositions,
+      faabBudget: opts.faabBudget ?? 100,
+      createdAt: T0,
+    });
+    const teams: Record<string, Id<"seasonTeams">> = {};
+    let order = 0;
+    for (const [name, spec] of Object.entries(teamSpecs)) {
+      teams[name] = await ctx.db.insert("seasonTeams", {
+        seasonId,
+        name,
+        isSelf: order === 0,
+        order: order++,
+        createdAt: T0,
+        ...spec,
+      });
+    }
+    await ctx.db.insert("faAuctionSettings", {
+      seasonId,
+      enabled: false,
+      closeWeekday: 3,
+      closeHour: 12,
+      closeMinute: 0,
+      timeZone: "America/New_York",
+      minIncrement: 1,
+      startingBid: 1,
+      antiSnipeMinutes: 5,
+      tieBreakMode: "earliest",
+      ...opts.settings,
+    });
+    for (const fpid of opts.waiverFpids ?? [1, 2, 3, 4, 5]) {
+      await ctx.db.insert("waiverPlayers", { seasonId, fpid, syncedAt: T0 });
+    }
+    return { userId, seasonId, teams };
+  });
+
+  // The commissioner may bid as any team in their league, so one identity
+  // drives every team (requireTeamAccess).
+  const owner = t.withIdentity({ subject: `${ids.userId}|session` });
+  const { seasonId, teams } = ids;
+
+  const weeklyMinutes = opts.weeklyMinutes === undefined ? 24 * 60 : opts.weeklyMinutes;
+  const weeklyCycleId =
+    weeklyMinutes === null
+      ? null
+      : await owner.mutation(api.infinileague.auction.cycles.openAuctionCycleNow, {
+          seasonId,
+          durationMinutes: weeklyMinutes,
+        });
+
+  // Every bid advances the clock a second first, so createdAt always
+  // orders bids the way the test wrote them.
+  async function bid(team: string, fpid: number, maxBid: number) {
+    vi.advanceTimersByTime(1000);
+    const teamId = teams[team];
+    if (!teamId) throw new Error(`No team ${team} in fixture`);
+    await owner.mutation(api.infinileague.auction.bids.placeBid, {
+      seasonId,
+      teamId,
+      fpid,
+      maxBid,
+    });
+  }
+
+  async function state(fpid: number, cycleId = weeklyCycleId) {
+    return await t.run(async (ctx) =>
+      cycleId === null
+        ? null
+        : await ctx.db
+            .query("faAuctionState")
+            .withIndex("by_cycle_fpid", (q) => q.eq("cycleId", cycleId).eq("fpid", fpid))
+            .unique(),
+    );
+  }
+
+  // Leader by team letter (or null), for readable assertions.
+  async function board(fpid: number, cycleId = weeklyCycleId) {
+    const s = await state(fpid, cycleId);
+    if (!s) return null;
+    const leader = Object.entries(teams).find(([, id]) => id === s.leadingTeamId)?.[0];
+    return { price: s.currentPrice, leader: leader ?? null, bidCount: s.bidCount };
+  }
+
+  async function cycle(cycleId: Id<"faAuctionCycles">) {
+    const doc = await t.run(async (ctx) => await ctx.db.get(cycleId));
+    if (!doc) throw new Error("Cycle not found");
+    return doc;
+  }
+
+  async function scheduledJob(jobId: Id<"_scheduled_functions">) {
+    return await t.run(async (ctx) => await ctx.db.system.get(jobId));
+  }
+
+  async function openManualCycle(fpids: number[], minutes: number) {
+    return await t.run(
+      async (ctx) =>
+        await openDedicatedCycleHandler(ctx, {
+          seasonId,
+          type: "manual",
+          fpids,
+          durationMs: minutes * MINUTE,
+        }),
+    );
+  }
+
+  // Advances the fake clock and lets any close jobs that came due run.
+  async function advance(ms: number) {
+    vi.advanceTimersByTime(ms);
+    await t.finishInProgressScheduledFunctions();
+  }
+
+  async function closeNow(cycleId: Id<"faAuctionCycles">) {
+    await t.mutation(internal.infinileague.auction.cycles.closeCycle, { cycleId });
+  }
+
+  return {
+    t,
+    owner,
+    seasonId,
+    teams,
+    weeklyCycleId: weeklyCycleId as Id<"faAuctionCycles">,
+    bid,
+    state,
+    board,
+    cycle,
+    scheduledJob,
+    openManualCycle,
+    advance,
+    closeNow,
+  };
+}
