@@ -38,7 +38,7 @@
     --line-strong: rgba(18, 22, 28, 0.16);
     --text: #12161c;
     --muted: #5c5f66;
-    --accent: #9f6b27;
+    --accent: #8f5f1f;
     --accent-strong: #8b5c1b;
     --brown: #8b4513;
     --brown-fill: #af591e;
@@ -183,6 +183,25 @@ b {
   height: 38px;
   padding: 0 16px;
   font-size: 0.875rem;
+}
+
+/* Skip link - hidden until a keyboard user tabs to it */
+
+.skip-link {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 100;
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: var(--brown-fill);
+  color: var(--on-brown);
+  font-weight: 600;
+  transform: translateY(-200%);
+}
+
+.skip-link:focus {
+  transform: none;
 }
 
 /* Nav */
@@ -2820,6 +2839,77 @@ html:not([data-format]) .num [data-only="snake"] {
   letter-spacing: -0.04em;
 }
 
+/* Legal pages (privacy/, terms/) */
+
+.legal {
+  max-width: 760px;
+  padding-top: 132px;
+  padding-bottom: 96px;
+  line-height: 1.7;
+}
+
+.legal h1 {
+  font-family: var(--font-display);
+  font-size: clamp(2.25rem, 6vw, 3.25rem);
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  margin-bottom: 8px;
+}
+
+.legal h2 {
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+  letter-spacing: -0.02em;
+  margin: 48px 0 12px;
+  scroll-margin-top: 96px;
+}
+
+.legal h3 {
+  font-family: var(--font-display);
+  font-size: 1.1rem;
+  margin: 24px 0 8px;
+}
+
+.legal p,
+.legal ul,
+.legal ol {
+  margin-bottom: 16px;
+}
+
+.legal ul,
+.legal ol {
+  padding-left: 1.4em;
+}
+
+.legal li {
+  margin-bottom: 6px;
+}
+
+.legal > p.muted {
+  margin-bottom: 32px;
+}
+
+.legal p a,
+.legal li a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.legal-toc {
+  margin: 32px 0;
+  padding: 20px 24px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--glass);
+}
+
+.legal-toc ol {
+  margin: 0;
+  columns: 2 220px;
+  column-gap: 32px;
+}
+
 /* Footer */
 
 .footer {
@@ -2852,6 +2942,11 @@ html:not([data-format]) .num [data-only="snake"] {
 
 .footer .mono {
   margin-left: auto;
+}
+
+.footer-note {
+  flex-basis: 100%;
+  font-size: 0.8125rem;
 }
 
 /* Scroll reveal - only when JS has run, so the page is fully visible without it */

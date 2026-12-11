@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useAuthActions } from "@convex-dev/auth/react";
 import {
   Alert,
+  Anchor,
   Button,
   Group,
   PasswordInput,
@@ -37,6 +38,9 @@ const GENERIC_SIGN_IN_FAILURE =
 const ACCOUNT_ALREADY_EXISTS_PATTERN = /^Account .+ already exists$/;
 const GENERIC_SIGN_UP_FAILURE =
   "Something went wrong creating your account. Please try again.";
+
+// The Terms and Privacy Policy live on the marketing site, not in each app.
+const LEGAL_BASE_URL = "https://infinifantasy.com";
 
 interface AuthPanelProps {
   // Fired after a successful sign-in and after sign-out. infinidraft uses
@@ -152,49 +156,78 @@ export function AuthPanel({
     );
   }
 
+  // A real <form> so Enter submits and password managers recognize it;
+  // noValidate keeps the browser's own bubbles out of the way of the
+  // status Alert below.
   return (
-    <Stack gap="sm" py="sm">
-      <Text fw={600}>{title}</Text>
-      {mode === "signUp" && (
+    <form
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        void handleSubmit();
+      }}
+    >
+      <Stack gap="sm" py="sm">
+        <Text fw={600}>{title}</Text>
+        {mode === "signUp" && (
+          <TextInput
+            label="Name"
+            description="Shown to your league's commissioner"
+            placeholder="Your name"
+            required
+            autoComplete="name"
+            maxLength={40}
+            value={name}
+            onChange={(event) => setName(event.currentTarget.value)}
+          />
+        )}
         <TextInput
-          label="Name"
-          description="Shown to your league's commissioner"
-          placeholder="Your name"
-          required
-          maxLength={40}
-          value={name}
-          onChange={(event) => setName(event.currentTarget.value)}
+          label="Email"
+          type="email"
+          autoComplete="email"
+          placeholder="you@example.com"
+          value={email}
+          onChange={(event) => setEmail(event.currentTarget.value)}
         />
-      )}
-      <TextInput
-        label="Email"
-        placeholder="you@example.com"
-        value={email}
-        onChange={(event) => setEmail(event.currentTarget.value)}
-      />
-      <PasswordInput
-        label="Password"
-        placeholder="At least 8 characters"
-        value={password}
-        onChange={(event) => setPassword(event.currentTarget.value)}
-      />
-      <Group>
-        <Button onClick={() => void handleSubmit()}>{title}</Button>
-        <Button
-          variant="default"
-          onClick={() => setMode(mode === "signIn" ? "signUp" : "signIn")}
-        >
-          {mode === "signIn" ? "Create account" : "Use existing account"}
-        </Button>
-      </Group>
-      {status && (
-        <Alert
-          color={status.kind === "success" ? "green" : "red"}
-          variant="light"
-        >
-          {status.message}
-        </Alert>
-      )}
-    </Stack>
+        <PasswordInput
+          label="Password"
+          autoComplete={mode === "signIn" ? "current-password" : "new-password"}
+          placeholder="At least 8 characters"
+          value={password}
+          onChange={(event) => setPassword(event.currentTarget.value)}
+        />
+        {mode === "signUp" && (
+          <Text size="sm" c="dimmed">
+            By creating an account, you agree to our{" "}
+            <Anchor href={`${LEGAL_BASE_URL}/terms/`} target="_blank" inherit>
+              Terms
+            </Anchor>{" "}
+            and{" "}
+            <Anchor href={`${LEGAL_BASE_URL}/privacy/`} target="_blank" inherit>
+              Privacy Policy
+            </Anchor>
+            .
+          </Text>
+        )}
+        <Group>
+          <Button type="submit">{title}</Button>
+          <Button
+            type="button"
+            variant="default"
+            onClick={() => setMode(mode === "signIn" ? "signUp" : "signIn")}
+          >
+            {mode === "signIn" ? "Create account" : "Use existing account"}
+          </Button>
+        </Group>
+        {status && (
+          <Alert
+            color={status.kind === "success" ? "green" : "red"}
+            variant="light"
+          >
+            {status.message}
+          </Alert>
+        )}
+      </Stack>
+    </form>
   );
 }
