@@ -10,6 +10,7 @@ export interface AuctionResultRow {
   playerName: string | null;
   winnerTeamName: string | null;
   price: number | null;
+  wonOnTie: boolean;
 }
 
 // Every closed auction cycle's results for a season, flat (one row per

@@ -19,6 +19,7 @@ import {
 import { Check, Copy } from "lucide-react";
 import { EditableNumberStepper } from "@shared/NumberStepper";
 import { getErrorMessage } from "@shared/errors";
+import { WaiverOrderCard } from "../../../components/WaiverOrderCard";
 import { copyToClipboard } from "../../../lib/clipboard";
 import { useAuctionSettings, type AuctionSettings } from "@shared-core/useAuctionSettings";
 import { useCreateTeamInvite } from "@shared-core/useCreateTeamInvite";
@@ -43,8 +44,8 @@ const WEEKDAY_OPTIONS = [
 ];
 
 const TIE_BREAK_OPTIONS = [
-  { value: "earliest", label: "Earliest bid wins" },
-  { value: "waiverOrder", label: "Waiver order wins" },
+  { value: "waiverOrder", label: "Waiver order" },
+  { value: "earliest", label: "First bid wins" },
 ];
 
 function SettingsTab() {
@@ -238,7 +239,7 @@ function SettingsTab() {
           </Group>
           <Select
             label="Tiebreak rule"
-            description="Which bidder wins when two teams bid the exact same max"
+            description="Who wins when two teams bid the same max"
             data={TIE_BREAK_OPTIONS}
             value={form.tieBreakMode}
             disabled={!isCommissioner}
@@ -290,6 +291,8 @@ function SettingsTab() {
           )}
         </Stack>
       </Card>
+
+      <WaiverOrderCard seasonId={seasonId} isCommissioner={isCommissioner} />
 
       {isCommissioner && (
         <Card padding="md" radius="md">

@@ -63,7 +63,12 @@ function BidsTab() {
   const openBidModal = (row: BidBoardRow) => {
     const initialAmount =
       row.myMaxBid !== null ? row.myMaxBid + settings.minIncrement : row.currentPrice;
-    setBidTarget({ fpid: row.fpid, name: row.name, initialAmount });
+    setBidTarget({
+      fpid: row.fpid,
+      name: row.name,
+      initialAmount,
+      ...(row.myMaxBid === 0 && row.myTeamId ? { cancelableTeamId: row.myTeamId } : {}),
+    });
   };
 
   return (

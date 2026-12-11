@@ -3,12 +3,16 @@ import type { GenericId as Id } from "convex/values";
 import { Alert, Button, Group, Modal, Select, Stack, Text } from "@mantine/core";
 import { EditableNumberStepper } from "@shared/NumberStepper";
 import { getErrorMessage } from "@shared/errors";
+import { useCancelBid } from "@shared-core/useCancelBid";
 import { usePlaceBid } from "@shared-core/usePlaceBid";
 
 export interface BidModalTarget {
   fpid: number;
   name: string;
   initialAmount: number;
+  // Set when the caller's own bid on this player is $0 - the only kind
+  // that can be canceled (bids over $0 are locked in).
+  cancelableTeamId?: string;
 }
 
 interface BidModalProps {
@@ -24,6 +28,7 @@ interface BidModalProps {
 // keeping their own copy of this state/submit logic.
 export function BidModal({ seasonId, target, onClose, teams }: BidModalProps) {
   const placeBid = usePlaceBid();
+  const cancelBid = useCancelBid();
   const [bidTeamId, setBidTeamId] = useState<string | null>(null);
   const [bidAmount, setBidAmount] = useState<number | "">("");
   const [submitting, setSubmitting] = useState(false);
@@ -54,6 +59,24 @@ export function BidModal({ seasonId, target, onClose, teams }: BidModalProps) {
       onClose();
     } catch (err) {
       setError(getErrorMessage(err, "Failed to place bid."));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleCancelBid = async () => {
+    if (!target?.cancelableTeamId) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      await cancelBid({
+        seasonId,
+        teamId: target.cancelableTeamId as Id<"seasonTeams">,
+        fpid: target.fpid,
+      });
+      onClose();
+    } catch (err) {
+      setError(getErrorMessage(err, "Failed to cancel bid."));
     } finally {
       setSubmitting(false);
     }
@@ -96,6 +119,9 @@ export function BidModal({ seasonId, target, onClose, teams }: BidModalProps) {
           <Text size="xs" c="dimmed">
             Kept private - only the price needed to beat the next-highest bidder is ever shown.
           </Text>
+          <Text size="xs" c="dimmed">
+            A $0 bid can be canceled. Bids over $0 can only be raised.
+          </Text>
         </Stack>
         {error && (
           <Alert color="red" variant="light">
@@ -103,6 +129,17 @@ export function BidModal({ seasonId, target, onClose, teams }: BidModalProps) {
           </Alert>
         )}
         <Group justify="flex-end">
+          {target?.cancelableTeamId && (
+            <Button
+              variant="subtle"
+              color="red"
+              mr="auto"
+              onClick={() => void handleCancelBid()}
+              disabled={submitting}
+            >
+              Cancel bid
+            </Button>
+          )}
           <Button variant="subtle" onClick={onClose} disabled={submitting}>
             Cancel
           </Button>

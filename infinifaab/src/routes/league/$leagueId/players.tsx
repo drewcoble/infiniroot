@@ -143,7 +143,8 @@ function PlayersTab() {
   const openBidModal = (row: WaiverPlayerRow) => {
     if (!row.cycleId) return;
     const key = boardKey(row.cycleId, row.fpid);
-    const existingMax = myBidsByKey.get(key)?.[0]?.maxBid;
+    const existingBid = myBidsByKey.get(key)?.[0];
+    const existingMax = existingBid?.maxBid;
     const boardRow = boardByKey.get(key);
     const initialAmount =
       existingMax !== undefined
@@ -151,7 +152,12 @@ function PlayersTab() {
         : boardRow
           ? boardRow.currentPrice
           : settings.startingBid;
-    setBidTarget({ fpid: row.fpid, name: row.name, initialAmount });
+    setBidTarget({
+      fpid: row.fpid,
+      name: row.name,
+      initialAmount,
+      ...(existingBid?.maxBid === 0 ? { cancelableTeamId: existingBid.teamId } : {}),
+    });
   };
 
   const handleOpenNow = async () => {

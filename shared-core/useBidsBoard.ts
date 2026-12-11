@@ -24,6 +24,7 @@ export interface BidBoardRow {
   leadingTeamName: string | null;
   bidCount: number;
   myMaxBid: number | null;
+  myTeamId: string | null;
   myTeamName: string | null;
   category: "winning" | "outbid" | "other";
 }

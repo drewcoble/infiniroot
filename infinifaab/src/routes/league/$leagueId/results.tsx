@@ -1,8 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 import type { GenericId as Id } from "convex/values";
-import { Center, Loader, Stack, Text } from "@mantine/core";
+import { Alert, Center, Loader, Stack, Text } from "@mantine/core";
 import glass from "@shared/glass/GlassMatchupCard.module.css";
 import { useAuctionResults, type AuctionResultRow } from "@shared-core/useAuctionResults";
+import { useAuctionRunReports } from "@shared-core/useAuctionRunReports";
 
 export const Route = createFileRoute("/league/$leagueId/results")({
   component: ResultsTab,
@@ -13,8 +14,9 @@ function ResultsTab() {
   const seasonId = leagueId as Id<"seasons">;
 
   const results = useAuctionResults(seasonId);
+  const reports = useAuctionRunReports(seasonId);
 
-  if (results === undefined) {
+  if (results === undefined || reports === undefined) {
     return (
       <Center py="xl">
         <Loader />
@@ -36,34 +38,51 @@ function ResultsTab() {
     entry.rows.push(row);
     cycles.set(row.cycleId, entry);
   }
+  const reportByCycle = new Map(reports.map((report) => [report.cycleId, report]));
 
   return (
     <Stack gap="lg">
-      {[...cycles.entries()].map(([cycleId, { closesAt, rows }]) => (
-        <Stack key={cycleId} gap={8}>
-          <span className={glass.sectionLabel}>
-            {new Date(closesAt).toLocaleDateString()}
-          </span>
-          {rows.map((row) => (
-            <div
-              key={`${cycleId}-${row.fpid}`}
-              className={`${glass.card} ${glass.wide} ${glass.playerRow}`}
-            >
-              <div className={`${glass.wideName} ${glass.teamCardName}`}>
-                <span className={glass.name}>{row.playerName ?? `Player #${row.fpid}`}</span>
+      {[...cycles.entries()].map(([cycleId, { closesAt, rows }]) => {
+        const report = reportByCycle.get(cycleId);
+        return (
+          <Stack key={cycleId} gap={8}>
+            <span className={glass.sectionLabel}>
+              {new Date(closesAt).toLocaleDateString()}
+            </span>
+            {rows.map((row) => (
+              <div
+                key={`${cycleId}-${row.fpid}`}
+                className={`${glass.card} ${glass.wide} ${glass.playerRow}`}
+              >
+                <div className={`${glass.wideName} ${glass.teamCardName}`}>
+                  <span className={glass.name}>{row.playerName ?? `Player #${row.fpid}`}</span>
+                </div>
+                <div className={`${glass.widePoints} ${glass.points}`}>
+                  {row.winnerTeamName ? `$${row.price}` : ""}
+                </div>
+                <div className={`${glass.wideDetail} ${glass.teamCardSecondary}`}>
+                  <Text span inherit truncate>
+                    {row.winnerTeamName
+                      ? `${row.winnerTeamName}${row.wonOnTie ? " · won a tie" : ""}`
+                      : "No winner - cleared waivers before close"}
+                  </Text>
+                </div>
               </div>
-              <div className={`${glass.widePoints} ${glass.points}`}>
-                {row.winnerTeamName ? `$${row.price}` : ""}
-              </div>
-              <div className={`${glass.wideDetail} ${glass.teamCardSecondary}`}>
-                <Text span inherit truncate>
-                  {row.winnerTeamName ?? "No winner - cleared waivers before close"}
-                </Text>
-              </div>
-            </div>
-          ))}
-        </Stack>
-      ))}
+            ))}
+            {report?.waiverOrderBefore && report.waiverOrderAfter && (
+              <Text size="xs" c="dimmed">
+                Waiver order: {report.waiverOrderBefore.join(", ")} →{" "}
+                {report.waiverOrderAfter.join(", ")}
+              </Text>
+            )}
+            {report?.warnings.map((warning) => (
+              <Alert key={warning} color="yellow" variant="light">
+                {warning}
+              </Alert>
+            ))}
+          </Stack>
+        );
+      })}
     </Stack>
   );
 }
