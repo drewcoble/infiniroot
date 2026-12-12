@@ -24,7 +24,12 @@ export interface TeamSpec {
   waiverPosition?: number;
   // The provider's synced waiver priority (seasonTeams.waiverPosition).
   providerWaiverPosition?: number;
-  faabSpent?: number;
+  // FAAB already used before the test - one ledger entry, InfiniFaab's own
+  // record (the default FAAB mode).
+  faabUsed?: number;
+  // The platform's synced spent (seasonTeams.faabSpent) - counted only when
+  // the league mirrors FAAB on the platform.
+  platformSpent?: number;
   faabBudgetOverride?: number;
 }
 
@@ -75,8 +80,8 @@ export async function setupAuction(opts: AuctionSetup = {}) {
     const teams: Record<string, Id<"seasonTeams">> = {};
     let order = 0;
     for (const [name, spec] of Object.entries(teamSpecs)) {
-      const { waiverPosition, providerWaiverPosition, ...rest } = spec;
-      teams[name] = await ctx.db.insert("seasonTeams", {
+      const { waiverPosition, providerWaiverPosition, faabUsed, platformSpent, ...rest } = spec;
+      const teamId = await ctx.db.insert("seasonTeams", {
         seasonId,
         name,
         isSelf: order === 0,
@@ -85,7 +90,19 @@ export async function setupAuction(opts: AuctionSetup = {}) {
         ...rest,
         ...(waiverPosition !== undefined ? { auctionWaiverPosition: waiverPosition } : {}),
         ...(providerWaiverPosition !== undefined ? { waiverPosition: providerWaiverPosition } : {}),
+        ...(platformSpent !== undefined ? { faabSpent: platformSpent } : {}),
       });
+      teams[name] = teamId;
+      if (faabUsed !== undefined) {
+        await ctx.db.insert("faAuctionLedger", {
+          seasonId,
+          teamId,
+          kind: "adjustment",
+          amount: -faabUsed,
+          createdAt: T0,
+          note: "Used before the test",
+        });
+      }
     }
     if (opts.settings !== null) {
       await ctx.db.insert("faAuctionSettings", {

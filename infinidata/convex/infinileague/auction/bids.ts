@@ -5,6 +5,12 @@ import { getAuthUserId } from "@convex-dev/auth/server";
 import { internal } from "../../_generated/api";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { requireSeasonParticipant, requireTeamAccess } from "../../lib/access";
+import {
+  computeRemainingFaab,
+  readFaabMode,
+  teamBudget,
+  teamRemainingFaab,
+} from "../../lib/faabLedger";
 import type { CycleType } from "./eligibility";
 import { listOpenCyclesForSeason, resolveOpenCycleForFpid } from "./cycleScope";
 import { getPlayerDisplayInfoByFpid, type PlayerDisplayInfo } from "./players";
@@ -25,8 +31,8 @@ const MS_PER_MINUTE = 60 * 1000;
 // on). Several cycles (the weekly one plus any number of daily/manual ones)
 // can be open at once, so the cap has to look across all of them or a team
 // could pass the check independently in each and collectively over-commit.
-// A bid whose cycle already closed doesn't count - its outcome is already
-// in team.faabSpent. Since the price paid is always <= the winner's own max
+// A bid whose cycle already closed doesn't count - its win is already in
+// the FAAB ledger (lib/faabLedger.ts). Since the price paid is always <= the winner's own max
 // (second-price rule), summing maxes is a safe, conservative bound.
 async function leadingMaxTotal(
   ctx: QueryCtx,
@@ -52,6 +58,20 @@ async function leadingMaxTotal(
   return total;
 }
 
+// The team's remaining FAAB from the ledger (lib/faabLedger.ts), before
+// any open bids.
+async function remainingFaab(
+  ctx: QueryCtx,
+  season: Doc<"seasons">,
+  teamId: Id<"seasonTeams">,
+): Promise<number> {
+  const team = await ctx.db.get(teamId);
+  if (!team) {
+    throw new Error("Team not found.");
+  }
+  return await teamRemainingFaab(ctx, season, team, await readFaabMode(ctx, season._id));
+}
+
 // The FAAB check, run on every bid as if it wins: this max plus the maxes of
 // the bids the team already leads must fit its remaining FAAB. Checking only
 // bids that happened to take the lead would let a team stack bids it can't
@@ -64,16 +84,11 @@ async function assertFitsFaab(
   fpid: number,
   maxBid: number,
 ): Promise<void> {
-  const team = await ctx.db.get(teamId);
-  if (!team) {
-    throw new Error("Team not found.");
-  }
-  const remainingFaab =
-    (team.faabBudgetOverride ?? season.faabBudget ?? 0) - (team.faabSpent ?? 0);
+  const remaining = await remainingFaab(ctx, season, teamId);
   const total = maxBid + (await leadingMaxTotal(ctx, season._id, teamId, { cycleId, fpid }));
-  if (total > remainingFaab) {
+  if (total > remaining) {
     throw new Error(
-      `Winning this bid would commit $${total} total across your winning bids - more than your $${remainingFaab} remaining FAAB.`,
+      `Winning this bid would commit $${total} total across your winning bids - more than your $${remaining} remaining FAAB.`,
     );
   }
 }
@@ -132,11 +147,7 @@ async function availableFaab(
   cycleId: Id<"faAuctionCycles">,
   fpid: number,
 ): Promise<number> {
-  const team = await ctx.db.get(teamId);
-  if (!team) {
-    throw new Error("Team not found.");
-  }
-  const remaining = (team.faabBudgetOverride ?? season.faabBudget ?? 0) - (team.faabSpent ?? 0);
+  const remaining = await remainingFaab(ctx, season, teamId);
   return remaining - (await leadingMaxTotal(ctx, season._id, teamId, { cycleId, fpid }));
 }
 
@@ -721,16 +732,17 @@ export interface AuctionDashboardRow {
 // leading on, across every currently-open cycle. Sorted FAAB-remaining
 // descending.
 //
-// faabRemaining is deliberately budget - spent ONLY, as of before any open
-// cycle's bidding started - NOT further reduced by the team's own
+// faabRemaining is deliberately the ledger's remaining FAAB ONLY (lib/
+// faabLedger.ts - it moves when a run closes, the commissioner adjusts, or
+// the platform syncs), NOT further reduced by the team's own
 // currently-committed open-cycle max bids (placeBid's internal FAAB-cap
 // check does subtract those, but only when computing a team's own ceiling
 // for its own next bid - never exposed to any other team). Originally this
 // query subtracted committed bids here too, which leaked exactly what
 // placeBid's privacy rule exists to prevent: seeing a team's FAAB drop from
 // $100 to $70 after they place their only active bid tells you their max
-// is $30. This dashboard must only ever show pre-window numbers - never
-// anything that moves as bids come in.
+// is $30. This dashboard must never show anything that moves as bids come
+// in; a closed run's win prices are public on the Results tab already.
 export const getAuctionDashboard = query({
   args: { seasonId: v.id("seasons") },
   handler: async (ctx, args): Promise<AuctionDashboardRow[]> => {
@@ -757,10 +769,28 @@ export const getAuctionDashboard = query({
       }
     }
 
+    // The whole league's ledger in one read, grouped by team.
+    const mode = await readFaabMode(ctx, args.seasonId);
+    const ledger = await ctx.db
+      .query("faAuctionLedger")
+      .withIndex("by_season_team", (q) => q.eq("seasonId", args.seasonId))
+      .collect();
+    const entriesByTeam = new Map<Id<"seasonTeams">, Doc<"faAuctionLedger">[]>();
+    for (const entry of ledger) {
+      const entries = entriesByTeam.get(entry.teamId) ?? [];
+      entries.push(entry);
+      entriesByTeam.set(entry.teamId, entries);
+    }
+
     const rows: AuctionDashboardRow[] = teams.map((team) => ({
       teamId: team._id,
       teamName: team.name,
-      faabRemaining: (team.faabBudgetOverride ?? season.faabBudget ?? 0) - (team.faabSpent ?? 0),
+      faabRemaining: computeRemainingFaab({
+        mode,
+        budget: teamBudget(season, team),
+        platformSpent: team.faabSpent ?? 0,
+        entries: entriesByTeam.get(team._id) ?? [],
+      }),
       activeWinningBids: winningCountByTeam.get(team._id) ?? 0,
     }));
 

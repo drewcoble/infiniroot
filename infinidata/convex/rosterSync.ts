@@ -3,6 +3,7 @@ import { getAuthUserId } from "@convex-dev/auth/server";
 import { internalMutation, internalQuery } from "./_generated/server";
 import { Doc } from "./_generated/dataModel";
 import { isLeagueAuthorized } from "./lib/access";
+import { reconcilePlatformSpend } from "./lib/faabLedger";
 
 // Shared by every provider sync (convex/sleeper/league.ts's syncLeagueRoster,
 // convex/infinidraft/yahoo/league.ts's syncYahooLeagueRoster and
@@ -84,6 +85,10 @@ export const replaceRosterForTeam = internalMutation({
         syncedAt,
       });
     }
+    // Settles InfiniFaab awards the platform's new spent covers, for a
+    // league that mirrors FAAB there - against the spent stored so far.
+    const team = await ctx.db.get(args.teamId);
+    if (team) await reconcilePlatformSpend(ctx, team, args.faabSpent, syncedAt);
     await ctx.db.patch(args.teamId, {
       faabSpent: args.faabSpent,
       ...(args.waiverPosition !== undefined

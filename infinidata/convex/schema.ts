@@ -1076,7 +1076,8 @@ export default defineSchema({
     // infinileague then shows the team's initials.
     logoUrl: v.optional(v.string()),
     // In-season FAAB spent so far, synced from the linked provider roster -
-    // defaults to 0 until the first sync.
+    // defaults to 0 until the first sync. InfiniFaab reads it only when the
+    // league mirrors FAAB on the platform (faAuctionSettings.faabMode).
     faabSpent: v.optional(v.number()),
     // Overrides seasons.faabBudget for this team only.
     faabBudgetOverride: v.optional(v.number()),
@@ -1320,6 +1321,12 @@ export default defineSchema({
   // with a `?? 1` fallback (DEFAULT_SETTINGS). dropCycleDurationHours is
   // the retired per-player drop window's length, no longer read or written;
   // kept only so existing rows still validate.
+  // faabMode: where a team's remaining FAAB comes from (convex/lib/
+  // faabLedger.ts). "infinifaab" - InfiniFaab's ledger is the only record
+  // (platform FAAB off, the Yahoo default); "mirrored" - the platform keeps
+  // FAAB too, and the ledger only covers awards it hasn't caught up to yet.
+  // Optional, read with a "infinifaab" fallback (DEFAULT_FAAB_MODE). Set by
+  // the setup flow from the settings check.
   faAuctionSettings: defineTable({
     seasonId: v.id("seasons"),
     enabled: v.boolean(),
@@ -1333,6 +1340,7 @@ export default defineSchema({
     tieBreakMode: v.optional(v.union(v.literal("earliest"), v.literal("waiverOrder"))),
     dropCycleDurationHours: v.optional(v.number()),
     dropDelayDays: v.optional(v.number()),
+    faabMode: v.optional(v.union(v.literal("infinifaab"), v.literal("mirrored"))),
   }).index("by_season", ["seasonId"]),
 
   // A bidding window scoped by `type`: "weekly" is the always-on recurring
@@ -1500,6 +1508,60 @@ export default defineSchema({
     resolvedWaiverPosition: v.optional(v.number()),
   })
     .index("by_cycle_fpid", ["cycleId", "fpid"]),
+
+  // InfiniFaab's FAAB ledger - every change to a team's InfiniFaab balance,
+  // one row each (convex/lib/faabLedger.ts does the math). `amount` is the
+  // signed change to the team's remaining FAAB: an award is -price, an
+  // adjustment either sign. Rows are never edited, apart from settling.
+  // - "award": a win, written by closeCycle (cycles.ts) for the winning
+  //   team at the price paid - never anyone's max. cycleType is the run it
+  //   came from. platformStatus is set only on awards written while the
+  //   league mirrors FAAB on the platform: "pending" until a platform sync
+  //   shows its spend, then "settled" (settledAt), so it's never counted
+  //   twice. Absent means the platform doesn't track it (InfiniFaab only).
+  // - "adjustment": a commissioner change to the balance, with a note.
+  // - "trade": FAAB traded between teams - reserved for the trades story,
+  //   nothing writes it yet. The math already counts it.
+  // by_season_team serves a team's balance and history (oldest first, by
+  // _creationTime) and, by its seasonId prefix, the whole league's.
+  faAuctionLedger: defineTable({
+    seasonId: v.id("seasons"),
+    teamId: v.id("seasonTeams"),
+    kind: v.union(v.literal("award"), v.literal("adjustment"), v.literal("trade")),
+    amount: v.number(),
+    createdAt: v.number(),
+    fpid: v.optional(v.number()),
+    cycleId: v.optional(v.id("faAuctionCycles")),
+    cycleType: v.optional(
+      v.union(
+        v.literal("weekly"),
+        v.literal("daily"),
+        v.literal("playerDrop"),
+        v.literal("manual"),
+      ),
+    ),
+    platformStatus: v.optional(v.union(v.literal("pending"), v.literal("settled"))),
+    settledAt: v.optional(v.number()),
+    note: v.optional(v.string()),
+    createdByUserId: v.optional(v.id("users")),
+  }).index("by_season_team", ["seasonId", "teamId"]),
+
+  // A platform FAAB change InfiniFaab couldn't explain, for a league that
+  // mirrors FAAB on the platform (convex/lib/faabLedger.ts's
+  // reconcilePlatformSpend): the platform's spent moved by an amount that
+  // isn't exactly some set of the team's pending awards, or went down.
+  // Shown to the commissioner until dismissed. by_season_dismissed with
+  // dismissedAt undefined lists the open ones.
+  faAuctionFaabMismatches: defineTable({
+    seasonId: v.id("seasons"),
+    teamId: v.id("seasonTeams"),
+    platformSpentBefore: v.number(),
+    platformSpentAfter: v.number(),
+    // The team's pending awards at the time, in dollars.
+    pendingTotal: v.number(),
+    createdAt: v.number(),
+    dismissedAt: v.optional(v.number()),
+  }).index("by_season_dismissed", ["seasonId", "dismissedAt"]),
 
   // One row per (season, NFL week) a power-rankings computation has been
   // run for - just the resulting rank order, not the points themselves

@@ -114,7 +114,7 @@ describe("launch defaults (no settings row)", () => {
   });
 
   it("a $0 bid uses no FAAB", async () => {
-    const a = await setupAuction({ settings: null, teams: { A: { faabSpent: 100 }, B: {} } });
+    const a = await setupAuction({ settings: null, teams: { A: { faabUsed: 100 }, B: {} } });
     await a.bid("A", 1, 0);
     expect(await a.board(1)).toEqual({ price: 0, leader: "A", bidCount: 1 });
     await expect(a.bid("A", 2, 1)).rejects.toThrow("more than your $0 remaining");
@@ -476,7 +476,7 @@ describe("applyWaiver", () => {
 
   it("an all-in match can't raise but can apply a waiver", async () => {
     const a = await setupAuction({
-      teams: { A: { waiverPosition: 2 }, B: { waiverPosition: 1, faabSpent: 86 } },
+      teams: { A: { waiverPosition: 2 }, B: { waiverPosition: 1, faabUsed: 86 } },
     });
     await a.bid("A", 1, 14);
     expect(await a.bid("B", 1, 14)).toMatchObject({ leading: false, matchedLeader: true });
@@ -488,11 +488,11 @@ describe("applyWaiver", () => {
   // All-in match: B has $54 left and leads player 2 at a $40 max, so its
   // available FAAB is $14 - exactly the $14 winning bid on player 1.
   describe("match and apply waiver (all-in)", () => {
-    async function allInSetup(faabSpent = 46) {
+    async function allInSetup(faabUsed = 46) {
       const a = await setupAuction({
         teams: {
           A: { waiverPosition: 2 },
-          B: { waiverPosition: 1, faabSpent },
+          B: { waiverPosition: 1, faabUsed },
           C: { waiverPosition: 3 },
         },
       });
@@ -556,7 +556,7 @@ describe("applyWaiver", () => {
         waiverFpids: [1],
         teams: {
           A: { waiverPosition: 2 },
-          B: { waiverPosition: 1, faabSpent: 66 },
+          B: { waiverPosition: 1, faabUsed: 66 },
           C: { waiverPosition: 3 },
         },
       });
@@ -579,7 +579,7 @@ describe("applyWaiver", () => {
     it("against a higher hidden max: loses like any outbid, and the waiver stays free", async () => {
       const a = await setupAuction({
         settings: { startingBid: 0 },
-        teams: { A: { waiverPosition: 2 }, B: { waiverPosition: 1, faabSpent: 86 }, C: {} },
+        teams: { A: { waiverPosition: 2 }, B: { waiverPosition: 1, faabUsed: 86 }, C: {} },
       });
       await a.bid("A", 1, 20);
       await a.bid("C", 1, 13); // A leads at $14, max $20
@@ -602,7 +602,7 @@ describe("applyWaiver", () => {
     it("against a hidden max $1 above: the price stops at the leader's max", async () => {
       const a = await setupAuction({
         settings: { startingBid: 0 },
-        teams: { A: { waiverPosition: 2 }, B: { waiverPosition: 1, faabSpent: 86 }, C: {} },
+        teams: { A: { waiverPosition: 2 }, B: { waiverPosition: 1, faabUsed: 86 }, C: {} },
       });
       await a.bid("A", 1, 15);
       await a.bid("C", 1, 13); // A leads at $14, max $15
@@ -616,7 +616,7 @@ describe("applyWaiver", () => {
     it("extends the close like any challenger's bid", async () => {
       const a = await setupAuction({
         weeklyMinutes: 60,
-        teams: { A: { waiverPosition: 2 }, B: { waiverPosition: 1, faabSpent: 86 }, C: {} },
+        teams: { A: { waiverPosition: 2 }, B: { waiverPosition: 1, faabUsed: 86 }, C: {} },
       });
       await a.bid("A", 1, 14);
       await a.bid("C", 1, 13); // A leads at $14
@@ -727,7 +727,7 @@ describe("placeBid: FAAB cap", () => {
 
   // Story 118: every bid is checked as if it wins, before ranking.
   it("refuses an over-budget bid even when it wouldn't take the lead", async () => {
-    const a = await setupAuction({ teams: { A: {}, B: { faabSpent: 50 }, C: {} } });
+    const a = await setupAuction({ teams: { A: {}, B: { faabUsed: 50 }, C: {} } });
     // B has $50 left; its $95 would lose to C's $99, but it's still refused.
     await a.bid("C", 3, 99);
     await expect(a.bid("B", 3, 95)).rejects.toThrow("more than your $50 remaining");
@@ -744,28 +744,28 @@ describe("placeBid: FAAB cap", () => {
   });
 
   it("rejects a takeover bid the challenger can't afford, keeping the old leader", async () => {
-    const a = await setupAuction({ teams: { A: {}, B: { faabSpent: 60 } } });
+    const a = await setupAuction({ teams: { A: {}, B: { faabUsed: 60 } } });
     await a.bid("A", 1, 30);
     await expect(a.bid("B", 1, 41)).rejects.toThrow("more than your $40 remaining");
     expect(await a.board(1)).toEqual({ price: 1, leader: "A", bidCount: 1 });
   });
 
-  it("uses faabBudgetOverride and subtracts faabSpent", async () => {
+  it("uses faabBudgetOverride and subtracts FAAB used", async () => {
     const a = await setupAuction({
-      teams: { A: { faabBudgetOverride: 200, faabSpent: 50 }, B: {} },
+      teams: { A: { faabBudgetOverride: 200, faabUsed: 50 }, B: {} },
     });
     await expect(a.bid("A", 1, 151)).rejects.toThrow("more than your $150 remaining");
     await a.bid("A", 1, 150);
   });
 
-  it("ignores winning bids in closed cycles", async () => {
+  it("counts a closed run's win at its price, not the max", async () => {
     const a = await setupAuction({ waiverFpids: [1] });
     const manual = await a.openManualCycle([2], 60);
     await a.bid("A", 2, 80);
     await a.closeNow(manual);
-    // Closed-cycle wins no longer count. faabSpent only moves when the
-    // platform syncs, so the full $100 is open again (see report).
-    await a.bid("A", 1, 100);
+    // Won at the $1 starting bid: $99 left, and the $80 max is free again.
+    await expect(a.bid("A", 1, 100)).rejects.toThrow("more than your $99 remaining");
+    await a.bid("A", 1, 99);
     expect(await a.board(1)).toMatchObject({ leader: "A" });
   });
 });
