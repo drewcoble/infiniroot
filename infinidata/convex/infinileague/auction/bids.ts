@@ -123,6 +123,37 @@ async function findOpenBid(
   return null;
 }
 
+// Remaining FAAB minus the maxes on auctions the team is currently winning
+// (leaving out this player) - what the all-in match compares against.
+async function availableFaab(
+  ctx: QueryCtx,
+  season: Doc<"seasons">,
+  teamId: Id<"seasonTeams">,
+  cycleId: Id<"faAuctionCycles">,
+  fpid: number,
+): Promise<number> {
+  const team = await ctx.db.get(teamId);
+  if (!team) {
+    throw new Error("Team not found.");
+  }
+  const remaining = (team.faabBudgetOverride ?? season.faabBudget ?? 0) - (team.faabSpent ?? 0);
+  return remaining - (await leadingMaxTotal(ctx, season._id, teamId, { cycleId, fpid }));
+}
+
+// The team's bid in this cycle that holds its waiver, if any. A waiver is
+// cleared the moment its bid stops leading, so this is always a winning bid.
+async function findHeldWaiver(
+  ctx: QueryCtx,
+  cycleId: Id<"faAuctionCycles">,
+  teamId: Id<"seasonTeams">,
+): Promise<Doc<"faAuctionBids"> | null> {
+  const bids = await ctx.db
+    .query("faAuctionBids")
+    .withIndex("by_cycle_team", (q) => q.eq("cycleId", cycleId).eq("teamId", teamId))
+    .collect();
+  return bids.find((bid) => bid.waiverAppliedAt !== undefined) ?? null;
+}
+
 export interface PlaceBidResult {
   // The bid leads after ranking.
   leading: boolean;
@@ -130,119 +161,237 @@ export interface PlaceBidResult {
   // max first, or holds it on waiver): the bidder isn't winning and is
   // offered Increase bid or Apply waiver (getTieStatus).
   matchedLeader: boolean;
+  // Match and apply waiver only: the waiver went on and took the lead.
+  waiverApplied: boolean;
 }
+
+const bidArgs = {
+  seasonId: v.id("seasons"),
+  teamId: v.id("seasonTeams"),
+  fpid: v.number(),
+  maxBid: v.number(),
+};
 
 // The eBay-style proxy bidding engine - see the bidding rules doc's
 // decision trees. Every check runs before the auction is ranked, and each
 // is a hard rejection, not a warning: run open, $1 over the price, raise
 // only, FAAB as if this bid wins, and waiver eligibility re-checked at bid
 // time (not just "not currently rostered"). A bid is never refused only
-// because it happened to take the lead.
+// because it happened to take the lead. `allIn` is Match and apply waiver:
+// the all-in match replaces the $1 rule, and the waiver goes on in the same
+// transaction.
+async function placeBidHandler(
+  ctx: MutationCtx,
+  args: { seasonId: Id<"seasons">; teamId: Id<"seasonTeams">; fpid: number; maxBid: number },
+  allIn: boolean,
+): Promise<PlaceBidResult> {
+  const { season } = await requireTeamAccess(ctx, args.seasonId, args.teamId);
+  const userId = await getAuthUserId(ctx);
+  if (!userId) {
+    throw new Error("You must be signed in.");
+  }
+
+  // A sanity check that the amount is a whole dollar figure at all; the
+  // $1 rule below is the real per-context floor.
+  if (!Number.isInteger(args.maxBid) || args.maxBid < 0) {
+    throw new Error("Bid must be a whole dollar amount, $0 or more.");
+  }
+
+  const now = Date.now();
+  // Resolves which of the season's potentially-several open cycles (the
+  // weekly one, or the daily/manual cycle this fpid is locked to)
+  // this bid actually belongs to - see cycleScope.ts's own comment. Null
+  // covers both "no open cycle at all" and "not currently eligible",
+  // which under this model are really the same question.
+  const cycle = await resolveOpenCycleForFpid(ctx, season, args.fpid);
+  if (!cycle) {
+    throw new Error("This player isn't currently up for bid.");
+  }
+  if (cycle.closesAt <= now) {
+    throw new Error("This auction cycle has already closed.");
+  }
+
+  const rules = await readBidRules(ctx, args.seasonId);
+
+  const existingBid = await ctx.db
+    .query("faAuctionBids")
+    .withIndex("by_cycle_fpid_team", (q) =>
+      q.eq("cycleId", cycle._id).eq("fpid", args.fpid).eq("teamId", args.teamId),
+    )
+    .unique();
+  if (existingBid && args.maxBid <= existingBid.maxBid) {
+    throw new Error(`Your bid must be higher than your current max ($${existingBid.maxBid}).`);
+  }
+
+  const state = await ctx.db
+    .query("faAuctionState")
+    .withIndex("by_cycle_fpid", (q) => q.eq("cycleId", cycle._id).eq("fpid", args.fpid))
+    .unique();
+  const alreadyLeading = state?.leadingTeamId === args.teamId;
+
+  if (allIn) {
+    // The all-in match: the current winning bid, exactly, when that's every
+    // dollar of the team's available FAAB - so it can tie and apply its
+    // waiver instead of being refused by the $1 rule.
+    if (!state) {
+      throw new Error("There's no winning bid to match.");
+    }
+    if (alreadyLeading) {
+      throw new Error("You're already leading this player.");
+    }
+    const available = await availableFaab(ctx, season, args.teamId, cycle._id, args.fpid);
+    if (args.maxBid !== available) {
+      throw new Error(
+        `Match and apply waiver is only for a bid of exactly your available FAAB ($${available}).`,
+      );
+    }
+    if (args.maxBid !== state.currentPrice) {
+      throw new Error(
+        `Match and apply waiver must match the current winning bid ($${state.currentPrice}) exactly.`,
+      );
+    }
+    const teams = await loadWaiverPositions(ctx, args.seasonId);
+    if (teams.get(args.teamId) === undefined) {
+      throw new Error(
+        "Your team has no waiver position yet. Ask your commissioner to set the waiver order.",
+      );
+    }
+    if (await findHeldWaiver(ctx, cycle._id, args.teamId)) {
+      throw new Error("Your waiver is already on a winning bid this cycle.");
+    }
+  } else if (!alreadyLeading) {
+    // The $1 rule: anyone but the leader must clear the visible price by
+    // minIncrement; the leader may raise its own max freely. On a player
+    // whose price is $0, a $0 bid is accepted so it can tie (and then apply
+    // a waiver).
+    const requiredMin = !state
+      ? rules.startingBid
+      : state.currentPrice === 0
+        ? 0
+        : state.currentPrice + rules.minIncrement;
+    if (args.maxBid < requiredMin) {
+      throw new Error(`Your bid must be at least $${requiredMin}.`);
+    }
+  }
+
+  await assertFitsFaab(ctx, season, args.teamId, cycle._id, args.fpid, args.maxBid);
+
+  // maxPlacedAt moves on every raise: first bid wins compares when each
+  // team placed its current max, so raising later to match the leader
+  // doesn't take the tie.
+  let bidId: Id<"faAuctionBids">;
+  if (existingBid) {
+    bidId = existingBid._id;
+    await ctx.db.patch(bidId, { maxBid: args.maxBid, updatedAt: now, maxPlacedAt: now });
+  } else {
+    bidId = await ctx.db.insert("faAuctionBids", {
+      cycleId: cycle._id,
+      seasonId: args.seasonId,
+      fpid: args.fpid,
+      teamId: args.teamId,
+      bidderUserId: userId,
+      maxBid: args.maxBid,
+      createdAt: now,
+      updatedAt: now,
+      maxPlacedAt: now,
+    });
+  }
+
+  let ranked = await recomputeAuctionState(ctx, cycle, args.fpid, rules, now);
+  let waiverApplied = false;
+  if (allIn) {
+    // The waiver only helps on an equal max: if the leader's hidden max is
+    // higher, the bid stands and simply isn't winning.
+    const status = await computeTieStatus(ctx, cycle, args.fpid, args.teamId);
+    if (status && !status.leading && status.canApplyWaiver) {
+      await ctx.db.patch(bidId, { waiverAppliedAt: now });
+      ranked = await recomputeAuctionState(ctx, cycle, args.fpid, rules, now);
+      waiverApplied = true;
+    }
+  }
+
+  if (!alreadyLeading) {
+    await extendCloseForChallenger(ctx, cycle, rules.antiSnipeMinutes, now);
+  }
+
+  const leader = ranked.sorted[0]!;
+  const leading = leader.teamId === args.teamId;
+  return {
+    leading,
+    matchedLeader: !leading && leader.maxBid === args.maxBid,
+    waiverApplied,
+  };
+}
+
 export const placeBid = mutation({
-  args: {
-    seasonId: v.id("seasons"),
-    teamId: v.id("seasonTeams"),
-    fpid: v.number(),
-    maxBid: v.number(),
-  },
-  handler: async (ctx, args): Promise<PlaceBidResult> => {
+  args: bidArgs,
+  handler: async (ctx, args): Promise<PlaceBidResult> => await placeBidHandler(ctx, args, false),
+});
+
+// Match and apply waiver #N - the all-in match as one action (the bid
+// sheet's confirm step comes first). Counts as a new bid.
+export const matchAndApplyWaiver = mutation({
+  args: bidArgs,
+  handler: async (ctx, args): Promise<PlaceBidResult> => await placeBidHandler(ctx, args, true),
+});
+
+export interface AllInOption {
+  // The current winning bid, which is also exactly the team's available
+  // FAAB.
+  price: number;
+  myWaiverPosition: number;
+  leaderTeamName: string;
+  leaderWaiverPosition: number | null;
+  // The leader could answer the applied waiver with its own spot.
+  leaderCanAnswerWithWaiver: boolean;
+}
+
+// Whether the bid sheet offers Match and apply waiver #N on this player:
+// the team isn't leading, the current winning bid equals its available FAAB
+// exactly, it has a waiver spot, and its waiver isn't already on a winning
+// bid this cycle. Null otherwise.
+export const getAllInOption = query({
+  args: { seasonId: v.id("seasons"), teamId: v.id("seasonTeams"), fpid: v.number() },
+  handler: async (ctx, args): Promise<AllInOption | null> => {
     const { season } = await requireTeamAccess(ctx, args.seasonId, args.teamId);
-    const userId = await getAuthUserId(ctx);
-    if (!userId) {
-      throw new Error("You must be signed in.");
-    }
-
-    // A sanity check that the amount is a whole dollar figure at all; the
-    // $1 rule below is the real per-context floor.
-    if (!Number.isInteger(args.maxBid) || args.maxBid < 0) {
-      throw new Error("Bid must be a whole dollar amount, $0 or more.");
-    }
-
-    const now = Date.now();
-    // Resolves which of the season's potentially-several open cycles (the
-    // weekly one, or the daily/manual cycle this fpid is locked to)
-    // this bid actually belongs to - see cycleScope.ts's own comment. Null
-    // covers both "no open cycle at all" and "not currently eligible",
-    // which under this model are really the same question.
     const cycle = await resolveOpenCycleForFpid(ctx, season, args.fpid);
-    if (!cycle) {
-      throw new Error("This player isn't currently up for bid.");
+    if (!cycle || cycle.closesAt <= Date.now()) return null;
+    const state = await ctx.db
+      .query("faAuctionState")
+      .withIndex("by_cycle_fpid", (q) => q.eq("cycleId", cycle._id).eq("fpid", args.fpid))
+      .unique();
+    // A $0 player is the other exception: a plain $0 bid already ties.
+    if (!state?.leadingTeamId || state.leadingTeamId === args.teamId || state.currentPrice === 0) {
+      return null;
     }
-    if (cycle.closesAt <= now) {
-      throw new Error("This auction cycle has already closed.");
-    }
-
-    const rules = await readBidRules(ctx, args.seasonId);
-
-    const existingBid = await ctx.db
+    const existing = await ctx.db
       .query("faAuctionBids")
       .withIndex("by_cycle_fpid_team", (q) =>
         q.eq("cycleId", cycle._id).eq("fpid", args.fpid).eq("teamId", args.teamId),
       )
       .unique();
-    if (existingBid && args.maxBid <= existingBid.maxBid) {
-      throw new Error(
-        `Your bid must be higher than your current max ($${existingBid.maxBid}).`,
-      );
+    if (existing && existing.maxBid >= state.currentPrice) return null;
+    const available = await availableFaab(ctx, season, args.teamId, cycle._id, args.fpid);
+    if (available !== state.currentPrice) return null;
+
+    const positions = await loadWaiverPositions(ctx, args.seasonId);
+    const myPosition = positions.get(args.teamId);
+    if (myPosition === undefined || (await findHeldWaiver(ctx, cycle._id, args.teamId))) {
+      return null;
     }
-
-    const state = await ctx.db
-      .query("faAuctionState")
-      .withIndex("by_cycle_fpid", (q) =>
-        q.eq("cycleId", cycle._id).eq("fpid", args.fpid),
-      )
-      .unique();
-
-    // The $1 rule: anyone but the leader must clear the visible price by
-    // minIncrement; the leader may raise its own max freely. On a player
-    // whose price is $0, a $0 bid is accepted so it can tie (and then apply
-    // a waiver).
-    const alreadyLeading = state?.leadingTeamId === args.teamId;
-    if (!alreadyLeading) {
-      const requiredMin = !state
-        ? rules.startingBid
-        : state.currentPrice === 0
-          ? 0
-          : state.currentPrice + rules.minIncrement;
-      if (args.maxBid < requiredMin) {
-        throw new Error(`Your bid must be at least $${requiredMin}.`);
-      }
+    const leaderPosition = positions.get(state.leadingTeamId) ?? null;
+    // A leader holding it on a better spot can't be beaten by a waiver.
+    if (state.leaderOnWaiver && leaderPosition !== null && leaderPosition < myPosition) {
+      return null;
     }
-
-    await assertFitsFaab(ctx, season, args.teamId, cycle._id, args.fpid, args.maxBid);
-
-    // maxPlacedAt moves on every raise: first bid wins compares when each
-    // team placed its current max, so raising later to match the leader
-    // doesn't take the tie.
-    if (existingBid) {
-      await ctx.db.patch(existingBid._id, {
-        maxBid: args.maxBid,
-        updatedAt: now,
-        maxPlacedAt: now,
-      });
-    } else {
-      await ctx.db.insert("faAuctionBids", {
-        cycleId: cycle._id,
-        seasonId: args.seasonId,
-        fpid: args.fpid,
-        teamId: args.teamId,
-        bidderUserId: userId,
-        maxBid: args.maxBid,
-        createdAt: now,
-        updatedAt: now,
-        maxPlacedAt: now,
-      });
-    }
-
-    const ranked = await recomputeAuctionState(ctx, cycle, args.fpid, rules, now);
-    const leader = ranked.sorted[0]!;
-
-    if (!alreadyLeading) {
-      await extendCloseForChallenger(ctx, cycle, rules.antiSnipeMinutes, now);
-    }
-
-    const leading = leader.teamId === args.teamId;
-    return { leading, matchedLeader: !leading && leader.maxBid === args.maxBid };
+    const leader = await ctx.db.get(state.leadingTeamId);
+    return {
+      price: state.currentPrice,
+      myWaiverPosition: myPosition,
+      leaderTeamName: leader?.name ?? "Another team",
+      leaderWaiverPosition: leaderPosition,
+      leaderCanAnswerWithWaiver: leaderPosition !== null && leaderPosition < myPosition,
+    };
   },
 });
 

@@ -139,6 +139,24 @@ export async function setupAuction(opts: AuctionSetup = {}) {
     });
   }
 
+  async function matchAndApplyWaiver(team: string, fpid: number, maxBid: number) {
+    vi.advanceTimersByTime(1000);
+    return await owner.mutation(api.infinileague.auction.bids.matchAndApplyWaiver, {
+      seasonId,
+      teamId: teamId(team),
+      fpid,
+      maxBid,
+    });
+  }
+
+  async function allInOption(team: string, fpid: number) {
+    return await owner.query(api.infinileague.auction.bids.getAllInOption, {
+      seasonId,
+      teamId: teamId(team),
+      fpid,
+    });
+  }
+
   async function applyWaiver(team: string, fpid: number) {
     vi.advanceTimersByTime(1000);
     await owner.mutation(api.infinileague.auction.bids.applyWaiver, {
@@ -244,6 +262,8 @@ export async function setupAuction(opts: AuctionSetup = {}) {
     weeklyCycleId: weeklyCycleId as Id<"faAuctionCycles">,
     bid,
     applyWaiver,
+    matchAndApplyWaiver,
+    allInOption,
     tieStatus,
     onWaiver,
     cancel,

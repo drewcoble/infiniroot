@@ -76,7 +76,7 @@ describe("placeBid: starting bid $0", () => {
   it("a $1 bid beats a $0 claim and pays $1", async () => {
     const a = await setupAuction({ settings: { startingBid: 0 } });
     await a.bid("A", 1, 0);
-    expect(await a.bid("B", 1, 1)).toEqual({ leading: true, matchedLeader: false });
+    expect(await a.bid("B", 1, 1)).toMatchObject({ leading: true, matchedLeader: false });
     expect(await a.board(1)).toEqual({ price: 1, leader: "B", bidCount: 2 });
   });
 
@@ -100,7 +100,7 @@ describe("launch defaults (no settings row)", () => {
   it("a second $0 bid on a $0 player is accepted and ties - first bid leads", async () => {
     const a = await setupAuction({ settings: null });
     await a.bid("A", 1, 0);
-    expect(await a.bid("B", 1, 0)).toEqual({ leading: false, matchedLeader: true });
+    expect(await a.bid("B", 1, 0)).toMatchObject({ leading: false, matchedLeader: true });
     expect(await a.board(1)).toEqual({ price: 0, leader: "A", bidCount: 2 });
   });
 
@@ -239,7 +239,7 @@ describe("placeBid: ties go to the first bid", () => {
   it("equal maxes go to the earlier current max, at that max", async () => {
     const a = await setupAuction();
     await a.bid("A", 1, 10);
-    expect(await a.bid("B", 1, 10)).toEqual({ leading: false, matchedLeader: true });
+    expect(await a.bid("B", 1, 10)).toMatchObject({ leading: false, matchedLeader: true });
     expect(await a.board(1)).toEqual({ price: 10, leader: "A", bidCount: 2 });
     expect(await a.onWaiver(1)).toBe(false);
   });
@@ -259,7 +259,7 @@ describe("placeBid: ties go to the first bid", () => {
     const a = await setupAuction();
     await a.bid("B", 1, 5);
     await a.bid("A", 1, 10); // A leads at 6
-    expect(await a.bid("B", 1, 10)).toEqual({ leading: false, matchedLeader: true });
+    expect(await a.bid("B", 1, 10)).toMatchObject({ leading: false, matchedLeader: true });
     expect(await a.board(1)).toEqual({ price: 10, leader: "A", bidCount: 2 });
   });
 
@@ -274,7 +274,7 @@ describe("placeBid: ties go to the first bid", () => {
   it("a lower bid isn't a match", async () => {
     const a = await setupAuction();
     await a.bid("A", 1, 10);
-    expect(await a.bid("B", 1, 8)).toEqual({ leading: false, matchedLeader: false });
+    expect(await a.bid("B", 1, 8)).toMatchObject({ leading: false, matchedLeader: false });
     expect(await a.tieStatus("B", 1)).toBeNull();
   });
 });
@@ -410,7 +410,7 @@ describe("applyWaiver", () => {
   it("a $0 tie plus a waiver takes the player for $0", async () => {
     const a = await setupAuction({ settings: null });
     await a.bid("A", 2, 0); // #3, bid first
-    expect(await a.bid("B", 2, 0)).toEqual({ leading: false, matchedLeader: true });
+    expect(await a.bid("B", 2, 0)).toMatchObject({ leading: false, matchedLeader: true });
     await a.applyWaiver("B", 2);
     expect(await a.board(2)).toEqual({ price: 0, leader: "B", bidCount: 2 });
   });
@@ -420,10 +420,104 @@ describe("applyWaiver", () => {
       teams: { A: { waiverPosition: 2 }, B: { waiverPosition: 1, faabSpent: 86 } },
     });
     await a.bid("A", 1, 14);
-    expect(await a.bid("B", 1, 14)).toEqual({ leading: false, matchedLeader: true });
+    expect(await a.bid("B", 1, 14)).toMatchObject({ leading: false, matchedLeader: true });
     await expect(a.bid("B", 1, 15)).rejects.toThrow("more than your $14 remaining");
     await a.applyWaiver("B", 1);
     expect(await a.board(1)).toEqual({ price: 14, leader: "B", bidCount: 2 });
+  });
+
+  // All-in match: B has $54 left and leads player 2 at a $40 max, so its
+  // available FAAB is $14 - exactly the $14 winning bid on player 1.
+  describe("match and apply waiver (all-in)", () => {
+    async function allInSetup(faabSpent = 46) {
+      const a = await setupAuction({
+        teams: {
+          A: { waiverPosition: 2 },
+          B: { waiverPosition: 1, faabSpent },
+          C: { waiverPosition: 3 },
+        },
+      });
+      await a.bid("A", 1, 14);
+      await a.bid("C", 1, 13); // A leads at $14
+      await a.bid("B", 2, 40);
+      return a;
+    }
+
+    it("is accepted at exactly available FAAB and takes the lead on waiver", async () => {
+      const a = await allInSetup();
+      await expect(a.bid("B", 1, 14)).rejects.toThrow("at least $15");
+      expect(await a.allInOption("B", 1)).toMatchObject({
+        price: 14,
+        myWaiverPosition: 1,
+        leaderTeamName: "A",
+        leaderCanAnswerWithWaiver: false,
+      });
+      expect(await a.matchAndApplyWaiver("B", 1, 14)).toEqual({
+        leading: true,
+        matchedLeader: false,
+        waiverApplied: true,
+      });
+      expect(await a.board(1)).toEqual({ price: 14, leader: "B", bidCount: 3 });
+      expect(await a.onWaiver(1)).toBe(true);
+    });
+
+    it("is refused when the bid is $1 under or over available FAAB", async () => {
+      const over = await allInSetup(45); // $15 available
+      expect(await over.allInOption("B", 1)).toBeNull();
+      await expect(over.matchAndApplyWaiver("B", 1, 14)).rejects.toThrow(
+        "exactly your available FAAB ($15)",
+      );
+      const under = await allInSetup(47); // $13 available
+      expect(await under.allInOption("B", 1)).toBeNull();
+      await expect(under.matchAndApplyWaiver("B", 1, 14)).rejects.toThrow(
+        "exactly your available FAAB ($13)",
+      );
+      await expect(under.matchAndApplyWaiver("B", 1, 13)).rejects.toThrow(
+        "match the current winning bid ($14) exactly",
+      );
+      expect(await under.board(1)).toEqual({ price: 14, leader: "A", bidCount: 2 });
+    });
+
+    it("is refused when the team's waiver is already on a winning bid", async () => {
+      const a = await allInSetup(26); // $74 left, $40 on player 2
+      // B also leads player 3 at $20, held on its waiver.
+      await a.bid("C", 3, 20);
+      await a.bid("B", 3, 20);
+      await a.applyWaiver("B", 3);
+      expect(await a.board(3)).toMatchObject({ leader: "B" });
+      // B's available FAAB: $74 - $40 - $20 = $14.
+      expect(await a.allInOption("B", 1)).toBeNull();
+      await expect(a.matchAndApplyWaiver("B", 1, 14)).rejects.toThrow(
+        "already on a winning bid this cycle",
+      );
+    });
+
+    it("stands but doesn't win when the leader's hidden max is higher", async () => {
+      const a = await setupAuction({
+        teams: { A: { waiverPosition: 2 }, B: { waiverPosition: 1, faabSpent: 86 }, C: {} },
+      });
+      await a.bid("A", 1, 20);
+      await a.bid("C", 1, 13); // A leads at $14, max $20
+      expect(await a.matchAndApplyWaiver("B", 1, 14)).toEqual({
+        leading: false,
+        matchedLeader: false,
+        waiverApplied: false,
+      });
+      expect(await a.board(1)).toEqual({ price: 15, leader: "A", bidCount: 3 });
+      expect(await a.onWaiver(1)).toBe(false);
+    });
+
+    it("extends the close like any challenger's bid", async () => {
+      const a = await setupAuction({
+        weeklyMinutes: 60,
+        teams: { A: { waiverPosition: 2 }, B: { waiverPosition: 1, faabSpent: 86 }, C: {} },
+      });
+      await a.bid("A", 1, 14);
+      await a.bid("C", 1, 13); // A leads at $14
+      await a.advance(58 * MINUTE);
+      await a.matchAndApplyWaiver("B", 1, 14);
+      expect((await a.cycle(a.weeklyCycleId)).closesAt).toBe(Date.now() + 5 * MINUTE);
+    });
   });
 
   it("a team with no waiver position isn't offered Apply waiver", async () => {
