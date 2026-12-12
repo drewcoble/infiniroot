@@ -81,16 +81,18 @@ describe("waiver order", () => {
     ).rejects.toThrow("every team exactly once");
   });
 
-  it("reordering hands an open tie to the new first team", async () => {
-    const a = await setupAuction({ settings: { tieBreakMode: "waiverOrder" } });
+  it("reordering doesn't change a tie won by bidding first", async () => {
+    const a = await setupAuction();
     await a.bid("B", 1, 10);
     await a.bid("A", 1, 10);
-    expect((await a.board(1))?.leader).toBe("B");
     const { A, B, C } = a.teams as Record<"A" | "B" | "C", (typeof a.teams)[string]>;
     await a.owner.mutation(waiverOrderApi.setWaiverOrder, {
       seasonId: a.seasonId,
       teamIds: [A, B, C],
     });
+    expect((await a.board(1))?.leader).toBe("B");
+    // A's spot is #1 now, so applying it takes the lead.
+    await a.applyWaiver("A", 1);
     expect((await a.board(1))?.leader).toBe("A");
   });
 

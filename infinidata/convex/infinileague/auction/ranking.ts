@@ -1,17 +1,14 @@
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
 
-export type TieBreakMode = "earliest" | "waiverOrder";
-
-// Launch bid rules (Shortcut #118): bidding starts at $0, every new bid
-// must clear the current price by $1, and equal maxes go by InfiniFaab's
-// waiver order. Used for a season with no faAuctionSettings row and to seed
-// a new one (settings.ts's DEFAULT_SETTINGS).
+// Launch bid rules (Shortcut #118): bidding starts at $0 and every new bid
+// must clear the current price by $1. Used for a season with no
+// faAuctionSettings row and to seed a new one (settings.ts's
+// DEFAULT_SETTINGS).
 export const BID_RULE_DEFAULTS = {
   minIncrement: 1,
   startingBid: 0,
   antiSnipeMinutes: 5,
-  tieBreakMode: "waiverOrder" as TieBreakMode,
 };
 
 export type BidRules = typeof BID_RULE_DEFAULTS;
@@ -28,7 +25,6 @@ export async function readBidRules(
     minIncrement: settings?.minIncrement ?? BID_RULE_DEFAULTS.minIncrement,
     startingBid: settings?.startingBid ?? BID_RULE_DEFAULTS.startingBid,
     antiSnipeMinutes: settings?.antiSnipeMinutes ?? BID_RULE_DEFAULTS.antiSnipeMinutes,
-    tieBreakMode: settings?.tieBreakMode ?? BID_RULE_DEFAULTS.tieBreakMode,
   };
 }
 
@@ -53,38 +49,32 @@ export async function loadWaiverPositions(
 
 export interface RankedBids {
   sorted: Doc<"faAuctionBids">[];
-  // The top max is shared, so the tiebreak picked the leader.
+  // The top max is shared.
   tie: boolean;
-  // Teams tied at the top with no waiver position (waiverOrder only) - the
-  // tie fell back to first bid among them.
-  unpositionedTiedTeams: Id<"seasonTeams">[];
+  // The leader holds a tie with its applied waiver.
+  onWaiver: boolean;
 }
 
-// Highest max first. Equal maxes: waiverOrder puts the better (lower)
-// waiver position first, falling back to first bid when either team has no
-// position; earliest is first bid wins - whoever placed that max first.
-export function rankBids(
-  bids: Doc<"faAuctionBids">[],
-  mode: TieBreakMode,
-  positions: WaiverPositions,
-): RankedBids {
-  const sorted = [...bids].sort((a, b) => {
-    if (b.maxBid !== a.maxBid) return b.maxBid - a.maxBid;
-    if (mode === "waiverOrder") {
-      const posA = positions.get(a.teamId);
-      const posB = positions.get(b.teamId);
-      if (posA !== undefined && posB !== undefined && posA !== posB) return posA - posB;
-    }
-    return maxPlacedAt(a) - maxPlacedAt(b) || a.createdAt - b.createdAt;
-  });
-  const top = sorted[0];
-  const tied = top ? sorted.filter((bid) => bid.maxBid === top.maxBid) : [];
-  const tie = tied.length > 1;
-  const unpositionedTiedTeams =
-    tie && mode === "waiverOrder"
-      ? tied.filter((bid) => positions.get(bid.teamId) === undefined).map((bid) => bid.teamId)
-      : [];
-  return { sorted, tie, unpositionedTiedTeams };
+// One tie rule for every league: first bid wins, with a waiver option.
+// Highest max first. Equal maxes: an applied waiver beats none, and between
+// applied waivers the better (lower) spot leads - read from the current
+// waiver order, so a win on waiver earlier in the run counts. Otherwise the
+// team whose current max was placed first leads.
+export function rankBids(bids: Doc<"faAuctionBids">[], positions: WaiverPositions): RankedBids {
+  const spot = (bid: Doc<"faAuctionBids">) =>
+    bid.waiverAppliedAt === undefined
+      ? Infinity
+      : (positions.get(bid.teamId) ?? Number.MAX_SAFE_INTEGER);
+  const sorted = [...bids].sort(
+    (a, b) =>
+      b.maxBid - a.maxBid ||
+      spot(a) - spot(b) ||
+      maxPlacedAt(a) - maxPlacedAt(b) ||
+      a.createdAt - b.createdAt,
+  );
+  const [leader, second] = sorted;
+  const tie = leader !== undefined && second !== undefined && leader.maxBid === second.maxBid;
+  return { sorted, tie, onWaiver: tie && leader.waiverAppliedAt !== undefined };
 }
 
 // The visible price: the runner-up's max plus the increment, capped at the
@@ -108,57 +98,67 @@ export async function listBidsForPlayer(
 
 // Re-ranks one player's bids and writes the public board row - inserted on
 // the first bid, deleted when the last bid is canceled (no row = no bids,
-// same as a player nobody has bid on).
+// same as a player nobody has bid on). A waiver applied to a bid that no
+// longer leads is cleared, which frees it for another player.
 export async function recomputeAuctionState(
   ctx: MutationCtx,
   cycle: Doc<"faAuctionCycles">,
   fpid: number,
   rules: BidRules,
   now: number,
-): Promise<void> {
+  positions?: WaiverPositions,
+): Promise<RankedBids> {
   const bids = await listBidsForPlayer(ctx, cycle._id, fpid);
   const state = await ctx.db
     .query("faAuctionState")
     .withIndex("by_cycle_fpid", (q) => q.eq("cycleId", cycle._id).eq("fpid", fpid))
     .unique();
+  const ranked = rankBids(bids, positions ?? (await loadWaiverPositions(ctx, cycle.seasonId)));
 
-  if (bids.length === 0) {
+  const leader = ranked.sorted[0];
+  if (!leader) {
     if (state) await ctx.db.delete(state._id);
-    return;
+    return ranked;
+  }
+  for (const bid of ranked.sorted.slice(1)) {
+    if (bid.waiverAppliedAt !== undefined) {
+      await ctx.db.patch(bid._id, { waiverAppliedAt: undefined });
+    }
   }
 
-  const positions =
-    rules.tieBreakMode === "waiverOrder"
-      ? await loadWaiverPositions(ctx, cycle.seasonId)
-      : new Map();
-  const ranked = rankBids(bids, rules.tieBreakMode, positions);
   const fields = {
     currentPrice: priceFor(ranked, rules),
-    leadingTeamId: ranked.sorted[0]!.teamId,
+    leadingTeamId: leader.teamId,
     bidCount: bids.length,
-    updatedAt: now,
+    leaderOnWaiver: ranked.onWaiver,
   };
-  if (state) {
-    await ctx.db.patch(state._id, fields);
-  } else {
+  if (!state) {
     await ctx.db.insert("faAuctionState", {
       cycleId: cycle._id,
       seasonId: cycle.seasonId,
       fpid,
       ...fields,
+      updatedAt: now,
     });
+  } else if (
+    state.currentPrice !== fields.currentPrice ||
+    state.leadingTeamId !== fields.leadingTeamId ||
+    state.bidCount !== fields.bidCount ||
+    (state.leaderOnWaiver ?? false) !== fields.leaderOnWaiver
+  ) {
+    await ctx.db.patch(state._id, { ...fields, updatedAt: now });
   }
+  return ranked;
 }
 
-// After the waiver order moves, a tied player in another open run may now
-// belong to a different team. Only the leader can change - a tie's price is
-// the tied max whichever team holds it.
-export async function refreshTiedLeaders(
+// After the waiver order moves, two applied waivers on one max may now
+// rank the other way. Re-ranks every open auction this season.
+export async function rerankOpenAuctions(
   ctx: MutationCtx,
   seasonId: Id<"seasons">,
+  now: number,
 ): Promise<void> {
   const rules = await readBidRules(ctx, seasonId);
-  if (rules.tieBreakMode !== "waiverOrder") return;
   const positions = await loadWaiverPositions(ctx, seasonId);
   const openCycles = await ctx.db
     .query("faAuctionCycles")
@@ -170,15 +170,7 @@ export async function refreshTiedLeaders(
       .withIndex("by_cycle_fpid", (q) => q.eq("cycleId", cycle._id))
       .collect();
     for (const state of states) {
-      const ranked = rankBids(
-        await listBidsForPlayer(ctx, cycle._id, state.fpid),
-        rules.tieBreakMode,
-        positions,
-      );
-      const leader = ranked.sorted[0];
-      if (ranked.tie && leader && leader.teamId !== state.leadingTeamId) {
-        await ctx.db.patch(state._id, { leadingTeamId: leader.teamId });
-      }
+      await recomputeAuctionState(ctx, cycle, state.fpid, rules, now, positions);
     }
   }
 }

@@ -14,8 +14,8 @@ const AUCTION_TIME_ZONE = "America/New_York";
 
 // Sensible defaults for a season that's never configured the auction
 // before - Tuesday 10pm Eastern, bidding from $0 in $1 steps, 5-minute
-// anti-snipe, ties by waiver order, dropped players up for bid the next
-// day.
+// anti-snipe, dropped players up for bid the next day. Ties aren't a
+// setting: every league uses first bid wins, with a waiver option.
 // Never written on their own; only used to seed a real faAuctionSettings
 // row the first time the commissioner opens Settings or saves a change.
 const DEFAULT_SETTINGS = {
@@ -30,11 +30,16 @@ const DEFAULT_SETTINGS = {
 
 type AuctionSettingsPayload = Omit<
   Doc<"faAuctionSettings">,
-  "_id" | "_creationTime" | "seasonId" | "dropCycleDurationHours" | "dropDelayDays"
+  | "_id"
+  | "_creationTime"
+  | "seasonId"
+  | "dropCycleDurationHours"
+  | "dropDelayDays"
+  | "tieBreakMode"
 > & { dropDelayDays: number };
 
-// Any participant can read the settings (they need closesAt/tieBreakMode
-// context on the board), but only the commissioner can change them.
+// Any participant can read the settings (they need the close time and bid
+// steps on the board), but only the commissioner can change them.
 // dropDelayDays is normalized to a concrete number here (added after launch
 // as v.optional, see schema.ts) so no caller has to repeat the `?? 1`
 // fallback.
@@ -47,8 +52,16 @@ export const getAuctionSettings = query({
       .withIndex("by_season", (q) => q.eq("seasonId", args.seasonId))
       .unique();
     if (!existing) return DEFAULT_SETTINGS;
+    // Field by field, so the retired tie setting and drop window stay out.
     return {
-      ...existing,
+      enabled: existing.enabled,
+      closeWeekday: existing.closeWeekday,
+      closeHour: existing.closeHour,
+      closeMinute: existing.closeMinute,
+      timeZone: existing.timeZone,
+      minIncrement: existing.minIncrement,
+      startingBid: existing.startingBid,
+      antiSnipeMinutes: existing.antiSnipeMinutes,
       dropDelayDays: existing.dropDelayDays ?? DEFAULT_SETTINGS.dropDelayDays,
     };
   },
@@ -68,7 +81,6 @@ export const updateAuctionSettings = mutation({
     minIncrement: v.number(),
     startingBid: v.number(),
     antiSnipeMinutes: v.number(),
-    tieBreakMode: v.union(v.literal("earliest"), v.literal("waiverOrder")),
     dropDelayDays: v.number(),
   },
   handler: async (ctx, args): Promise<void> => {

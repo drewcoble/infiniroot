@@ -3,7 +3,7 @@ import { mutation, query } from "../../_generated/server";
 import type { MutationCtx } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { requireSeasonOwner, requireSeasonParticipant } from "../../lib/access";
-import { refreshTiedLeaders } from "./ranking";
+import { rerankOpenAuctions } from "./ranking";
 
 /**
  * InfiniFaab's own waiver order (seasonTeams.auctionWaiverPosition), which
@@ -164,7 +164,7 @@ export const setWaiverOrder = mutation({
       throw new Error("The waiver order must list every team exactly once.");
     }
     await writeOrder(ctx, teams, args.teamIds);
-    await refreshTiedLeaders(ctx, args.seasonId);
+    await rerankOpenAuctions(ctx, args.seasonId, Date.now());
   },
 });
 
@@ -177,6 +177,6 @@ export const reseedWaiverOrder = mutation({
         `${providerName(season) ?? "Your league's platform"} hasn't reported a waiver order yet. Sync rosters first.`,
       );
     }
-    await refreshTiedLeaders(ctx, args.seasonId);
+    await rerankOpenAuctions(ctx, args.seasonId, Date.now());
   },
 });

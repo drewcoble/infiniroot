@@ -149,114 +149,37 @@ describe("closeCycle", () => {
 
 // Default order: B #1, C #2, A #3.
 describe("closeCycle: ties and the waiver order", () => {
-  const byWaiverOrder = { settings: { tieBreakMode: "waiverOrder" as const }, weeklyMinutes: 60 };
+  async function results(a: Awaited<ReturnType<typeof setupAuction>>) {
+    return await a.owner.query(api.infinileague.auction.cycles.listResults, {
+      seasonId: a.seasonId,
+    });
+  }
 
-  it("a tie on equal maxes goes to waiver order, and the winner moves to the bottom", async () => {
-    const a = await setupAuction(byWaiverOrder);
+  it("a win on waiver moves the winner to the bottom", async () => {
+    const a = await setupAuction({ weeklyMinutes: 60 });
     await a.bid("A", 1, 10);
-    await a.bid("B", 1, 10);
+    await a.bid("C", 1, 10);
+    await a.applyWaiver("C", 1);
     await a.advance(HOUR);
 
     expect(await a.state(1)).toMatchObject({
-      resolvedWinnerTeamId: a.teams.B,
+      resolvedWinnerTeamId: a.teams.C,
       resolvedPrice: 10,
       resolvedByTie: true,
+      resolvedOnWaiver: true,
+      resolvedWaiverPosition: 2,
     });
-    expect(await a.waiverOrder()).toEqual(["C", "A", "B"]);
+    expect(await a.waiverOrder()).toEqual(["B", "A", "C"]);
     expect(await a.cycle(a.weeklyCycleId)).toMatchObject({
       waiverOrderBefore: [a.teams.B, a.teams.C, a.teams.A],
-      waiverOrderAfter: [a.teams.C, a.teams.A, a.teams.B],
+      waiverOrderAfter: [a.teams.B, a.teams.A, a.teams.C],
     });
-  });
-
-  it("a win with no tie leaves the order alone", async () => {
-    const a = await setupAuction(byWaiverOrder);
-    await a.bid("A", 1, 10);
-    await a.bid("B", 1, 9);
-    await a.advance(HOUR);
-
-    expect(await a.state(1)).toMatchObject({ resolvedWinnerTeamId: a.teams.A });
-    expect((await a.state(1))?.resolvedByTie).toBeUndefined();
-    expect(await a.waiverOrder()).toEqual(["B", "C", "A"]);
-    expect((await a.cycle(a.weeklyCycleId)).waiverOrderAfter).toBeUndefined();
-  });
-
-  it("two ties in one run: the second sees the order after the first", async () => {
-    const a = await setupAuction(byWaiverOrder);
-    // Both B vs C ties; B (#1) leads both while bidding is open.
-    await a.bid("C", 1, 10);
-    await a.bid("B", 1, 10);
-    await a.bid("C", 2, 5);
-    await a.bid("B", 2, 5);
-    expect((await a.board(2))?.leader).toBe("B");
-
-    await a.advance(HOUR);
-    // $10 resolves first: B wins and drops to the bottom (C, A, B), so C
-    // is ahead of B for the $5 tie.
-    expect(await a.state(1)).toMatchObject({ resolvedWinnerTeamId: a.teams.B });
-    expect(await a.state(2)).toMatchObject({ resolvedWinnerTeamId: a.teams.C });
-    expect(await a.waiverOrder()).toEqual(["A", "B", "C"]);
-    expect(await a.cycle(a.weeklyCycleId)).toMatchObject({
-      waiverOrderBefore: [a.teams.B, a.teams.C, a.teams.A],
-      waiverOrderAfter: [a.teams.A, a.teams.B, a.teams.C],
-    });
-  });
-
-  it("a tie win in one run hands an open tie in another run to the next team", async () => {
-    const a = await setupAuction({ ...byWaiverOrder, waiverFpids: [1] });
-    const manual = await a.openManualCycle([7], 120);
-    await a.bid("C", 1, 10);
-    await a.bid("B", 1, 10);
-    await a.bid("C", 7, 4);
-    await a.bid("B", 7, 4);
-    expect((await a.board(7, manual))?.leader).toBe("B");
-
-    await a.advance(HOUR); // weekly closes, B to the bottom
-    expect((await a.board(7, manual))?.leader).toBe("C");
-  });
-
-  it("warns the commissioner when a tie is decided while a team has no waiver position", async () => {
-    const a = await setupAuction({
-      ...byWaiverOrder,
-      teams: { A: {}, B: { waiverPosition: 1 }, C: { waiverPosition: 2 } },
-    });
-    await a.bid("C", 1, 10);
-    await a.bid("B", 1, 10);
-    await a.advance(HOUR);
-
-    expect(await a.state(1)).toMatchObject({ resolvedWinnerTeamId: a.teams.B });
-    const { warnings } = await a.cycle(a.weeklyCycleId);
-    expect(warnings).toHaveLength(1);
-    expect(warnings![0]).toContain("while A had no waiver position");
-
-    const reports = await a.owner.query(api.infinileague.auction.cycles.listRunReports, {
-      seasonId: a.seasonId,
-    });
-    expect(reports).toEqual([
-      expect.objectContaining({
-        waiverOrderBefore: ["B", "C"],
-        waiverOrderAfter: ["C", "B"],
-        warnings,
-      }),
+    expect(await results(a)).toEqual([
+      expect.objectContaining({ winnerTeamName: "C", howWon: "tieWaiver", waiverPosition: 2 }),
     ]);
   });
 
-  it("a tied team with no position falls back to first bid, with a warning", async () => {
-    const a = await setupAuction({
-      ...byWaiverOrder,
-      teams: { A: {}, B: { waiverPosition: 1 } },
-    });
-    await a.bid("A", 1, 10);
-    await a.bid("B", 1, 10);
-    await a.advance(HOUR);
-
-    expect(await a.state(1)).toMatchObject({ resolvedWinnerTeamId: a.teams.A });
-    expect((await a.cycle(a.weeklyCycleId)).warnings).toHaveLength(1);
-    // The winner joins the order at the bottom.
-    expect(await a.waiverOrder()).toEqual(["B", "A"]);
-  });
-
-  it("first bid wins doesn't move the waiver order", async () => {
+  it("a tie won by bidding first leaves the order alone", async () => {
     const a = await setupAuction({ weeklyMinutes: 60 });
     await a.bid("A", 1, 10);
     await a.bid("B", 1, 10);
@@ -266,6 +189,71 @@ describe("closeCycle: ties and the waiver order", () => {
       resolvedWinnerTeamId: a.teams.A,
       resolvedByTie: true,
     });
+    expect((await a.state(1))?.resolvedOnWaiver).toBeUndefined();
     expect(await a.waiverOrder()).toEqual(["B", "C", "A"]);
+    expect((await a.cycle(a.weeklyCycleId)).waiverOrderAfter).toBeUndefined();
+    expect((await results(a))[0]).toMatchObject({ howWon: "tieBidFirst", waiverPosition: null });
+  });
+
+  it("a win with no tie leaves the order alone", async () => {
+    const a = await setupAuction({ weeklyMinutes: 60 });
+    await a.bid("A", 1, 10);
+    await a.bid("B", 1, 9);
+    await a.bid("C", 2, 3);
+    await a.advance(HOUR);
+
+    expect(await a.state(1)).toMatchObject({ resolvedWinnerTeamId: a.teams.A });
+    expect((await a.state(1))?.resolvedByTie).toBeUndefined();
+    expect(await a.waiverOrder()).toEqual(["B", "C", "A"]);
+    expect((await results(a)).map((r) => r.howWon).sort()).toEqual(["onlyBid", "outbid"]);
+  });
+
+  it("two waiver wins in one run: the second uses the order after the first", async () => {
+    const a = await setupAuction({ weeklyMinutes: 60 });
+    // $10 resolves first: B wins on #1 and drops to the bottom (C, A, B).
+    await a.bid("A", 1, 10);
+    await a.bid("B", 1, 10);
+    await a.applyWaiver("B", 1);
+    // $5: C applied #2 while bidding, but wins as #1 after B moved.
+    await a.bid("A", 2, 5);
+    await a.bid("C", 2, 5);
+    await a.applyWaiver("C", 2);
+    await a.advance(HOUR);
+
+    expect(await a.state(1)).toMatchObject({
+      resolvedWinnerTeamId: a.teams.B,
+      resolvedWaiverPosition: 1,
+    });
+    expect(await a.state(2)).toMatchObject({
+      resolvedWinnerTeamId: a.teams.C,
+      resolvedWaiverPosition: 1,
+    });
+    expect(await a.waiverOrder()).toEqual(["A", "B", "C"]);
+    expect(await a.cycle(a.weeklyCycleId)).toMatchObject({
+      waiverOrderBefore: [a.teams.B, a.teams.C, a.teams.A],
+      waiverOrderAfter: [a.teams.A, a.teams.B, a.teams.C],
+    });
+  });
+
+  it("warns the commissioner when a tied team had no waiver position", async () => {
+    const a = await setupAuction({
+      weeklyMinutes: 60,
+      teams: { A: {}, B: { waiverPosition: 1 }, C: { waiverPosition: 2 } },
+    });
+    await a.bid("B", 1, 10);
+    await a.bid("A", 1, 10);
+    await a.advance(HOUR);
+
+    expect(await a.state(1)).toMatchObject({ resolvedWinnerTeamId: a.teams.B });
+    const { warnings } = await a.cycle(a.weeklyCycleId);
+    expect(warnings).toHaveLength(1);
+    expect(warnings![0]).toContain("A couldn't apply a waiver: no waiver position");
+
+    const reports = await a.owner.query(api.infinileague.auction.cycles.listRunReports, {
+      seasonId: a.seasonId,
+    });
+    expect(reports).toEqual([
+      expect.objectContaining({ waiverOrderBefore: null, waiverOrderAfter: null, warnings }),
+    ]);
   });
 });

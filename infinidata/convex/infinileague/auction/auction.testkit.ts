@@ -14,7 +14,10 @@ export const HOUR = 60 * MINUTE;
 // Fixed wall clock so createdAt/closesAt are deterministic.
 export const T0 = Date.UTC(2026, 9, 4, 17, 0, 0);
 
-type Settings = Omit<Doc<"faAuctionSettings">, "_id" | "_creationTime" | "seasonId">;
+type Settings = Omit<
+  Doc<"faAuctionSettings">,
+  "_id" | "_creationTime" | "seasonId" | "tieBreakMode"
+>;
 
 export interface TeamSpec {
   // InfiniFaab's own waiver order (seasonTeams.auctionWaiverPosition).
@@ -26,8 +29,8 @@ export interface TeamSpec {
 }
 
 export interface AuctionSetup {
-  // Teams default to A (waiver #3), B (#1), C (#2) so waiverOrder ties
-  // resolve differently from earliest-bid ties.
+  // Teams default to A (waiver #3), B (#1), C (#2), so the team that bids
+  // first isn't also the best waiver spot.
   teams?: Record<string, TeamSpec>;
   // null skips the faAuctionSettings row, so the engine's own defaults apply.
   settings?: Partial<Settings> | null;
@@ -95,7 +98,6 @@ export async function setupAuction(opts: AuctionSetup = {}) {
         minIncrement: 1,
         startingBid: 1,
         antiSnipeMinutes: 5,
-        tieBreakMode: "earliest",
         ...opts.settings,
       });
     }
@@ -121,23 +123,46 @@ export async function setupAuction(opts: AuctionSetup = {}) {
 
   // Every bid advances the clock a second first, so createdAt always
   // orders bids the way the test wrote them.
+  function teamId(team: string) {
+    const id = teams[team];
+    if (!id) throw new Error(`No team ${team} in fixture`);
+    return id;
+  }
+
   async function bid(team: string, fpid: number, maxBid: number) {
     vi.advanceTimersByTime(1000);
-    const teamId = teams[team];
-    if (!teamId) throw new Error(`No team ${team} in fixture`);
-    await owner.mutation(api.infinileague.auction.bids.placeBid, {
+    return await owner.mutation(api.infinileague.auction.bids.placeBid, {
       seasonId,
-      teamId,
+      teamId: teamId(team),
       fpid,
       maxBid,
     });
   }
 
+  async function applyWaiver(team: string, fpid: number) {
+    vi.advanceTimersByTime(1000);
+    await owner.mutation(api.infinileague.auction.bids.applyWaiver, {
+      seasonId,
+      teamId: teamId(team),
+      fpid,
+    });
+  }
+
+  async function tieStatus(team: string, fpid: number) {
+    return await owner.query(api.infinileague.auction.bids.getTieStatus, {
+      seasonId,
+      teamId: teamId(team),
+      fpid,
+    });
+  }
+
   async function cancel(team: string, fpid: number) {
     vi.advanceTimersByTime(1000);
-    const teamId = teams[team];
-    if (!teamId) throw new Error(`No team ${team} in fixture`);
-    await owner.mutation(api.infinileague.auction.bids.cancelBid, { seasonId, teamId, fpid });
+    await owner.mutation(api.infinileague.auction.bids.cancelBid, {
+      seasonId,
+      teamId: teamId(team),
+      fpid,
+    });
   }
 
   // InfiniFaab's waiver order as team letters, first to last (teams with no
@@ -172,6 +197,11 @@ export async function setupAuction(opts: AuctionSetup = {}) {
     if (!s) return null;
     const leader = Object.entries(teams).find(([, id]) => id === s.leadingTeamId)?.[0];
     return { price: s.currentPrice, leader: leader ?? null, bidCount: s.bidCount };
+  }
+
+  // Whether the leader holds it on an applied waiver.
+  async function onWaiver(fpid: number, cycleId = weeklyCycleId) {
+    return (await state(fpid, cycleId))?.leaderOnWaiver ?? false;
   }
 
   async function cycle(cycleId: Id<"faAuctionCycles">) {
@@ -213,6 +243,9 @@ export async function setupAuction(opts: AuctionSetup = {}) {
     teams,
     weeklyCycleId: weeklyCycleId as Id<"faAuctionCycles">,
     bid,
+    applyWaiver,
+    tieStatus,
+    onWaiver,
     cancel,
     waiverOrder,
     state,
