@@ -344,7 +344,7 @@ describe("mirrored", () => {
     await expect(a.bid("A", 7, 66)).rejects.toThrow("more than your $65 remaining");
   });
 
-  it("settles an award once the platform's spent catches up, without counting it twice", async () => {
+  it("settles an award once the platform catches up, never counting it twice", async () => {
     const a = await mirroredWin(15);
     await a.sync("A", 35);
     expect(await a.remaining("A")).toBe(65);
@@ -382,7 +382,7 @@ describe("mirrored", () => {
     expect(await a.mismatches()).toEqual([]);
   });
 
-  it("flags a change it can't match, keeps counting the award, and lets the commissioner settle it", async () => {
+  it("flags a change it can't match and keeps counting the award until settled", async () => {
     const a = await mirroredWin(15);
     await a.sync("A", 38); // +18, not the $15 award
     expect(await a.remaining("A")).toBe(100 - 38 - 15);

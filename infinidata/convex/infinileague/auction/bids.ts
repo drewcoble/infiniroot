@@ -32,8 +32,9 @@ const MS_PER_MINUTE = 60 * 1000;
 // can be open at once, so the cap has to look across all of them or a team
 // could pass the check independently in each and collectively over-commit.
 // A bid whose cycle already closed doesn't count - its win is already in
-// the FAAB ledger (lib/faabLedger.ts). Since the price paid is always <= the winner's own max
-// (second-price rule), summing maxes is a safe, conservative bound.
+// the FAAB ledger (lib/faabLedger.ts). Since the price paid is always <=
+// the winner's own max (second-price rule), summing maxes is a safe,
+// conservative bound.
 async function leadingMaxTotal(
   ctx: QueryCtx,
   seasonId: Id<"seasons">,

@@ -6,8 +6,9 @@ import type { AuctionSettings } from "./useAuctionSettings";
 // No timeZone field - the auction schedule always runs on Eastern Time
 // now, not a per-league setting (see convex/infinileague/auction/
 // settings.ts's AUCTION_TIME_ZONE) - updateAuctionSettings itself has no
-// such arg to send.
-export type UpdateAuctionSettingsArgs = Omit<AuctionSettings, "timeZone"> & {
+// such arg to send. No faabMode either - the setup flow sets it on its own
+// (settings.ts's setFaabMode).
+export type UpdateAuctionSettingsArgs = Omit<AuctionSettings, "timeZone" | "faabMode"> & {
   seasonId: Id<"seasons">;
 };
 
