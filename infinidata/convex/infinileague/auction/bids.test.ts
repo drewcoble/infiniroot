@@ -573,8 +573,12 @@ describe("applyWaiver", () => {
       );
     });
 
-    it("stands but doesn't win when the leader's hidden max is higher", async () => {
+    // Story 118: a normal losing bid - the leader's max answers, the price
+    // goes up to the all-in amount + $1 (capped at the leader's max), and
+    // the waiver isn't used.
+    it("against a higher hidden max: loses like any outbid, and the waiver stays free", async () => {
       const a = await setupAuction({
+        settings: { startingBid: 0 },
         teams: { A: { waiverPosition: 2 }, B: { waiverPosition: 1, faabSpent: 86 }, C: {} },
       });
       await a.bid("A", 1, 20);
@@ -586,6 +590,27 @@ describe("applyWaiver", () => {
       });
       expect(await a.board(1)).toEqual({ price: 15, leader: "A", bidCount: 3 });
       expect(await a.onWaiver(1)).toBe(false);
+      expect(await a.tieStatus("B", 1)).toBeNull();
+
+      // Still free: B can apply it on another tie.
+      await a.bid("C", 2, 0);
+      await a.bid("B", 2, 0);
+      await a.applyWaiver("B", 2);
+      expect(await a.board(2)).toMatchObject({ leader: "B" });
+    });
+
+    it("against a hidden max $1 above: the price stops at the leader's max", async () => {
+      const a = await setupAuction({
+        settings: { startingBid: 0 },
+        teams: { A: { waiverPosition: 2 }, B: { waiverPosition: 1, faabSpent: 86 }, C: {} },
+      });
+      await a.bid("A", 1, 15);
+      await a.bid("C", 1, 13); // A leads at $14, max $15
+      expect(await a.matchAndApplyWaiver("B", 1, 14)).toMatchObject({
+        leading: false,
+        waiverApplied: false,
+      });
+      expect(await a.board(1)).toEqual({ price: 15, leader: "A", bidCount: 3 });
     });
 
     it("extends the close like any challenger's bid", async () => {
