@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import { mutation, query } from "../../_generated/server";
 import type { Doc } from "../../_generated/dataModel";
 import { requireSeasonOwner, requireSeasonParticipant } from "../../lib/access";
+import { DEFAULT_FAAB_MODE, type FaabMode } from "../../lib/faabLedger";
 import { BID_RULE_DEFAULTS } from "./ranking";
 import { seedWaiverOrderIfUnset } from "./waiverOrder";
 
@@ -26,6 +27,7 @@ const DEFAULT_SETTINGS = {
   timeZone: AUCTION_TIME_ZONE,
   ...BID_RULE_DEFAULTS,
   dropDelayDays: 1,
+  faabMode: DEFAULT_FAAB_MODE,
 };
 
 type AuctionSettingsPayload = Omit<
@@ -36,13 +38,14 @@ type AuctionSettingsPayload = Omit<
   | "dropCycleDurationHours"
   | "dropDelayDays"
   | "tieBreakMode"
-> & { dropDelayDays: number };
+  | "faabMode"
+> & { dropDelayDays: number; faabMode: FaabMode };
 
 // Any participant can read the settings (they need the close time and bid
 // steps on the board), but only the commissioner can change them.
-// dropDelayDays is normalized to a concrete number here (added after launch
-// as v.optional, see schema.ts) so no caller has to repeat the `?? 1`
-// fallback.
+// dropDelayDays and faabMode are normalized to concrete values here (both
+// added after launch as v.optional, see schema.ts) so no caller has to
+// repeat the fallback.
 export const getAuctionSettings = query({
   args: { seasonId: v.id("seasons") },
   handler: async (ctx, args): Promise<AuctionSettingsPayload> => {
@@ -63,6 +66,7 @@ export const getAuctionSettings = query({
       startingBid: existing.startingBid,
       antiSnipeMinutes: existing.antiSnipeMinutes,
       dropDelayDays: existing.dropDelayDays ?? DEFAULT_SETTINGS.dropDelayDays,
+      faabMode: existing.faabMode ?? DEFAULT_SETTINGS.faabMode,
     };
   },
 });
@@ -131,5 +135,35 @@ export const setAuctionEnabled = mutation({
       });
     }
     if (args.enabled) await seedWaiverOrderIfUnset(ctx, args.seasonId);
+  },
+});
+
+// The league's FAAB mode (lib/faabLedger.ts): "infinifaab" when InfiniFaab's
+// ledger is the only record of FAAB spent (platform FAAB off), "mirrored"
+// when the platform keeps it too. Set by the setup flow from the settings
+// check - no Settings control of its own. Seeds the rest of the row from
+// DEFAULT_SETTINGS the first time, like setAuctionEnabled. Awards from
+// before a switch to "mirrored" were never on the platform's books, so
+// they stop counting (see computeRemainingFaab).
+export const setFaabMode = mutation({
+  args: {
+    seasonId: v.id("seasons"),
+    faabMode: v.union(v.literal("infinifaab"), v.literal("mirrored")),
+  },
+  handler: async (ctx, args): Promise<void> => {
+    await requireSeasonOwner(ctx, args.seasonId);
+    const existing = await ctx.db
+      .query("faAuctionSettings")
+      .withIndex("by_season", (q) => q.eq("seasonId", args.seasonId))
+      .unique();
+    if (existing) {
+      await ctx.db.patch(existing._id, { faabMode: args.faabMode });
+    } else {
+      await ctx.db.insert("faAuctionSettings", {
+        seasonId: args.seasonId,
+        ...DEFAULT_SETTINGS,
+        faabMode: args.faabMode,
+      });
+    }
   },
 });

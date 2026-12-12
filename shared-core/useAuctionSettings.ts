@@ -1,6 +1,7 @@
 import { useConvexAuth, useQuery } from "convex/react";
 import type { GenericId as Id } from "convex/values";
 import { api } from "@infinidata/api";
+import type { FaabMode } from "./useFaabLedger";
 
 // Mirrors convex/infinileague/auction/settings.ts's stored/default shape.
 export interface AuctionSettings {
@@ -13,6 +14,7 @@ export interface AuctionSettings {
   startingBid: number;
   antiSnipeMinutes: number;
   dropDelayDays: number;
+  faabMode: FaabMode;
 }
 
 // Any season participant can read these (close time and bid steps for the

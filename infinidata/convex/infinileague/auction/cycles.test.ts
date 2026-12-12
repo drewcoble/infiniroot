@@ -123,7 +123,7 @@ describe("closeCycle", () => {
     await expect(a.bid("A", 1, 20)).rejects.toThrow("isn't currently up for bid");
   });
 
-  it("doesn't touch team FAAB (platform sync owns faabSpent)", async () => {
+  it("doesn't touch team.faabSpent (platform sync owns it; wins go to the ledger)", async () => {
     const a = await setupAuction({ weeklyMinutes: 60 });
     await a.bid("A", 1, 20);
     await a.advance(HOUR);

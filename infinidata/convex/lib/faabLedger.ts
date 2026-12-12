@@ -1,0 +1,199 @@
+import type { MutationCtx, QueryCtx } from "../_generated/server";
+import type { Doc, Id } from "../_generated/dataModel";
+
+/**
+ * InfiniFaab's FAAB ledger math (schema.ts's faAuctionLedger). A team's
+ * remaining FAAB depends on the league's FAAB mode (faAuctionSettings.
+ * faabMode):
+ *
+ * - "infinifaab" (platform FAAB off - the Yahoo default): the ledger is the
+ *   only record. Remaining = budget (or the team's override) + every ledger
+ *   amount: awards (negative), commissioner adjustments and FAAB trades.
+ *   The platform's spent is ignored.
+ * - "mirrored" (the platform keeps FAAB too): the platform's spent is the
+ *   record, and the ledger covers only what it hasn't caught up to yet.
+ *   Remaining = budget - platform spent - awards still pending on the
+ *   platform + commissioner adjustments. A platform sync settles pending
+ *   awards once its spent covers them (reconcilePlatformSpend), so none is
+ *   counted twice; trades are the platform's to track here.
+ *
+ * Either way a win lowers remaining FAAB the moment its run closes, so the
+ * same dollars can't be bid again in the next run.
+ */
+
+export type FaabMode = "infinifaab" | "mirrored";
+
+export const DEFAULT_FAAB_MODE: FaabMode = "infinifaab";
+
+type LedgerAmount = Pick<Doc<"faAuctionLedger">, "kind" | "amount" | "platformStatus">;
+
+export function computeRemainingFaab(input: {
+  mode: FaabMode;
+  budget: number;
+  platformSpent: number;
+  entries: LedgerAmount[];
+}): number {
+  let remaining = input.budget;
+  if (input.mode === "mirrored") remaining -= input.platformSpent;
+  for (const entry of input.entries) {
+    if (input.mode === "infinifaab" || countsWhileMirrored(entry)) remaining += entry.amount;
+  }
+  return remaining;
+}
+
+// Mirrored: adjustments always count; an award only while it's pending on
+// the platform. One written before the league mirrored (no platformStatus)
+// was never the platform's to catch up to.
+function countsWhileMirrored(entry: LedgerAmount): boolean {
+  if (entry.kind === "adjustment") return true;
+  if (entry.kind === "award") return entry.platformStatus === "pending";
+  return false;
+}
+
+// The largest set of pending awards the exact-match search tries; past it,
+// only the oldest are considered. 2^16 subsets is still cheap.
+const MAX_MATCH_AWARDS = 16;
+
+// Which pending awards (oldest first) a rise in the platform's spent paid
+// for: a set whose prices add up to the rise exactly - the oldest awards
+// first when there's a choice. Null when no set matches (or the spent went
+// down), which is a mismatch: nothing settles, so the awards keep counting
+// and the team can't spend money it may not have.
+export function matchPlatformSpend<T extends { price: number }>(
+  rise: number,
+  pending: T[],
+): T[] | null {
+  if (rise <= 0) return rise === 0 ? [] : null;
+
+  let prefixTotal = 0;
+  for (let i = 0; i < pending.length; i++) {
+    prefixTotal += pending[i]!.price;
+    if (prefixTotal === rise) return pending.slice(0, i + 1);
+    if (prefixTotal > rise) break;
+  }
+
+  // Awards entered on the platform out of order. Masks count up, and bit i
+  // is the i-th oldest award, so sets of older awards are tried first.
+  const candidates = pending.slice(0, MAX_MATCH_AWARDS);
+  for (let mask = 1; mask < 1 << candidates.length; mask++) {
+    let total = 0;
+    for (let i = 0; i < candidates.length; i++) {
+      if (mask & (1 << i)) total += candidates[i]!.price;
+    }
+    if (total === rise) return candidates.filter((_, i) => mask & (1 << i));
+  }
+  return null;
+}
+
+export async function readFaabMode(
+  ctx: QueryCtx,
+  seasonId: Id<"seasons">,
+): Promise<FaabMode> {
+  const settings = await ctx.db
+    .query("faAuctionSettings")
+    .withIndex("by_season", (q) => q.eq("seasonId", seasonId))
+    .unique();
+  return settings?.faabMode ?? DEFAULT_FAAB_MODE;
+}
+
+// One team's ledger, oldest first.
+export async function listTeamLedger(
+  ctx: QueryCtx,
+  seasonId: Id<"seasons">,
+  teamId: Id<"seasonTeams">,
+): Promise<Doc<"faAuctionLedger">[]> {
+  return await ctx.db
+    .query("faAuctionLedger")
+    .withIndex("by_season_team", (q) => q.eq("seasonId", seasonId).eq("teamId", teamId))
+    .collect();
+}
+
+export function teamBudget(season: Doc<"seasons">, team: Doc<"seasonTeams">): number {
+  return team.faabBudgetOverride ?? season.faabBudget ?? 0;
+}
+
+// A team's remaining FAAB from its ledger - what placeBid's cap and the
+// Dashboard both start from. Never counts open bids.
+export async function teamRemainingFaab(
+  ctx: QueryCtx,
+  season: Doc<"seasons">,
+  team: Doc<"seasonTeams">,
+  mode: FaabMode,
+): Promise<number> {
+  return computeRemainingFaab({
+    mode,
+    budget: teamBudget(season, team),
+    platformSpent: team.faabSpent ?? 0,
+    entries: await listTeamLedger(ctx, season._id, team._id),
+  });
+}
+
+// Writes the ledger entry for one win, at the price paid. While mirrored,
+// it waits on the platform ("pending") - except a $0 win, which the
+// platform's spent never shows.
+export async function recordAward(
+  ctx: MutationCtx,
+  args: {
+    cycle: Doc<"faAuctionCycles">;
+    teamId: Id<"seasonTeams">;
+    fpid: number;
+    price: number;
+    mode: FaabMode;
+    now: number;
+  },
+): Promise<void> {
+  const mirrored = args.mode === "mirrored";
+  await ctx.db.insert("faAuctionLedger", {
+    seasonId: args.cycle.seasonId,
+    teamId: args.teamId,
+    kind: "award",
+    // 0 - price, not -price, so a $0 win isn't stored as -0.
+    amount: 0 - args.price,
+    createdAt: args.now,
+    fpid: args.fpid,
+    cycleId: args.cycle._id,
+    cycleType: args.cycle.type ?? "weekly",
+    ...(mirrored && args.price > 0 ? { platformStatus: "pending" as const } : {}),
+    ...(mirrored && args.price === 0
+      ? { platformStatus: "settled" as const, settledAt: args.now }
+      : {}),
+  });
+}
+
+// Called by every provider roster sync (rosterSync.ts's
+// replaceRosterForTeam) before it stores the platform's new spent: when the
+// league mirrors FAAB, settles the pending awards the change covers, or
+// flags the change to the commissioner when it can't be explained. A
+// team's first sync (no stored spent yet) with nothing pending just sets
+// the starting point.
+export async function reconcilePlatformSpend(
+  ctx: MutationCtx,
+  team: Doc<"seasonTeams">,
+  platformSpent: number,
+  now: number,
+): Promise<void> {
+  const before = team.faabSpent ?? 0;
+  if (platformSpent === before) return;
+  if ((await readFaabMode(ctx, team.seasonId)) !== "mirrored") return;
+
+  const pending = (await listTeamLedger(ctx, team.seasonId, team._id))
+    .filter((entry) => entry.kind === "award" && entry.platformStatus === "pending")
+    .map((entry) => ({ entry, price: -entry.amount }));
+  if (team.faabSpent === undefined && pending.length === 0) return;
+
+  const matched = matchPlatformSpend(platformSpent - before, pending);
+  if (matched) {
+    for (const { entry } of matched) {
+      await ctx.db.patch(entry._id, { platformStatus: "settled", settledAt: now });
+    }
+    return;
+  }
+  await ctx.db.insert("faAuctionFaabMismatches", {
+    seasonId: team.seasonId,
+    teamId: team._id,
+    platformSpentBefore: before,
+    platformSpentAfter: platformSpent,
+    pendingTotal: pending.reduce((sum, { price }) => sum + price, 0),
+    createdAt: now,
+  });
+}

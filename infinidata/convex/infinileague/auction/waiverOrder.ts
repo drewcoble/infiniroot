@@ -92,7 +92,7 @@ export async function moveToBottom(
   return ordered;
 }
 
-function providerName(season: Doc<"seasons">): string | null {
+export function providerName(season: Doc<"seasons">): string | null {
   if (season.yahooLeagueKey) return "Yahoo";
   if (season.sleeperLeagueId) return "Sleeper";
   if (season.espnLeagueId) return "ESPN";

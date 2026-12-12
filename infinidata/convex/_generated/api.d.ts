@@ -71,6 +71,7 @@ import type * as infinileague_auction_cycles from "../infinileague/auction/cycle
 import type * as infinileague_auction_drops from "../infinileague/auction/drops.js";
 import type * as infinileague_auction_eligibility from "../infinileague/auction/eligibility.js";
 import type * as infinileague_auction_invites from "../infinileague/auction/invites.js";
+import type * as infinileague_auction_ledger from "../infinileague/auction/ledger.js";
 import type * as infinileague_auction_participant from "../infinileague/auction/participant.js";
 import type * as infinileague_auction_players from "../infinileague/auction/players.js";
 import type * as infinileague_auction_ranking from "../infinileague/auction/ranking.js";
@@ -121,6 +122,7 @@ import type * as lib_email from "../lib/email.js";
 import type * as lib_entitlements from "../lib/entitlements.js";
 import type * as lib_env from "../lib/env.js";
 import type * as lib_faab from "../lib/faab.js";
+import type * as lib_faabLedger from "../lib/faabLedger.js";
 import type * as lib_leagueShape from "../lib/leagueShape.js";
 import type * as lib_liveGames from "../lib/liveGames.js";
 import type * as lib_matchupCalibration from "../lib/matchupCalibration.js";
@@ -251,6 +253,7 @@ declare const fullApi: ApiFromModules<{
   "infinileague/auction/drops": typeof infinileague_auction_drops;
   "infinileague/auction/eligibility": typeof infinileague_auction_eligibility;
   "infinileague/auction/invites": typeof infinileague_auction_invites;
+  "infinileague/auction/ledger": typeof infinileague_auction_ledger;
   "infinileague/auction/participant": typeof infinileague_auction_participant;
   "infinileague/auction/players": typeof infinileague_auction_players;
   "infinileague/auction/ranking": typeof infinileague_auction_ranking;
@@ -301,6 +304,7 @@ declare const fullApi: ApiFromModules<{
   "lib/entitlements": typeof lib_entitlements;
   "lib/env": typeof lib_env;
   "lib/faab": typeof lib_faab;
+  "lib/faabLedger": typeof lib_faabLedger;
   "lib/leagueShape": typeof lib_leagueShape;
   "lib/liveGames": typeof lib_liveGames;
   "lib/matchupCalibration": typeof lib_matchupCalibration;

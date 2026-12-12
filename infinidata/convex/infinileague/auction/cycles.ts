@@ -3,14 +3,17 @@ import { internalMutation, mutation, query, MutationCtx } from "../../_generated
 import { internal } from "../../_generated/api";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { requireSeasonOwner, requireSeasonParticipant } from "../../lib/access";
+import { readFaabMode, recordAward } from "../../lib/faabLedger";
 import { nextWeeklyOccurrence } from "../../lib/timezone";
 import { isFpidEligible } from "./eligibility";
 import { listBidsForPlayer, loadWaiverPositions, rankBids, rerankOpenAuctions } from "./ranking";
 import { auctionOrder, moveToBottom, seedWaiverOrderIfUnset } from "./waiverOrder";
 
-// Freezes resolved*  on every faAuctionState row in the cycle and marks it
-// closed - no roster writes (this is a coordination tool, not a source of
-// truth for rosters - see AUCTION_PLAN). Re-checks eligibility (see
+// Freezes resolved*  on every faAuctionState row in the cycle, writes each
+// win to the FAAB ledger (so the winner's remaining FAAB drops before the
+// next run - lib/faabLedger.ts) and marks it closed - no roster writes
+// (this is a coordination tool, not a source of truth for rosters - see
+// AUCTION_PLAN). Re-checks eligibility (see
 // eligibility.ts) right before freezing each winner, now passing the cycle
 // itself so a locked player's looser "just unrostered" rule applies instead
 // of the weekly cycle's kickoff gate: if a player
@@ -50,6 +53,7 @@ async function closeCycleHandler(
   const orderBefore = auctionOrder(teams).map((t) => t._id);
   let orderAfter: Id<"seasonTeams">[] | null = null;
   const warnings: string[] = [];
+  const faabMode = await readFaabMode(ctx, season._id);
 
   for (const state of stateRows) {
     const stillEligible = await isFpidEligible(ctx, season, cycle, state.fpid);
@@ -73,6 +77,14 @@ async function closeCycleHandler(
               ...(waiverPosition !== undefined ? { resolvedWaiverPosition: waiverPosition } : {}),
             }
           : {}),
+      });
+      await recordAward(ctx, {
+        cycle,
+        teamId: winner.teamId,
+        fpid: state.fpid,
+        price: state.currentPrice,
+        mode: faabMode,
+        now,
       });
 
       // A tied team with no waiver position never had the option to apply
