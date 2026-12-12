@@ -16,8 +16,8 @@ const STEPS: Array<[string, string]> = [
     "With a raise, or with their own waiver if their spot is ahead of yours.",
   ],
   [
-    "One waiver per cycle",
-    "It stays on that player. Outbid: use it on another. Win: you drop to the bottom of the waiver order.",
+    "One waiver at a time",
+    "It goes on one winning bid, in any run, and stays there. Outbid: use it on another player. Win: you drop to the bottom of the waiver order.",
   ],
 ];
 

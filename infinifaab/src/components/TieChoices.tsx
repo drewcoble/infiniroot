@@ -145,7 +145,7 @@ export function ConfirmWaiver({
   const rows: Array<[string, string]> = [];
   if (c.matchBid) rows.push(["Your max bid", `${price}, all your free FAAB`]);
   rows.push(
-    ["Your waiver spot", `${spot(c.myWaiverPosition)}, used here this cycle`],
+    ["Your waiver spot", `${spot(c.myWaiverPosition)}, held here while you lead`],
     [
       `${c.rivalTeamName} can answer with`,
       c.rivalCanAnswerWithWaiver
@@ -185,7 +185,7 @@ export function ConfirmWaiver({
         ))}
       </Stack>
       <Text size="xs" c="dimmed">
-        You get one waiver per cycle, on one winning bid. It can't be moved later.
+        You have one waiver, on one winning bid at a time in any run. It can't be moved later.
         {c.matchBid ? " Your bid is locked in, like any bid over $0." : ""}
       </Text>
       <Group justify="flex-end">

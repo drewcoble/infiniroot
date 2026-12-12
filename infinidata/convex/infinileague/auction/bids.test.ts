@@ -364,7 +364,66 @@ describe("applyWaiver", () => {
     await expect(a.applyWaiver("A", 1)).rejects.toThrow("is ahead of yours");
   });
 
-  it("one waiver per team per cycle: a second tie can't use it", async () => {
+  // Story 118: one waiver per team, on one winning auction at a time,
+  // across every open run.
+  it("is refused in a daily run while on a winning weekly auction", async () => {
+    const a = await setupAuction({ waiverFpids: [1] });
+    const daily = await a.openDailyCycle([7], 120);
+    await a.bid("A", 1, 10);
+    await a.bid("B", 1, 10);
+    await a.applyWaiver("B", 1); // weekly
+    await a.bid("A", 7, 5);
+    await a.bid("B", 7, 5);
+    expect(await a.tieStatus("B", 7)).toMatchObject({
+      canApplyWaiver: false,
+      blockedReason: "usedElsewhere",
+      waiverHeldOn: { fpid: 1 },
+    });
+    await expect(a.applyWaiver("B", 7)).rejects.toThrow("Waivers can't be moved");
+    expect(await a.board(7, daily)).toMatchObject({ leader: "A" });
+  });
+
+  it("is refused in the weekly run while on a winning daily auction", async () => {
+    const a = await setupAuction({ waiverFpids: [1] });
+    const daily = await a.openDailyCycle([7], 120);
+    await a.bid("A", 7, 5);
+    await a.bid("B", 7, 5);
+    await a.applyWaiver("B", 7); // daily
+    expect(await a.board(7, daily)).toMatchObject({ leader: "B" });
+    await a.bid("A", 1, 10);
+    await a.bid("B", 1, 10);
+    await expect(a.applyWaiver("B", 1)).rejects.toThrow("Waivers can't be moved");
+    expect(await a.board(1)).toMatchObject({ leader: "A" });
+  });
+
+  it("freed in one run when outbid, it can go to another run", async () => {
+    const a = await setupAuction({ waiverFpids: [1] });
+    const daily = await a.openDailyCycle([7], 120);
+    await a.bid("A", 7, 5);
+    await a.bid("B", 7, 5);
+    await a.applyWaiver("B", 7); // daily
+    await a.bid("C", 7, 6); // B outbid there
+    await a.bid("A", 1, 10);
+    await a.bid("B", 1, 10);
+    await a.applyWaiver("B", 1); // weekly
+    expect(await a.board(1)).toMatchObject({ leader: "B" });
+    expect(await a.board(7, daily)).toMatchObject({ leader: "C" });
+  });
+
+  it("is freed when its run closes", async () => {
+    const a = await setupAuction({ waiverFpids: [1] });
+    await a.openDailyCycle([7], 30);
+    await a.bid("A", 7, 5);
+    await a.bid("B", 7, 5);
+    await a.applyWaiver("B", 7);
+    await a.advance(30 * MINUTE); // daily closes: B wins on waiver
+    await a.bid("A", 1, 10);
+    await a.bid("B", 1, 10);
+    await a.applyWaiver("B", 1);
+    expect(await a.board(1)).toMatchObject({ leader: "B" });
+  });
+
+  it("one waiver at a time: a second tie in the same run can't use it", async () => {
     const a = await setupAuction();
     await a.bid("A", 1, 10);
     await a.bid("A", 2, 5);
@@ -488,7 +547,29 @@ describe("applyWaiver", () => {
       // B's available FAAB: $74 - $40 - $20 = $14.
       expect(await a.allInOption("B", 1)).toBeNull();
       await expect(a.matchAndApplyWaiver("B", 1, 14)).rejects.toThrow(
-        "already on a winning bid this cycle",
+        "already on a winning bid",
+      );
+    });
+
+    it("is refused while the team's waiver is on a winning auction in another run", async () => {
+      const a = await setupAuction({
+        waiverFpids: [1],
+        teams: {
+          A: { waiverPosition: 2 },
+          B: { waiverPosition: 1, faabSpent: 66 },
+          C: { waiverPosition: 3 },
+        },
+      });
+      const daily = await a.openDailyCycle([7], 120);
+      await a.bid("C", 7, 20);
+      await a.bid("B", 7, 20);
+      await a.applyWaiver("B", 7); // daily, $20 of B's $34
+      expect(await a.board(7, daily)).toMatchObject({ leader: "B" });
+      await a.bid("A", 1, 14);
+      await a.bid("C", 1, 13); // weekly winning bid $14 = B's available FAAB
+      expect(await a.allInOption("B", 1)).toBeNull();
+      await expect(a.matchAndApplyWaiver("B", 1, 14)).rejects.toThrow(
+        "already on a winning bid",
       );
     });
 

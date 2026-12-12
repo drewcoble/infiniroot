@@ -1463,8 +1463,8 @@ export default defineSchema({
     // Set when the team applied its waiver spot to this auction (bids.ts's
     // applyWaiver): at an equal max, an applied waiver beats none, and the
     // better spot beats a worse one. Cleared the moment the bid stops
-    // leading, which frees the team's one waiver per cycle for another
-    // player.
+    // leading, which frees the team's one waiver (one winning auction at a
+    // time, across every open run) for another player.
     waiverAppliedAt: v.optional(v.number()),
   })
     .index("by_cycle_fpid_team", ["cycleId", "fpid", "teamId"])

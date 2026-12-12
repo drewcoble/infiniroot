@@ -140,18 +140,28 @@ async function availableFaab(
   return remaining - (await leadingMaxTotal(ctx, season._id, teamId, { cycleId, fpid }));
 }
 
-// The team's bid in this cycle that holds its waiver, if any. A waiver is
-// cleared the moment its bid stops leading, so this is always a winning bid.
+// The team's bid that holds its waiver, in ANY open run this season (weekly
+// and daily alike) - a team has one waiver, on one winning auction at a
+// time. A waiver is cleared the moment its bid stops leading, so this is
+// always a winning bid; one left on a closed run's bid doesn't count.
+// `except` leaves out the auction being asked about.
 async function findHeldWaiver(
   ctx: QueryCtx,
-  cycleId: Id<"faAuctionCycles">,
+  seasonId: Id<"seasons">,
   teamId: Id<"seasonTeams">,
+  except?: { cycleId: Id<"faAuctionCycles">; fpid: number },
 ): Promise<Doc<"faAuctionBids"> | null> {
   const bids = await ctx.db
     .query("faAuctionBids")
-    .withIndex("by_cycle_team", (q) => q.eq("cycleId", cycleId).eq("teamId", teamId))
+    .withIndex("by_season_team", (q) => q.eq("seasonId", seasonId).eq("teamId", teamId))
     .collect();
-  return bids.find((bid) => bid.waiverAppliedAt !== undefined) ?? null;
+  for (const bid of bids) {
+    if (bid.waiverAppliedAt === undefined) continue;
+    if (except && bid.cycleId === except.cycleId && bid.fpid === except.fpid) continue;
+    const bidCycle = await ctx.db.get(bid.cycleId);
+    if (bidCycle?.status === "open") return bid;
+  }
+  return null;
 }
 
 export interface PlaceBidResult {
@@ -256,8 +266,8 @@ async function placeBidHandler(
         "Your team has no waiver position yet. Ask your commissioner to set the waiver order.",
       );
     }
-    if (await findHeldWaiver(ctx, cycle._id, args.teamId)) {
-      throw new Error("Your waiver is already on a winning bid this cycle.");
+    if (await findHeldWaiver(ctx, args.seasonId, args.teamId)) {
+      throw new Error("Your waiver is already on a winning bid.");
     }
   } else if (!alreadyLeading) {
     // The $1 rule: anyone but the leader must clear the visible price by
@@ -349,7 +359,7 @@ export interface AllInOption {
 // Whether the bid sheet offers Match and apply waiver #N on this player:
 // the team isn't leading, the current winning bid equals its available FAAB
 // exactly, it has a waiver spot, and its waiver isn't already on a winning
-// bid this cycle. Null otherwise.
+// bid in any open run. Null otherwise.
 export const getAllInOption = query({
   args: { seasonId: v.id("seasons"), teamId: v.id("seasonTeams"), fpid: v.number() },
   handler: async (ctx, args): Promise<AllInOption | null> => {
@@ -376,7 +386,7 @@ export const getAllInOption = query({
 
     const positions = await loadWaiverPositions(ctx, args.seasonId);
     const myPosition = positions.get(args.teamId);
-    if (myPosition === undefined || (await findHeldWaiver(ctx, cycle._id, args.teamId))) {
+    if (myPosition === undefined || (await findHeldWaiver(ctx, args.seasonId, args.teamId))) {
       return null;
     }
     const leaderPosition = positions.get(state.leadingTeamId) ?? null;
@@ -398,9 +408,10 @@ export const getAllInOption = query({
 // Puts the team's waiver spot on an auction where it matched the leader's
 // max but isn't winning - it then leads at the same price. Allowed when the
 // leader has no waiver applied, or when the team's spot is ahead of the
-// leader's applied one. One applied waiver per team per cycle, on one
-// winning auction: it can't be moved (that would be the same as lowering a
-// max), and it frees up only when the team is outbid there. Counts as a new
+// leader's applied one. A team has one waiver, on one winning auction at a
+// time across every open run: it can't be moved (that would be the same as
+// lowering a max), and it frees up only when the team is outbid there - for
+// any open run. Counts as a new
 // bid, so it re-runs the FAAB check and extends the close like a
 // challenger's bid. The confirm step lives in the bid sheet.
 export const applyWaiver = mutation({
@@ -431,7 +442,7 @@ export const applyWaiver = mutation({
     }
     if (status.blockedReason === "usedElsewhere") {
       throw new Error(
-        `Your waiver is already applied to ${status.waiverHeldOn?.playerName ?? "another player"} this cycle. Waivers can't be moved.`,
+        `Your waiver is already on ${status.waiverHeldOn?.playerName ?? "another player"}, where you're winning. Waivers can't be moved.`,
       );
     }
     if (status.blockedReason === "spotBehind") {
@@ -494,7 +505,7 @@ export interface TieStatus {
   rivalOnWaiver: boolean;
   myWaiverPosition: number | null;
   myWaiverApplied: boolean;
-  // Your waiver is applied to another auction this cycle.
+  // Your waiver is on another winning auction, in any open run.
   waiverHeldOn: { fpid: number; playerName: string } | null;
   // Not winning: Apply waiver #N would take the lead.
   canApplyWaiver: boolean;
@@ -527,11 +538,7 @@ async function computeTieStatus(
   const rivalPosition = waiverPositions.get(rival.teamId) ?? null;
 
   let waiverHeldOn: TieStatus["waiverHeldOn"] = null;
-  const myCycleBids = await ctx.db
-    .query("faAuctionBids")
-    .withIndex("by_cycle_team", (q) => q.eq("cycleId", cycle._id).eq("teamId", teamId))
-    .collect();
-  const held = myCycleBids.find((bid) => bid.waiverAppliedAt !== undefined && bid.fpid !== fpid);
+  const held = await findHeldWaiver(ctx, cycle.seasonId, teamId, { cycleId: cycle._id, fpid });
   if (held) {
     const player = await ctx.db
       .query("players")

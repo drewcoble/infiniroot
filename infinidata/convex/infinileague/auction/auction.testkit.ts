@@ -244,6 +244,31 @@ export async function setupAuction(opts: AuctionSetup = {}) {
     );
   }
 
+  // A daily run for dropped players (drops.ts), with its locked players.
+  async function openDailyCycle(fpids: number[], minutes: number) {
+    return await t.run(async (ctx) => {
+      const closesAt = Date.now() + minutes * MINUTE;
+      const cycleId = await ctx.db.insert("faAuctionCycles", {
+        seasonId,
+        type: "daily",
+        runDate: new Date(closesAt).toISOString().slice(0, 10),
+        opensAt: Date.now(),
+        closesAt,
+        status: "open",
+      });
+      for (const fpid of fpids) {
+        await ctx.db.insert("faAuctionFpidCycles", { seasonId, fpid, cycleId });
+      }
+      const jobId = await ctx.scheduler.runAt(
+        closesAt,
+        internal.infinileague.auction.cycles.closeCycle,
+        { cycleId },
+      );
+      await ctx.db.patch(cycleId, { closeJobId: jobId });
+      return cycleId;
+    });
+  }
+
   // Advances the fake clock and lets any close jobs that came due run.
   async function advance(ms: number) {
     vi.advanceTimersByTime(ms);
@@ -273,6 +298,7 @@ export async function setupAuction(opts: AuctionSetup = {}) {
     cycle,
     scheduledJob,
     openManualCycle,
+    openDailyCycle,
     advance,
     closeNow,
   };
