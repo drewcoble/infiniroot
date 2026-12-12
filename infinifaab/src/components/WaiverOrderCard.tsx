@@ -86,7 +86,7 @@ export function WaiverOrderCard({ seasonId, isCommissioner }: WaiverOrderCardPro
       <Stack gap="sm">
         <Title order={5}>Waiver order</Title>
         <Text size="sm" c="dimmed">
-          Breaks ties. The team that wins a tie moves to the bottom.
+          Your spot to apply in a tie. A win on waiver moves you to the bottom.
         </Text>
         <Stack gap={4}>
           {rows.map((row, index) => (

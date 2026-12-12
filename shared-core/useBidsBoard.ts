@@ -2,6 +2,7 @@ import { useConvexAuth, useQuery } from "convex/react";
 import type { GenericId as Id } from "convex/values";
 import { api } from "@infinidata/api";
 import type { CycleType } from "./CycleType";
+import type { TieStatus } from "./useTieStatus";
 
 // Mirrors convex/infinileague/auction/bids.ts's BidBoardRow - extends
 // PlayerDisplayInfo so this satisfies @shared/PlayerCard's PlayerCardRow
@@ -23,9 +24,11 @@ export interface BidBoardRow {
   currentPrice: number;
   leadingTeamName: string | null;
   bidCount: number;
+  onWaiver: boolean;
   myMaxBid: number | null;
   myTeamId: string | null;
   myTeamName: string | null;
+  myTie: TieStatus | null;
   category: "winning" | "outbid" | "other";
 }
 

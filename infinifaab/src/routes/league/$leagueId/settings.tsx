@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import type { GenericId as Id } from "convex/values";
 import {
   Alert,
+  Anchor,
   Button,
   Card,
   Center,
@@ -19,6 +20,7 @@ import {
 import { Check, Copy } from "lucide-react";
 import { EditableNumberStepper } from "@shared/NumberStepper";
 import { getErrorMessage } from "@shared/errors";
+import { HowTiesWork } from "../../../components/HowTiesWork";
 import { WaiverOrderCard } from "../../../components/WaiverOrderCard";
 import { copyToClipboard } from "../../../lib/clipboard";
 import { useAuctionSettings, type AuctionSettings } from "@shared-core/useAuctionSettings";
@@ -43,11 +45,6 @@ const WEEKDAY_OPTIONS = [
   { value: "6", label: "Saturday" },
 ];
 
-const TIE_BREAK_OPTIONS = [
-  { value: "waiverOrder", label: "Waiver order" },
-  { value: "earliest", label: "First bid wins" },
-];
-
 function SettingsTab() {
   const { leagueId } = Route.useParams();
   const seasonId = leagueId as Id<"seasons">;
@@ -66,6 +63,7 @@ function SettingsTab() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [howTiesOpen, setHowTiesOpen] = useState(false);
 
   useEffect(() => {
     if (settings && !form) setForm(settings);
@@ -98,7 +96,6 @@ function SettingsTab() {
         minIncrement: form.minIncrement,
         startingBid: form.startingBid,
         antiSnipeMinutes: form.antiSnipeMinutes,
-        tieBreakMode: form.tieBreakMode,
         dropDelayDays: form.dropDelayDays,
       });
       setSaved(true);
@@ -237,17 +234,12 @@ function SettingsTab() {
               />
             </Stack>
           </Group>
-          <Select
-            label="Tiebreak rule"
-            description="Who wins when two teams bid the same max"
-            data={TIE_BREAK_OPTIONS}
-            value={form.tieBreakMode}
-            disabled={!isCommissioner}
-            onChange={(value) =>
-              (value === "earliest" || value === "waiverOrder") &&
-              setForm({ ...form, tieBreakMode: value })
-            }
-          />
+          <Group gap={6}>
+            <Text size="sm">Ties: first bid wins, with a waiver option.</Text>
+            <Anchor component="button" type="button" size="sm" onClick={() => setHowTiesOpen(true)}>
+              How ties work
+            </Anchor>
+          </Group>
           <Stack gap={4}>
             <Text size="sm" fw={500}>
               Days until a dropped player is up for bid
@@ -293,6 +285,7 @@ function SettingsTab() {
       </Card>
 
       <WaiverOrderCard seasonId={seasonId} isCommissioner={isCommissioner} />
+      <HowTiesWork opened={howTiesOpen} onClose={() => setHowTiesOpen(false)} />
 
       {isCommissioner && (
         <Card padding="md" radius="md">

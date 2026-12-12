@@ -68,6 +68,8 @@ function BidsTab() {
       name: row.name,
       initialAmount,
       ...(row.myMaxBid === 0 && row.myTeamId ? { cancelableTeamId: row.myTeamId } : {}),
+      // A tie you're losing opens on Increase bid / Apply waiver.
+      ...(row.myTie && !row.myTie.leading && row.myTeamId ? { tieTeamId: row.myTeamId } : {}),
     });
   };
 
@@ -86,8 +88,15 @@ function BidsTab() {
               <span className={glass.sectionLabel}>{title}</span>
               {sectionRows.map((row) => {
                 const cycleLabel = CYCLE_TYPE_LABEL[row.cycleType];
+                const tie = row.myTie;
                 const note = [
-                  row.leadingTeamName ? `${row.leadingTeamName} leads` : null,
+                  row.leadingTeamName
+                    ? `${row.leadingTeamName} leads${row.onWaiver ? " on waiver" : ""}`
+                    : null,
+                  tie && !tie.leading ? `tied at $${tie.price}, not winning` : null,
+                  tie?.leading && tie.myWaiverApplied && tie.myWaiverPosition !== null
+                    ? `your waiver #${tie.myWaiverPosition}`
+                    : null,
                   row.myMaxBid !== null ? `your max $${row.myMaxBid}` : null,
                   cycleLabel,
                   `closes in ${formatCountdown(row.closesAt)}`,
@@ -132,6 +141,8 @@ function BidsTab() {
         target={bidTarget}
         onClose={() => setBidTarget(null)}
         teams={participation.teams}
+        minIncrement={settings.minIncrement}
+        antiSnipeMinutes={settings.antiSnipeMinutes}
       />
     </Stack>
   );

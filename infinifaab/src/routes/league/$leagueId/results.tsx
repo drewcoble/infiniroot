@@ -9,6 +9,21 @@ export const Route = createFileRoute("/league/$leagueId/results")({
   component: ResultsTab,
 });
 
+function howWonLabel(row: AuctionResultRow): string | null {
+  switch (row.howWon) {
+    case "tieWaiver":
+      return row.waiverPosition !== null ? `tie · waiver #${row.waiverPosition}` : "tie · waiver";
+    case "tieBidFirst":
+      return "tie · bid first";
+    case "outbid":
+      return "outbid";
+    case "onlyBid":
+      return "only bid";
+    default:
+      return null;
+  }
+}
+
 function ResultsTab() {
   const { leagueId } = Route.useParams();
   const seasonId = leagueId as Id<"seasons">;
@@ -63,7 +78,7 @@ function ResultsTab() {
                 <div className={`${glass.wideDetail} ${glass.teamCardSecondary}`}>
                   <Text span inherit truncate>
                     {row.winnerTeamName
-                      ? `${row.winnerTeamName}${row.wonOnTie ? " · won a tie" : ""}`
+                      ? [row.winnerTeamName, howWonLabel(row)].filter(Boolean).join(" · ")
                       : "No winner - cleared waivers before close"}
                   </Text>
                 </div>
@@ -71,8 +86,8 @@ function ResultsTab() {
             ))}
             {report?.waiverOrderBefore && report.waiverOrderAfter && (
               <Text size="xs" c="dimmed">
-                Waiver order: {report.waiverOrderBefore.join(", ")} →{" "}
-                {report.waiverOrderAfter.join(", ")}
+                Waiver order after this run: {report.waiverOrderAfter.join(", ")} (was{" "}
+                {report.waiverOrderBefore.join(", ")}). Only a win on waiver moves the order.
               </Text>
             )}
             {report?.warnings.map((warning) => (

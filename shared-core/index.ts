@@ -22,6 +22,7 @@ export * from "./useRookieFpids";
 export * from "./useSignIn";
 export * from "./useStartManualAuctionCycle";
 export * from "./useTeamInvites";
+export * from "./useTieStatus";
 export * from "./useUpdateAuctionSettings";
 export * from "./useWaiverEligiblePlayers";
 export * from "./useWaiverOrder";

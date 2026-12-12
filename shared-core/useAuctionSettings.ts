@@ -12,12 +12,11 @@ export interface AuctionSettings {
   minIncrement: number;
   startingBid: number;
   antiSnipeMinutes: number;
-  tieBreakMode: "earliest" | "waiverOrder";
   dropDelayDays: number;
 }
 
-// Any season participant can read these (closesAt/tieBreakMode context for
-// the boards) - only the commissioner-only mutation (settings.ts's
+// Any season participant can read these (close time and bid steps for the
+// boards) - only the commissioner-only mutation (settings.ts's
 // updateAuctionSettings) is access-restricted, not this read.
 export function useAuctionSettings(
   seasonId: Id<"seasons">,

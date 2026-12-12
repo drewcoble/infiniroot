@@ -334,7 +334,9 @@ function PlayersTab() {
               category === "winning" ? "green" : category === "outbid" ? "red" : undefined;
             const cycleLabel = CYCLE_TYPE_LABEL[row.cycleType];
             const note = [
-              boardRow?.leadingTeamName ? `${boardRow.leadingTeamName} leads` : null,
+              boardRow?.leadingTeamName
+                ? `${boardRow.leadingTeamName} leads${boardRow.onWaiver ? " on waiver" : ""}`
+                : null,
               myMax !== undefined ? `your max $${myMax}` : null,
               cycleLabel,
               row.closesAt !== undefined ? `closes in ${formatCountdown(row.closesAt)}` : null,
@@ -386,6 +388,8 @@ function PlayersTab() {
         target={bidTarget}
         onClose={() => setBidTarget(null)}
         teams={participation.teams}
+        minIncrement={settings.minIncrement}
+        antiSnipeMinutes={settings.antiSnipeMinutes}
       />
     </Stack>
   );
