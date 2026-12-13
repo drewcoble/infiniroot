@@ -57,6 +57,7 @@ import type * as infinidraft_gemini_client from "../infinidraft/gemini/client.js
 import type * as infinidraft_gemini_preDraftInsights from "../infinidraft/gemini/preDraftInsights.js";
 import type * as infinidraft_gemini_reportSummary from "../infinidraft/gemini/reportSummary.js";
 import type * as infinidraft_sharing_invites from "../infinidraft/sharing/invites.js";
+import type * as infinidraft_yahoo_alerts from "../infinidraft/yahoo/alerts.js";
 import type * as infinidraft_yahoo_cache from "../infinidraft/yahoo/cache.js";
 import type * as infinidraft_yahoo_client from "../infinidraft/yahoo/client.js";
 import type * as infinidraft_yahoo_draftSync from "../infinidraft/yahoo/draftSync.js";
@@ -241,6 +242,7 @@ declare const fullApi: ApiFromModules<{
   "infinidraft/gemini/preDraftInsights": typeof infinidraft_gemini_preDraftInsights;
   "infinidraft/gemini/reportSummary": typeof infinidraft_gemini_reportSummary;
   "infinidraft/sharing/invites": typeof infinidraft_sharing_invites;
+  "infinidraft/yahoo/alerts": typeof infinidraft_yahoo_alerts;
   "infinidraft/yahoo/cache": typeof infinidraft_yahoo_cache;
   "infinidraft/yahoo/client": typeof infinidraft_yahoo_client;
   "infinidraft/yahoo/draftSync": typeof infinidraft_yahoo_draftSync;
