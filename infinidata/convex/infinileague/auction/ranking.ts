@@ -100,6 +100,12 @@ export async function listBidsForPlayer(
 // the first bid, deleted when the last bid is canceled (no row = no bids,
 // same as a player nobody has bid on). A waiver applied to a bid that no
 // longer leads is cleared, which frees it for another player.
+export interface RecomputedAuction extends RankedBids {
+  // Who led before this recompute - with the new leader, the teams whose
+  // drop check (dropList.ts's revalidateTeamDrops) may have changed.
+  previousLeaderId: Id<"seasonTeams"> | undefined;
+}
+
 export async function recomputeAuctionState(
   ctx: MutationCtx,
   cycle: Doc<"faAuctionCycles">,
@@ -107,13 +113,16 @@ export async function recomputeAuctionState(
   rules: BidRules,
   now: number,
   positions?: WaiverPositions,
-): Promise<RankedBids> {
+): Promise<RecomputedAuction> {
   const bids = await listBidsForPlayer(ctx, cycle._id, fpid);
   const state = await ctx.db
     .query("faAuctionState")
     .withIndex("by_cycle_fpid", (q) => q.eq("cycleId", cycle._id).eq("fpid", fpid))
     .unique();
-  const ranked = rankBids(bids, positions ?? (await loadWaiverPositions(ctx, cycle.seasonId)));
+  const ranked = {
+    ...rankBids(bids, positions ?? (await loadWaiverPositions(ctx, cycle.seasonId))),
+    previousLeaderId: state?.leadingTeamId,
+  };
 
   const leader = ranked.sorted[0];
   if (!leader) {
@@ -140,9 +149,12 @@ export async function recomputeAuctionState(
       ...fields,
       updatedAt: now,
     });
+  } else if (state.leadingTeamId !== fields.leadingTeamId) {
+    // The old leader's short-a-drop flag isn't the new leader's - the
+    // caller re-checks the new leader (dropList.ts's revalidateTeamDrops).
+    await ctx.db.patch(state._id, { ...fields, leaderShortDrop: undefined, updatedAt: now });
   } else if (
     state.currentPrice !== fields.currentPrice ||
-    state.leadingTeamId !== fields.leadingTeamId ||
     state.bidCount !== fields.bidCount ||
     (state.leaderOnWaiver ?? false) !== fields.leaderOnWaiver
   ) {
@@ -152,7 +164,9 @@ export async function recomputeAuctionState(
 }
 
 // After the waiver order moves, two applied waivers on one max may now
-// rank the other way. Re-ranks every open auction this season.
+// rank the other way. Re-ranks every open auction this season; the caller
+// re-checks drops for any team whose lead changed (closeCycle re-checks
+// every team).
 export async function rerankOpenAuctions(
   ctx: MutationCtx,
   seasonId: Id<"seasons">,

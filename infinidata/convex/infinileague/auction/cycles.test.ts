@@ -141,10 +141,45 @@ describe("closeCycle", () => {
     expect(await a.state(2)).toMatchObject({ resolvedPrice: 1 });
   });
 
-  // Not built yet - fill in when the drop and roster-limit rules land.
-  it.todo("a winner must name a drop when their roster is full");
-  it.todo("voids or skips a win that would put a team over the roster limit");
-  it.todo("a winner's named drop is released when the cycle closes");
+  // Drop and roster-limit rules (Shortcut #93) - more in dropList.test.ts.
+  it("a full-roster winner's win uses the first drop in its own order", async () => {
+    const a = await setupAuction({ weeklyMinutes: 60 });
+    await a.fillRoster("A", [901, 902]);
+    await a.setDropList("A", [901, 902]);
+    await a.bid("A", 1, 20);
+    await a.setDropOrder("A", 1, [902, 901]);
+    await a.advance(HOUR);
+    expect(await a.state(1)).toMatchObject({
+      resolvedWinnerTeamId: a.teams.A,
+      resolvedDropFpid: 902,
+    });
+  });
+
+  // Second place is never awarded it instead.
+  it("fails a win that would put a team over the roster limit", async () => {
+    const a = await setupAuction({ weeklyMinutes: 60 });
+    await a.fillRoster("A", [901]);
+    await a.setDropList("A", [901]);
+    await a.bid("B", 1, 8);
+    await a.bid("A", 1, 20);
+    // The listed drop is traded away and nothing replaces it before close.
+    await a.fillRoster("A", [903]);
+    await a.advance(HOUR);
+    const result = await a.state(1);
+    expect(result).toMatchObject({ resolvedFailedTeamId: a.teams.A, resolvedFailure: "noDrop" });
+    expect(result?.resolvedWinnerTeamId).toBeUndefined();
+    expect((await a.ledger("A")).concat(await a.ledger("B"))).toEqual([]);
+  });
+
+  it("a winner's drop leaves the drop list when the cycle closes", async () => {
+    const a = await setupAuction({ weeklyMinutes: 60 });
+    await a.fillRoster("A", [901, 902]);
+    await a.setDropList("A", [901, 902]);
+    await a.bid("A", 1, 20);
+    await a.advance(HOUR);
+    expect(await a.storedDropList("A")).toEqual([902]);
+    expect(await a.myDropList("A")).toMatchObject({ drops: 1, winningBids: 0 });
+  });
 });
 
 // Default order: B #1, C #2, A #3.

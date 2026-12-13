@@ -218,6 +218,8 @@ export async function runSleeperRosterSync(
       seasonId: season._id,
       teamId: team._id as Id<"seasonTeams">,
       fpids: toFpids(roster.players),
+      // IR and taxi players don't take an active spot.
+      reserveFpids: toFpids([...(roster.reserve ?? []), ...(roster.taxi ?? [])]),
       faabSpent: roster.settings?.waiver_budget_used ?? 0,
       ...(roster.settings?.waiver_position !== undefined
         ? { waiverPosition: roster.settings.waiver_position }

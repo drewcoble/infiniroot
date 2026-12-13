@@ -10,6 +10,11 @@ import { GENERIC_LEAGUE_SETTINGS } from "../../genericLeague";
 import { openDedicatedCycleHandler } from "./cycles";
 
 export const MINUTE = 60 * 1000;
+// Active roster spots in GENERIC_LEAGUE_SETTINGS.rosterSlots.
+export const ROSTER_SPOTS = Object.values(GENERIC_LEAGUE_SETTINGS.rosterSlots).reduce(
+  (sum, count) => sum + count,
+  0,
+);
 export const HOUR = 60 * MINUTE;
 // Fixed wall clock so createdAt/closesAt are deterministic.
 export const T0 = Date.UTC(2026, 9, 4, 17, 0, 0);
@@ -296,6 +301,125 @@ export async function setupAuction(opts: AuctionSetup = {}) {
     await t.mutation(internal.infinileague.auction.cycles.closeCycle, { cycleId });
   }
 
+  // A signed-in manager of one team (not the commissioner).
+  async function member(team: string) {
+    const userId = await t.run(async (ctx) => {
+      const id = await ctx.db.insert("users", {});
+      await ctx.db.insert("leagueTeamMembers", {
+        seasonId,
+        teamId: teamId(team),
+        userId: id,
+        joinedAt: Date.now(),
+      });
+      return id;
+    });
+    return t.withIdentity({ subject: `${userId}|session` });
+  }
+
+  // A provider roster sync for one team (rosterSync.ts), `reserve` being
+  // the players in IR/taxi spots.
+  async function syncRoster(team: string, fpids: number[], reserve: number[] = []) {
+    await t.mutation(internal.rosterSync.replaceRosterForTeam, {
+      seasonId,
+      teamId: teamId(team),
+      fpids,
+      reserveFpids: reserve,
+      faabSpent: 0,
+    });
+  }
+
+  // Fills every active spot: `listable` players (the ones a test puts on
+  // the drop list) plus filler from 1000 up, distinct per team.
+  async function fillRoster(team: string, listable: number[] = []) {
+    const base = 1000 + Object.keys(teams).indexOf(team) * 100;
+    const filler = Array.from({ length: ROSTER_SPOTS - listable.length }, (_, i) => base + i);
+    await syncRoster(team, [...listable, ...filler]);
+  }
+
+  // Each team's own manager, created on first use - the commissioner can't
+  // read or change another team's drop list.
+  const managers = new Map<string, Awaited<ReturnType<typeof member>>>();
+  async function manager(team: string) {
+    let m = managers.get(team);
+    if (!m) {
+      m = await member(team);
+      managers.set(team, m);
+    }
+    return m;
+  }
+
+  async function setDropList(team: string, fpids: number[]) {
+    vi.advanceTimersByTime(1000);
+    await (await manager(team)).mutation(api.infinileague.auction.dropList.setDropList, {
+      seasonId,
+      teamId: teamId(team),
+      fpids,
+    });
+  }
+
+  async function setDropOrder(team: string, fpid: number, order: number[]) {
+    return await (await manager(team)).mutation(
+      api.infinileague.auction.dropList.setBidDropOrder,
+      { seasonId, teamId: teamId(team), fpid, order },
+    );
+  }
+
+  async function myDropList(team: string) {
+    const [list] = await (await manager(team)).query(
+      api.infinileague.auction.dropList.getMyDropList,
+      { seasonId },
+    );
+    return list!;
+  }
+
+  // Whether a team's bid on this player is flagged short a drop.
+  async function shortDrop(team: string, fpid: number, cycleId = weeklyCycleId) {
+    const row = await t.run(async (ctx) =>
+      cycleId === null
+        ? null
+        : await ctx.db
+            .query("faAuctionBids")
+            .withIndex("by_cycle_fpid_team", (q) =>
+              q.eq("cycleId", cycleId).eq("fpid", fpid).eq("teamId", teamId(team)),
+            )
+            .unique(),
+    );
+    return row?.shortDropAt !== undefined;
+  }
+
+  async function storedDropList(team: string) {
+    const row = await t.run(async (ctx) =>
+      ctx.db
+        .query("faAuctionDropLists")
+        .withIndex("by_season_team", (q) => q.eq("seasonId", seasonId).eq("teamId", teamId(team)))
+        .unique(),
+    );
+    return row?.fpids ?? [];
+  }
+
+  async function ledger(team: string) {
+    return await t.run(async (ctx) =>
+      ctx.db
+        .query("faAuctionLedger")
+        .withIndex("by_season_team", (q) => q.eq("seasonId", seasonId).eq("teamId", teamId(team)))
+        .collect(),
+    );
+  }
+
+  async function addPlayers(players: Record<number, string>) {
+    await t.run(async (ctx) => {
+      for (const [fpid, name] of Object.entries(players)) {
+        await ctx.db.insert("players", {
+          fpid: Number(fpid),
+          name,
+          position: "WR",
+          team: null,
+          updatedAt: T0,
+        });
+      }
+    });
+  }
+
   return {
     t,
     owner,
@@ -318,5 +442,15 @@ export async function setupAuction(opts: AuctionSetup = {}) {
     openDailyCycle,
     advance,
     closeNow,
+    member,
+    syncRoster,
+    fillRoster,
+    setDropList,
+    setDropOrder,
+    myDropList,
+    shortDrop,
+    storedDropList,
+    ledger,
+    addPlayers,
   };
 }
