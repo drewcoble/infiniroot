@@ -88,8 +88,9 @@ export interface GroupRow {
   ties: number;
   // Group-stage points, bonuses included.
   points: number;
-  // Raw points over the ranking's points tiebreaker span (no bonuses) -
-  // what decides a tied record. Null when the ranking has no points rule.
+  // Raw points over the ranking's points tiebreaker span (no bonuses,
+  // finished weeks only) - what decides a tied record. Null when the
+  // ranking has no points rule.
   tiebreakPoints: number | null;
 }
 
@@ -182,9 +183,13 @@ function pointsIn(input: SeasonInput, teamId: string, week: number): number | un
   return input.points[teamId]?.[week];
 }
 
+// Finished weeks only - a live week's points wait until the team is done,
+// in step with the record, which only counts final games.
 function rawPoints(input: SeasonInput, teamId: string, fromWeek: number, toWeek: number) {
   let total = 0;
-  for (let week = fromWeek; week <= toWeek; week++) total += pointsIn(input, teamId, week) ?? 0;
+  for (let week = fromWeek; week <= toWeek; week++) {
+    if (teamDone(input, teamId, week)) total += pointsIn(input, teamId, week) ?? 0;
+  }
   return total;
 }
 
@@ -265,7 +270,10 @@ function pointsAgainst(input: SeasonInput, teamId: string, fromWeek: number, toW
     if (!game.teamIds.includes(teamId)) continue;
     const other = game.teamIds[0] === teamId ? game.teamIds[1] : game.teamIds[0];
     for (const week of game.weeks) {
-      if (week >= fromWeek && week <= toWeek) total += pointsIn(input, other, week) ?? 0;
+      if (week < fromWeek || week > toWeek) continue;
+      if (teamDone(input, teamId, week) && teamDone(input, other, week)) {
+        total += pointsIn(input, other, week) ?? 0;
+      }
     }
   }
   return total;
