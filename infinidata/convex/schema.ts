@@ -1756,6 +1756,32 @@ export default defineSchema({
     createdAt: v.number(),
   }).index("by_state", ["state"]),
 
+  // Problems with a commissioner's Yahoo connection that need a human:
+  // "token_failed" (the refresh token stopped working - reconnect) and
+  // "unmatched_players" (Yahoo players resolveFpidsByName couldn't match to
+  // ours, so they'd silently be missing from rosters and the waiver board).
+  // At most one open row per (ownerId, kind, seasonId, source): a repeat
+  // sighting patches that row rather than adding another, and a clean sync or
+  // a reconnect sets resolvedAt. by_owner_open lists what the commissioner
+  // still has to look at (dismissedAt and resolvedAt both undefined).
+  yahooAlerts: defineTable({
+    ownerId: v.id("users"),
+    kind: v.union(v.literal("token_failed"), v.literal("unmatched_players")),
+    // Absent for token_failed - a token belongs to the user, not a season.
+    seasonId: v.optional(v.id("seasons")),
+    // Which sync saw it ("roster" | "waivers"), for unmatched_players.
+    source: v.optional(v.string()),
+    message: v.string(),
+    // Reconnect page for token_failed.
+    link: v.optional(v.string()),
+    // unmatched_players: "Name (POS, TEAM)" strings, capped.
+    players: v.optional(v.array(v.string())),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    dismissedAt: v.optional(v.number()),
+    resolvedAt: v.optional(v.number()),
+  }).index("by_owner_open", ["ownerId", "dismissedAt", "resolvedAt"]),
+
   // A completed auction result - one row per player won. `sequence` is
   // monotonic per draft and is the sole source of truth for "last pick"
   // (undo) and "pick N of M"; nothing stores a running budget balance

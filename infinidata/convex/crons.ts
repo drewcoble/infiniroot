@@ -97,6 +97,16 @@ crons.interval(
   {},
 )
 
+// Catches a dead commissioner Yahoo token between syncs: refreshes each
+// auction commissioner's token and, if Yahoo refuses, raises the reconnect
+// alert and emails the link (infinidraft/yahoo/alerts.ts).
+crons.interval(
+  'watch yahoo tokens',
+  { hours: 1 },
+  internal.infinidraft.yahoo.alerts.watchYahooTokens,
+  {},
+)
+
 // Self-healing backstop for auction cycles - the precise close for each
 // cycle is its own ctx.scheduler.runAt call (see convex/infinileague/
 // auction/cycles.ts), this just makes sure a weekly cycle exists whenever

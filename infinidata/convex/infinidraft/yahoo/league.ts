@@ -393,11 +393,32 @@ export const resolveFpidsByName = internalQuery({
       }),
     ),
   },
-  handler: async (ctx, args): Promise<Array<{ fpid: number; position: string }>> => {
+  handler: async (
+    ctx,
+    args,
+  ): Promise<Array<{ fpid: number; position: string; index: number }>> => {
     const matches = await matchPlayersToFpids(ctx, args.players);
-    return matches.map((m) => ({ fpid: m.fpid, position: args.players[m.index]!.position }));
+    return matches.map((m) => ({
+      fpid: m.fpid,
+      position: args.players[m.index]!.position,
+      index: m.index,
+    }));
   },
 });
+
+// "Name (POS, TEAM)" for each player in `players` that `resolved` (from
+// resolveFpidsByName, which carries each match's input index) has no match
+// for - the ones that would otherwise silently drop off rosters and the
+// waiver board.
+export function describeUnmatchedPlayers(
+  players: Array<{ name: string; position: string; teamAbbr?: string }>,
+  resolved: Array<{ index: number }>,
+): string[] {
+  const matched = new Set(resolved.map((r) => r.index));
+  return players.flatMap((p, i) =>
+    matched.has(i) ? [] : [`${p.name} (${p.position}${p.teamAbbr ? `, ${p.teamAbbr}` : ""})`],
+  );
+}
 
 // resolveFpidsByName's matches -> players.recordPlatformPositions rows.
 export function yahooPositionRows(
@@ -596,7 +617,10 @@ export async function runYahooRosterSync(
   );
 
   let syncedTeams = 0;
+  const unmatched: string[] = [];
   await withYahooToken(ctx, league.ownerId, async (accessToken) => {
+    // withYahooToken may rerun this once after a forced token refresh.
+    unmatched.length = 0;
     const [standingsByTeamKey, settings] = await Promise.all([
       fetchYahooStandingsForLeague(accessToken, yahooLeagueKey),
       fetchYahooLeagueSettings(accessToken, yahooLeagueKey),
@@ -664,10 +688,11 @@ export async function runYahooRosterSync(
           waiverPriority: readWaiverPriority(rosterTeamFields),
         };
       }
-      const resolved: Array<{ fpid: number; position: string }> = await ctx.runQuery(
-        internal.infinidraft.yahoo.league.resolveFpidsByName,
-        { players: teamRoster.players },
-      );
+      const resolved: Array<{ fpid: number; position: string; index: number }> =
+        await ctx.runQuery(internal.infinidraft.yahoo.league.resolveFpidsByName, {
+          players: teamRoster.players,
+        });
+      unmatched.push(...describeUnmatchedPlayers(teamRoster.players, resolved));
       const fpids = resolved.map((r) => r.fpid);
       await ctx.runMutation(internal.players.recordPlatformPositions, {
         platform: "yahoo",
@@ -687,8 +712,9 @@ export async function runYahooRosterSync(
           );
           const teamNode = findNodesByKey(teamJson, "team")[0] ?? teamJson;
           remainingBalance = readFaabBalance(mergeYahooFields(teamNode));
-        } catch {
-          // Leave faabSpent at 0.
+        } catch (error) {
+          // Leave faabSpent at 0, but say so - a wrong FAAB balance matters.
+          console.warn(`syncYahooLeagueRoster: FAAB balance read failed for ${team.yahooTeamKey}`, error);
         }
       }
       // faab_balance is the team's current REMAINING FAAB dollars, not
@@ -719,6 +745,13 @@ export async function runYahooRosterSync(
       });
       syncedTeams += 1;
     }
+  });
+
+  await ctx.runMutation(internal.infinidraft.yahoo.alerts.reportUnmatchedPlayers, {
+    ownerId: league.ownerId,
+    seasonId: season._id,
+    source: "roster",
+    players: unmatched,
   });
 
   // Fills in this league's rest-of-season board now if it doesn't have

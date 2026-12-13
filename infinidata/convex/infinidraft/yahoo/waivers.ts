@@ -2,9 +2,9 @@ import { v } from "convex/values";
 import { internalAction, internalQuery } from "../../_generated/server";
 import { internal } from "../../_generated/api";
 import type { Doc } from "../../_generated/dataModel";
-import { fetchYahooApi, findNodesByKey } from "./client";
+import { fetchYahooApi, findNodesByKey, mergeYahooFields } from "./client";
 import { withYahooToken } from "./oauth";
-import { extractRosterPlayers, yahooPositionRows } from "./league";
+import { describeUnmatchedPlayers, extractRosterPlayers, yahooPositionRows } from "./league";
 
 /**
  * Yahoo's own API can filter its players resource directly to the current
@@ -14,13 +14,49 @@ import { extractRosterPlayers, yahooPositionRows } from "./league";
  * eligible set, so this is a plain replace-all-on-sync with no computed
  * clearsAt (see schema.ts's waiverPlayers.clearsAt comment).
  *
- * NOT verified against a live response (see YAHOO.md - this repo's whole
- * Yahoo integration carries that caveat until real API access is
- * available). Only fetches the first page (Yahoo paginates players in
- * chunks, typically 25) - a league with a waiver pool larger than one page
- * will undercount until pagination is added here.
+ * Yahoo returns players 25 at a time (its maximum `count`), so the sync
+ * walks `;start=` forward until a short or empty page. Anything it can't
+ * match to one of our players is reported as an alert (see alerts.ts)
+ * instead of silently dropping off the board.
  */
-const WAIVER_PLAYERS_PATH_SUFFIX = "/players;status=W";
+export const WAIVER_PAGE_SIZE = 25;
+// 40 pages = 1000 waiver players, far beyond any real pool. Hitting it means
+// something's wrong (Yahoo ignoring `start`), so the sync fails rather than
+// replacing the pool with a truncated one.
+export const WAIVER_MAX_PAGES = 40;
+const POSITION_WRITE_CHUNK = 200;
+
+export function waiverPagePath(yahooLeagueKey: string, start: number): string {
+  return `/league/${yahooLeagueKey}/players;status=W;start=${start};count=${WAIVER_PAGE_SIZE}`;
+}
+
+// Every player node on Yahoo's waiver list, across all pages. `fetchPage`
+// takes the `start` offset and returns that page's raw JSON. Stops on a short
+// page, an empty page, or a page with nothing new (a server that ignores
+// `start` would otherwise loop on page one).
+export async function fetchAllWaiverPlayerNodes(
+  fetchPage: (start: number) => Promise<unknown>,
+): Promise<unknown[]> {
+  const seen = new Set<string>();
+  const all: unknown[] = [];
+  for (let page = 0; page < WAIVER_MAX_PAGES; page++) {
+    const nodes = findNodesByKey(await fetchPage(page * WAIVER_PAGE_SIZE), "player");
+    let added = 0;
+    for (const node of nodes) {
+      const key = mergeYahooFields(node).player_key;
+      if (typeof key === "string") {
+        if (seen.has(key)) continue;
+        seen.add(key);
+      }
+      all.push(node);
+      added += 1;
+    }
+    if (nodes.length < WAIVER_PAGE_SIZE || added === 0) return all;
+  }
+  throw new Error(
+    `Yahoo waiver list still returning players after ${WAIVER_MAX_PAGES} pages - not replacing the pool with a partial list.`,
+  );
+}
 
 // No auth check - only ever called from our own cron-triggered orchestrator
 // (convex/infinileague/auction/waiverSync.ts), never exposed publicly.
@@ -50,23 +86,34 @@ export const syncYahooWaiverPlayers = internalAction({
     }
     const { season, league } = result;
 
+    let unmatched: string[] = [];
     const rows = await withYahooToken(ctx, league.ownerId, async (accessToken) => {
-      const json = await fetchYahooApi<unknown>(
-        accessToken,
-        `/league/${season.yahooLeagueKey}${WAIVER_PLAYERS_PATH_SUFFIX}`,
+      const nodes = await fetchAllWaiverPlayerNodes((start) =>
+        fetchYahooApi<unknown>(accessToken, waiverPagePath(season.yahooLeagueKey!, start)),
       );
-      const waiverPlayers = extractRosterPlayers(findNodesByKey(json, "player"));
-      const resolved: Array<{ fpid: number; position: string }> = await ctx.runQuery(
-        internal.infinidraft.yahoo.league.resolveFpidsByName,
-        { players: waiverPlayers },
-      );
-      await ctx.runMutation(internal.players.recordPlatformPositions, {
-        platform: "yahoo",
-        rows: yahooPositionRows(resolved),
-      });
-      return resolved.map(({ fpid }) => ({ fpid }));
+      const waiverPlayers = extractRosterPlayers(nodes);
+      const resolved: Array<{ fpid: number; position: string; index: number }> =
+        await ctx.runQuery(internal.infinidraft.yahoo.league.resolveFpidsByName, {
+          players: waiverPlayers,
+        });
+      unmatched = describeUnmatchedPlayers(waiverPlayers, resolved);
+      // Chunked so a big pool stays well inside one mutation's read/write limits.
+      const positionRows = yahooPositionRows(resolved);
+      for (let i = 0; i < positionRows.length; i += POSITION_WRITE_CHUNK) {
+        await ctx.runMutation(internal.players.recordPlatformPositions, {
+          platform: "yahoo",
+          rows: positionRows.slice(i, i + POSITION_WRITE_CHUNK),
+        });
+      }
+      return [...new Set(resolved.map(({ fpid }) => fpid))].map((fpid) => ({ fpid }));
     });
 
+    await ctx.runMutation(internal.infinidraft.yahoo.alerts.reportUnmatchedPlayers, {
+      ownerId: league.ownerId,
+      seasonId: args.seasonId,
+      source: "waivers",
+      players: unmatched,
+    });
     await ctx.runMutation(
       internal.infinileague.auction.waiverPlayersData.replaceWaiverPlayersForSeason,
       { seasonId: args.seasonId, rows },
