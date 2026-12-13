@@ -90,6 +90,12 @@ function ResultsTab() {
                 {report.waiverOrderBefore.join(", ")}). Only a win on waiver moves the order.
               </Text>
             )}
+            {report && !report.rostersConfirmed && (
+              <Alert color="yellow" variant="light">
+                Rosters not confirmed: InfiniFaab couldn't sync rosters right before this run
+                closed. Check each winner is still a free agent before adding them.
+              </Alert>
+            )}
             {report?.warnings.map((warning) => (
               <Alert key={warning} color="yellow" variant="light">
                 {warning}

@@ -10,10 +10,12 @@ export interface AuctionRunReport {
   waiverOrderAfter: string[] | null;
   // Commissioner only - empty for everyone else.
   warnings: string[];
+  // False when the platform sync right before close didn't work.
+  rostersConfirmed: boolean;
 }
 
-// Closed runs whose ties moved the waiver order or left a warning - the
-// Results tab shows these under each run.
+// Closed runs whose ties moved the waiver order, left a warning, or closed
+// without confirmed rosters - the Results tab shows these under each run.
 export function useAuctionRunReports(
   seasonId: Id<"seasons">,
 ): AuctionRunReport[] | undefined {

@@ -8,13 +8,18 @@ const http = httpRouter();
 
 auth.addHttpRoutes(http);
 
+// Back to the league the connect started from: InfiniFaab's league pages
+// live at /league/<seasonId> (its Dashboard, where the reconnect button
+// is); the other apps' at /season/<seasonId>/settings.
 function yahooRedirectTarget(
   appBaseUrl: string,
+  app: string,
   seasonId: string | undefined,
 ): string {
-  return seasonId
-    ? `${appBaseUrl}/season/${seasonId}/settings`
-    : `${appBaseUrl}/`;
+  if (!seasonId) return `${appBaseUrl}/`;
+  return app === "infinifaab"
+    ? `${appBaseUrl}/league/${seasonId}`
+    : `${appBaseUrl}/season/${seasonId}/settings`;
 }
 
 // Yahoo redirects the bare browser here after the user approves (or denies)
@@ -56,7 +61,7 @@ http.route({
     }
 
     const appBaseUrl = requireAppBaseUrl(stateRow.app);
-    const target = yahooRedirectTarget(appBaseUrl, stateRow.seasonId);
+    const target = yahooRedirectTarget(appBaseUrl, stateRow.app, stateRow.seasonId);
     try {
       const tokens = await exchangeYahooCode(code);
       await ctx.runMutation(internal.infinidraft.yahoo.oauth.saveTokens, {

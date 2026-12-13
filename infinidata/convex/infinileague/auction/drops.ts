@@ -3,6 +3,7 @@ import { internalAction, internalMutation, internalQuery } from "../../_generate
 import type { MutationCtx } from "../../_generated/server";
 import { internal } from "../../_generated/api";
 import type { Doc, Id } from "../../_generated/dataModel";
+import { scheduleCycleClose } from "../../lib/auctionClose";
 import { dailyRunAfterDays } from "../../lib/timezone";
 import { fetchCurrentNflWeek } from "../../sleeper/state";
 import { fetchSleeperDrops } from "../../sleeper/transactions";
@@ -86,11 +87,7 @@ async function getOrCreateDailyCycle(
     closesAt: runAt,
     status: "open",
   });
-  const jobId = await ctx.scheduler.runAt(
-    runAt,
-    internal.infinileague.auction.cycles.closeCycle,
-    { cycleId },
-  );
+  const jobId = await scheduleCycleClose(ctx, cycleId, runAt);
   await ctx.db.patch(cycleId, { closeJobId: jobId });
   return cycleId;
 }

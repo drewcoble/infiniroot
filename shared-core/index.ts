@@ -17,6 +17,7 @@ export * from "./useMyBids";
 export * from "./useMyParticipation";
 export * from "./useOpenAuctionCycleNow";
 export * from "./usePlaceBid";
+export * from "./usePlatformSyncStatus";
 export * from "./useRemoveTeamMember";
 export * from "./useRevokeTeamInvite";
 export * from "./useRookieFpids";

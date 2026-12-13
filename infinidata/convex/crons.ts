@@ -1,5 +1,6 @@
 import { cronJobs } from 'convex/server'
 import { internal } from './_generated/api'
+import { SYNC_INTERVAL_MINUTES } from './infinileague/auction/platformSync'
 
 const crons = cronJobs()
 
@@ -94,6 +95,19 @@ crons.interval(
   'detect player drops',
   { minutes: 20 },
   internal.infinileague.auction.drops.detectDropsAllSeasons,
+  {},
+)
+
+// InfiniFaab's scheduled roster (and platform FAAB spent) sync for every
+// auction-enabled league, so closes and the board never depend on someone
+// opening InfiniLeague. Schedules one staggered sync per league - see
+// convex/infinileague/auction/platformSync.ts. Every close also syncs
+// right before it, on top of this. Every 30 minutes keeps a Yahoo league
+// to a few calls per run (one rosters call plus standings and settings).
+crons.interval(
+  'sync auction rosters',
+  { minutes: SYNC_INTERVAL_MINUTES },
+  internal.infinileague.auction.platformSync.scheduleAuctionSyncs,
   {},
 )
 

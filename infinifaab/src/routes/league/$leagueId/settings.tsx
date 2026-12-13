@@ -21,11 +21,13 @@ import { Check, Copy } from "lucide-react";
 import { EditableNumberStepper } from "@shared/NumberStepper";
 import { getErrorMessage } from "@shared/errors";
 import { HowTiesWork } from "../../../components/HowTiesWork";
+import { formatSyncTime } from "../../../lib/formatSyncTime";
 import { WaiverOrderCard } from "../../../components/WaiverOrderCard";
 import { copyToClipboard } from "../../../lib/clipboard";
 import { useAuctionSettings, type AuctionSettings } from "@shared-core/useAuctionSettings";
 import { useCreateTeamInvite } from "@shared-core/useCreateTeamInvite";
 import { useMyParticipation } from "@shared-core/useMyParticipation";
+import { usePlatformSyncStatus } from "@shared-core/usePlatformSyncStatus";
 import { useRemoveTeamMember } from "@shared-core/useRemoveTeamMember";
 import { useRevokeTeamInvite } from "@shared-core/useRevokeTeamInvite";
 import { useTeamInvites, type TeamInviteRow } from "@shared-core/useTeamInvites";
@@ -34,6 +36,29 @@ import { useUpdateAuctionSettings } from "@shared-core/useUpdateAuctionSettings"
 export const Route = createFileRoute("/league/$leagueId/settings")({
   component: SettingsTab,
 });
+
+// When InfiniFaab last read rosters from the league's platform - it syncs
+// every 30 minutes and right before each close
+// (convex/infinileague/auction/platformSync.ts).
+function RosterSyncCard({ seasonId }: { seasonId: Id<"seasons"> }) {
+  const status = usePlatformSyncStatus(seasonId);
+  if (!status?.provider) return null;
+  return (
+    <Card padding="md" radius="md">
+      <Stack gap={4}>
+        <Title order={5}>Roster sync</Title>
+        <Text size="sm">
+          {status.lastSyncedAt !== null
+            ? `Rosters last synced from ${status.provider}: ${formatSyncTime(status.lastSyncedAt)}`
+            : `Rosters haven't synced from ${status.provider} yet.`}
+        </Text>
+        <Text size="xs" c="dimmed">
+          InfiniFaab syncs every 30 minutes and right before each auction closes.
+        </Text>
+      </Stack>
+    </Card>
+  );
+}
 
 const WEEKDAY_OPTIONS = [
   { value: "0", label: "Sunday" },
@@ -285,6 +310,7 @@ function SettingsTab() {
       </Card>
 
       <WaiverOrderCard seasonId={seasonId} isCommissioner={isCommissioner} />
+      <RosterSyncCard seasonId={seasonId} />
       <HowTiesWork opened={howTiesOpen} onClose={() => setHowTiesOpen(false)} />
 
       {isCommissioner && (
