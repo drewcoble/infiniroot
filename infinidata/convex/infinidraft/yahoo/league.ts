@@ -390,19 +390,24 @@ export const resolveFpidsByName = internalQuery({
         name: v.string(),
         position: v.string(),
         teamAbbr: v.optional(v.string()),
+        reserve: v.optional(v.boolean()),
       }),
     ),
   },
   handler: async (
     ctx,
     args,
-  ): Promise<Array<{ fpid: number; position: string; index: number }>> => {
+  ): Promise<Array<{ fpid: number; position: string; index: number; reserve?: boolean }>> => {
     const matches = await matchPlayersToFpids(ctx, args.players);
-    return matches.map((m) => ({
-      fpid: m.fpid,
-      position: args.players[m.index]!.position,
-      index: m.index,
-    }));
+    return matches.map((m) => {
+      const player = args.players[m.index]!;
+      return {
+        fpid: m.fpid,
+        position: player.position,
+        index: m.index,
+        ...(player.reserve ? { reserve: true } : {}),
+      };
+    });
   },
 });
 
@@ -495,9 +500,15 @@ export const resolveFpidsByYahooId = internalQuery({
 // editorial_team_abbr, present on every player node (not just DEF/DST) -
 // field name from general knowledge of Yahoo's Fantasy API, not confirmed
 // against a live response (see YAHOO.md).
-export function extractRosterPlayers(
-  playerNodes: unknown[],
-): Array<{ name: string; position: string; teamAbbr?: string }> {
+// Yahoo slots that don't count against the roster limit - the same codes
+// leagueSettingsMapping.ts leaves out of rosterSlots (IR, IR+) plus NA,
+// which it doesn't map either. Read from each roster player's
+// selected_position; not confirmed against a live roster response.
+const YAHOO_RESERVE_SLOTS = new Set(["IR", "IR+", "NA"]);
+
+type YahooRosterPlayer = { name: string; position: string; teamAbbr?: string; reserve?: boolean };
+
+export function extractRosterPlayers(playerNodes: unknown[]): YahooRosterPlayer[] {
   return playerNodes
     .map((node) => {
       const fields = mergeYahooFields(node);
@@ -511,15 +522,20 @@ export function extractRosterPlayers(
         typeof fields.editorial_team_abbr === "string"
           ? fields.editorial_team_abbr
           : undefined;
-      return { name: fullName, position, ...(teamAbbr ? { teamAbbr } : {}) };
+      const slot = mergeYahooFields(fields.selected_position).position;
+      const reserve = typeof slot === "string" && YAHOO_RESERVE_SLOTS.has(slot);
+      return {
+        name: fullName,
+        position,
+        ...(teamAbbr ? { teamAbbr } : {}),
+        ...(reserve ? { reserve: true } : {}),
+      };
     })
-    .filter(
-      (p): p is { name: string; position: string; teamAbbr?: string } => p !== null,
-    );
+    .filter((p): p is YahooRosterPlayer => p !== null);
 }
 
 interface YahooTeamRoster {
-  players: Array<{ name: string; position: string; teamAbbr?: string }>;
+  players: YahooRosterPlayer[];
   // Remaining FAAB dollars, when the response carried it.
   faabBalance: number | undefined;
   // Yahoo's waiver priority (1 = first), when the response carried it.
@@ -688,7 +704,7 @@ export async function runYahooRosterSync(
           waiverPriority: readWaiverPriority(rosterTeamFields),
         };
       }
-      const resolved: Array<{ fpid: number; position: string; index: number }> =
+      const resolved: Array<{ fpid: number; position: string; index: number; reserve?: boolean }> =
         await ctx.runQuery(internal.infinidraft.yahoo.league.resolveFpidsByName, {
           players: teamRoster.players,
         });
@@ -736,6 +752,7 @@ export async function runYahooRosterSync(
         seasonId: season._id,
         teamId: team._id as Id<"seasonTeams">,
         fpids,
+        reserveFpids: resolved.filter((r) => r.reserve).map((r) => r.fpid),
         faabSpent,
         ...(teamRoster.waiverPriority !== undefined
           ? { waiverPosition: teamRoster.waiverPriority }

@@ -4,10 +4,52 @@ import { internal } from "../../_generated/api";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { requireSeasonOwner, requireSeasonParticipant } from "../../lib/access";
 import { readFaabMode, recordAward } from "../../lib/faabLedger";
-import { nextWeeklyOccurrence } from "../../lib/timezone";
+import { dailyRunAfterDays, nextWeeklyOccurrence } from "../../lib/timezone";
+import { createDropResolver, revalidateTeamsDrops } from "../../lib/dropList";
+import { getOrCreateDailyCycle } from "./drops";
 import { isFpidEligible } from "./eligibility";
 import { listBidsForPlayer, loadWaiverPositions, rankBids, rerankOpenAuctions } from "./ranking";
 import { auctionOrder, moveToBottom, seedWaiverOrderIfUnset } from "./waiverOrder";
+
+// Where a win that failed at close sends its player: the next day's run, or
+// the open weekly run when that day is the weekly run's own day (there's
+// no daily run then). Locked there with carriedOver, so a waiver sync can
+// take him back out if the platform turns him into a free agent. Null when
+// there's nowhere to put him (no settings row, or no open weekly run).
+async function carryFailedWin(
+  ctx: MutationCtx,
+  seasonId: Id<"seasons">,
+  fpid: number,
+  now: number,
+): Promise<{ cycleId: Id<"faAuctionCycles">; runDate: string } | null> {
+  const settings = await ctx.db
+    .query("faAuctionSettings")
+    .withIndex("by_season", (q) => q.eq("seasonId", seasonId))
+    .unique();
+  if (!settings) return null;
+  const run = dailyRunAfterDays(
+    now,
+    1,
+    settings.closeHour,
+    settings.closeMinute,
+    settings.timeZone,
+  );
+  let cycleId: Id<"faAuctionCycles">;
+  if (run.weekday === settings.closeWeekday) {
+    const weekly = await ctx.db
+      .query("faAuctionCycles")
+      .withIndex("by_season_type_status", (q) =>
+        q.eq("seasonId", seasonId).eq("type", "weekly").eq("status", "open"),
+      )
+      .first();
+    if (!weekly) return null;
+    cycleId = weekly._id;
+  } else {
+    cycleId = await getOrCreateDailyCycle(ctx, seasonId, run.runDate, run.runAt);
+  }
+  await ctx.db.insert("faAuctionFpidCycles", { seasonId, fpid, cycleId, carriedOver: true });
+  return { cycleId, runDate: run.runDate };
+}
 
 // Freezes resolved*  on every faAuctionState row in the cycle, writes each
 // win to the FAAB ledger (so the winner's remaining FAAB drops before the
@@ -20,6 +62,11 @@ import { auctionOrder, moveToBottom, seedWaiverOrderIfUnset } from "./waiverOrde
 // cleared waivers (or got synced as a real add on the platform) before the
 // cycle actually closed, that player's result is voided (resolvedAt set,
 // resolvedWinnerTeamId left absent) instead of declaring a false winner.
+// Each win also takes its drop (dropList.ts's createDropResolver): an open
+// spot, else the first player in the bid's own drop order still on the team
+// and not used by an earlier win. A win with no drop left fails - no one
+// gets the player, no FAAB is charged, second place is never awarded it -
+// and the player moves to the next run (carryFailedWin).
 // Shared between the scheduled closeCycle entrypoint below and
 // ensureAuctionCycles' defensive fallback (a stale "open" cycle whose
 // closesAt already passed, e.g. if the scheduler somehow missed it) - both
@@ -54,6 +101,15 @@ async function closeCycleHandler(
   let orderAfter: Id<"seasonTeams">[] | null = null;
   const warnings: string[] = [];
   const faabMode = await readFaabMode(ctx, season._id);
+  const drops = createDropResolver(ctx, season, now);
+  const failed: Array<{ fpid: number; teamId: Id<"seasonTeams"> }> = [];
+  const playerName = async (fpid: number) =>
+    (
+      await ctx.db
+        .query("players")
+        .withIndex("by_fpid", (q) => q.eq("fpid", fpid))
+        .first()
+    )?.name ?? `Player #${fpid}`;
 
   for (const state of stateRows) {
     const stillEligible = await isFpidEligible(ctx, season, cycle, state.fpid);
@@ -63,13 +119,23 @@ async function closeCycleHandler(
     const ranked = rankBids(await listBidsForPlayer(ctx, cycleId, state.fpid), positions);
     const winner = ranked.sorted[0];
 
-    if (stillEligible && winner) {
+    const drop = stillEligible && winner ? await drops.resolve(winner) : null;
+    if (stillEligible && winner && !drop) {
+      await ctx.db.patch(state._id, {
+        leadingTeamId: winner.teamId,
+        resolvedAt: now,
+        resolvedFailedTeamId: winner.teamId,
+        resolvedFailure: "noDrop",
+      });
+      failed.push({ fpid: state.fpid, teamId: winner.teamId });
+    } else if (stillEligible && winner && drop) {
       const waiverPosition = positions.get(winner.teamId);
       await ctx.db.patch(state._id, {
         leadingTeamId: winner.teamId,
         resolvedWinnerTeamId: winner.teamId,
         resolvedPrice: state.currentPrice,
         resolvedAt: now,
+        ...("openSpot" in drop ? { resolvedOpenSpot: true } : { resolvedDropFpid: drop.dropFpid }),
         ...(ranked.tie ? { resolvedByTie: true } : {}),
         ...(ranked.onWaiver
           ? {
@@ -94,12 +160,8 @@ async function closeCycleHandler(
           .filter((bid) => bid.maxBid === winner.maxBid && positions.get(bid.teamId) === undefined)
           .map((bid) => teamNameById.get(bid.teamId) ?? "A team");
         if (unpositioned.length > 0) {
-          const player = await ctx.db
-            .query("players")
-            .withIndex("by_fpid", (q) => q.eq("fpid", state.fpid))
-            .first();
           warnings.push(
-            `${player?.name ?? `Player #${state.fpid}`} ended in a tie, and ` +
+            `${await playerName(state.fpid)} ended in a tie, and ` +
               `${unpositioned.join(", ")} couldn't apply a waiver: no waiver position. ` +
               "Set the waiver order in Settings.",
           );
@@ -116,13 +178,8 @@ async function closeCycleHandler(
     }
   }
 
-  if (orderAfter || warnings.length > 0) {
-    await ctx.db.patch(cycleId, {
-      ...(orderAfter ? { waiverOrderBefore: orderBefore, waiverOrderAfter: orderAfter } : {}),
-      ...(warnings.length > 0 ? { warnings } : {}),
-    });
-  }
-
+  // Used drops leave their teams' lists.
+  await drops.flush();
   await ctx.db.patch(cycleId, { status: "closed" });
 
   // The cycle's locked fpids (a daily run's or manual cycle's players, or
@@ -136,9 +193,44 @@ async function closeCycleHandler(
     await ctx.db.delete(lock._id);
   }
 
+  // Failed wins go into the next run - after this run's own locks are gone.
+  for (const { fpid, teamId } of failed) {
+    const name = await playerName(fpid);
+    const team = teamNameById.get(teamId) ?? "A team";
+    const target = await carryFailedWin(ctx, season._id, fpid, now);
+    if (!target) {
+      warnings.push(
+        `${team}'s win on ${name} failed: no drop left. ${name} is back in the player pool.`,
+      );
+      continue;
+    }
+    warnings.push(
+      `${team}'s win on ${name} failed: no drop left. ${name} moves to the ${target.runDate} run.` +
+        (season.yahooLeagueKey
+          ? ` Extend ${name}'s waiver date on Yahoo so the player stays on waivers until then.`
+          : ""),
+    );
+  }
+
+  if (orderAfter || warnings.length > 0) {
+    await ctx.db.patch(cycleId, {
+      ...(orderAfter ? { waiverOrderBefore: orderBefore, waiverOrderAfter: orderAfter } : {}),
+      ...(warnings.length > 0 ? { warnings } : {}),
+    });
+  }
+
   // Two applied waivers on one max in another open run may rank the other
   // way now.
   if (orderAfter) await rerankOpenAuctions(ctx, season._id, now);
+
+  // Wins took open spots and drops, and a re-rank may have moved leads:
+  // every team's bids in the runs still open get their drops re-checked.
+  await revalidateTeamsDrops(
+    ctx,
+    season,
+    teams.map((t) => t._id),
+    now,
+  );
 }
 
 // The scheduled entrypoint ctx.scheduler.runAt actually calls, and what
@@ -430,6 +522,14 @@ export interface AuctionResultRow {
   howWon: "onlyBid" | "outbid" | "tieBidFirst" | "tieWaiver" | null;
   // The winner's waiver spot when it won on waiver.
   waiverPosition: number | null;
+  // The roster move the win used - shown once the run closes, since the
+  // move happens on the platform anyway: the player dropped, or an open
+  // spot. Both null for a voided or failed result.
+  dropPlayerName: string | null;
+  usedOpenSpot: boolean;
+  // A win that failed at close: the team with the top bid, and why.
+  failedTeamName: string | null;
+  failure: "noDrop" | null;
 }
 
 // Resolved cycles' results, newest cycle first - infinifaab's Results tab.
@@ -461,6 +561,17 @@ export const listResults = query({
           state.resolvedWinnerTeamId !== undefined
             ? await ctx.db.get(state.resolvedWinnerTeamId)
             : null;
+        const dropPlayer =
+          state.resolvedDropFpid !== undefined
+            ? await ctx.db
+                .query("players")
+                .withIndex("by_fpid", (q) => q.eq("fpid", state.resolvedDropFpid!))
+                .first()
+            : null;
+        const failedTeam =
+          state.resolvedFailedTeamId !== undefined
+            ? await ctx.db.get(state.resolvedFailedTeamId)
+            : null;
         rows.push({
           cycleId: cycle._id,
           closesAt: cycle.closesAt,
@@ -479,6 +590,13 @@ export const listResults = query({
                     ? "onlyBid"
                     : "outbid",
           waiverPosition: state.resolvedWaiverPosition ?? null,
+          dropPlayerName:
+            state.resolvedDropFpid !== undefined
+              ? (dropPlayer?.name ?? `Player #${state.resolvedDropFpid}`)
+              : null,
+          usedOpenSpot: state.resolvedOpenSpot ?? false,
+          failedTeamName: failedTeam?.name ?? null,
+          failure: state.resolvedFailure ?? null,
         });
       }
     }
