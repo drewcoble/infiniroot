@@ -121,8 +121,10 @@ async function revalidateLeaders(
 // use to stop last-second sniping. The leader raising its own max never
 // extends it: it gives nobody anything new to answer. Same for every cycle
 // type.
-// A later close changes which of a team's winning bids would resolve last,
-// so every leader in this run gets its short-a-drop flags re-checked.
+// A later close can change which of a team's winning bids would resolve
+// last, but only against bids in OTHER open runs (bids in one run all close
+// together), so the leaders here are re-checked only when another run is
+// open - with one open run there's nothing to re-check.
 async function extendCloseForChallenger(
   ctx: MutationCtx,
   season: Doc<"seasons">,
@@ -138,6 +140,8 @@ async function extendCloseForChallenger(
   const newJobId = await scheduleCycleClose(ctx, cycle._id, newClosesAt);
   await ctx.db.patch(cycle._id, { closesAt: newClosesAt, closeJobId: newJobId });
 
+  const openCycles = await listOpenCyclesForSeason(ctx, season._id);
+  if (openCycles.length <= 1) return;
   const states = await ctx.db
     .query("faAuctionState")
     .withIndex("by_cycle_fpid", (q) => q.eq("cycleId", cycle._id))

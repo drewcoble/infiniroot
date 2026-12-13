@@ -5,7 +5,7 @@ import type { Id } from "../../_generated/dataModel";
 import { revalidateTeamsDrops } from "../../lib/dropList";
 
 // A player carried into a run after his win failed at close (cycles.ts's
-// carryFailedWin) stays only while the platform still shows him on waivers
+// carryFailedWins) stays only while the platform still shows him on waivers
 // - the commissioner extends his waiver date there. Once a sync shows him
 // as a free agent, he leaves the run, every bid on him is canceled, and the
 // run's report says so. Skipped for an empty sync, which is far more
@@ -67,12 +67,15 @@ async function dropCarriedPlayersOffWaivers(
   }
 }
 
-// Replace-all-on-sync per season, same pattern rosterPlayers uses (see
-// schema.ts's waiverPlayers comment) - simpler than diffing adds/clears,
-// and this only runs on a periodic cron, not per-request. clearsAt absent
-// means "Yahoo poll says still on waivers, exact clear time unknown" (see
-// convex/infinidraft/yahoo/waivers.ts); present means a real computed
-// Sleeper clear time (see convex/sleeper/transactions.ts).
+// Diffed against what's stored: a player who left the pool is deleted, a
+// new one inserted, a changed clearsAt patched, and an unchanged row left
+// alone. This runs every 20 minutes (convex/crons.ts) and before each close,
+// and the pool barely moves between polls - replacing every row each time
+// re-ran every Players screen and cost two writes per player. clearsAt
+// absent means "Yahoo poll says still on waivers, exact clear time unknown"
+// (see convex/infinidraft/yahoo/waivers.ts); present means a real computed
+// Sleeper clear time (see convex/sleeper/transactions.ts). syncedAt is when
+// the row was first written or last changed.
 export const replaceWaiverPlayersForSeason = internalMutation({
   args: {
     seasonId: v.id("seasons"),
@@ -85,12 +88,24 @@ export const replaceWaiverPlayersForSeason = internalMutation({
       .query("waiverPlayers")
       .withIndex("by_season_fpid", (q) => q.eq("seasonId", args.seasonId))
       .collect();
-    for (const row of existing) {
-      await ctx.db.delete(row._id);
-    }
-
     const now = Date.now();
-    for (const row of args.rows) {
+    const incoming = new Map(args.rows.map((row) => [row.fpid, row]));
+    const kept = new Set<number>();
+    for (const row of existing) {
+      const next = incoming.get(row.fpid);
+      // Gone from the pool, or a second row for a player already kept.
+      if (!next || kept.has(row.fpid)) {
+        await ctx.db.delete(row._id);
+        continue;
+      }
+      kept.add(row.fpid);
+      if (next.clearsAt !== row.clearsAt) {
+        // Patching a field to undefined removes it.
+        await ctx.db.patch(row._id, { clearsAt: next.clearsAt, syncedAt: now });
+      }
+    }
+    for (const row of incoming.values()) {
+      if (kept.has(row.fpid)) continue;
       await ctx.db.insert("waiverPlayers", {
         seasonId: args.seasonId,
         fpid: row.fpid,

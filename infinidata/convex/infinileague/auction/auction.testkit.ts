@@ -50,13 +50,21 @@ export interface AuctionSetup {
   waiverFpids?: number[];
   // Weekly cycle length; null skips opening one.
   weeklyMinutes?: number | null;
+  // Per-transaction limits convex-test enforces: Convex's real ones by
+  // default (32,000 documents read, 4,096 index reads, ...), or tighter
+  // ones for a guard test that wants headroom.
+  transactionLimits?: Parameters<typeof convexTest>[0] extends infer O
+    ? O extends { transactionLimits?: infer L }
+      ? L
+      : never
+    : never;
 }
 
 export async function setupAuction(opts: AuctionSetup = {}) {
   vi.useFakeTimers();
   vi.setSystemTime(T0);
 
-  const t = convexTest(schema, modules);
+  const t = convexTest({ schema, modules, transactionLimits: opts.transactionLimits ?? true });
   const teamSpecs = opts.teams ?? {
     A: { waiverPosition: 3 },
     B: { waiverPosition: 1 },

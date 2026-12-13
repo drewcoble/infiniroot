@@ -48,6 +48,13 @@ const PRE_CLOSE_REUSE_MS = 60 * 1000;
 // Auction leagues are a handful; this only bounds the read.
 const MAX_SYNC_SEASONS = 500;
 const MAX_ERROR_LENGTH = 500;
+// How long after a close job starts its backstop close runs. Convex never
+// retries a failed action, so if this job dies mid-sync (a crash, a
+// timeout) the run would otherwise wait for ensureAuctionCycles' cron, 10
+// to 25 minutes late. A scheduled mutation runs exactly once, and closeCycle
+// is a no-op on a run that's already closed. Long enough that a normal
+// sync (seconds) always finishes first.
+export const CLOSE_BACKSTOP_MS = 5 * 60 * 1000;
 
 // Cron entry (convex/crons.ts): one sync action per auction-enabled,
 // platform-linked league, staggered. Only schedules - each league's sync
@@ -234,6 +241,11 @@ export const closeCycleWithSync = internalAction({
       { cycleId: args.cycleId },
     );
     if (!cycle || cycle.status === "closed" || cycle.closesAt > Date.now()) return;
+    await ctx.scheduler.runAfter(
+      CLOSE_BACKSTOP_MS,
+      internal.infinileague.auction.cycles.closeCycle,
+      { cycleId: args.cycleId, onlyIfDue: true },
+    );
     await syncSeason(ctx, cycle.seasonId, "preClose");
     await ctx.runMutation(internal.infinileague.auction.cycles.closeCycle, {
       cycleId: args.cycleId,

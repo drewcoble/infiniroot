@@ -1,6 +1,5 @@
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import { listTeamLedger } from "./faabLedger";
 
 /**
  * The ordered drop list and the roster limit on bids (Shortcut #93).
@@ -75,22 +74,29 @@ export async function loadDropContext(
   teamId: Id<"seasonTeams">,
   now: number,
 ): Promise<DropContext> {
-  const [roster, storedList, ledger] = await Promise.all([
+  const [roster, storedList, recentLedger] = await Promise.all([
     ctx.db
       .query("rosterPlayers")
       .withIndex("by_team", (q) => q.eq("teamId", teamId))
       .collect(),
     loadDropList(ctx, season._id, teamId),
-    listTeamLedger(ctx, season._id, teamId),
+    // Only awards recent enough to still be pending on the platform - not
+    // the team's whole season ledger, which this runs for on every bid.
+    ctx.db
+      .query("faAuctionLedger")
+      .withIndex("by_season_team_created", (q) =>
+        q.eq("seasonId", season._id).eq("teamId", teamId).gte("createdAt", now - PENDING_MOVE_MS),
+      )
+      .collect(),
   ]);
   const rosterFpids = new Set(roster.map((row) => row.fpid));
   const activeFpids = new Set(roster.filter((row) => !row.reserve).map((row) => row.fpid));
 
   // Recent wins on an open spot whose player the platform doesn't show yet.
   let pendingOpenSpots = 0;
-  for (const entry of ledger) {
+  for (const entry of recentLedger) {
     if (entry.kind !== "award" || entry.fpid === undefined || entry.cycleId === undefined) continue;
-    if (entry.createdAt < now - PENDING_MOVE_MS || rosterFpids.has(entry.fpid)) continue;
+    if (rosterFpids.has(entry.fpid)) continue;
     const cycleId = entry.cycleId;
     const fpid = entry.fpid;
     const result = await ctx.db

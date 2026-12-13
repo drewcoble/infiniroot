@@ -64,10 +64,10 @@ async function getCurrentWeekKickoffByTeam(
   return kickoffByTeam;
 }
 
-// Exported so sleeper/transactions.ts's drop detector can reuse the exact
-// same "has this fpid's current-week game kicked off" lookup for its own
-// fold-into-weekly exception check - must never drift from what this file
-// uses for rule 1 itself.
+// Every player's current-week kickoff at once, for the Players tab's whole
+// pool (getEligibleFpidSet). Reads the full players table, so checks about
+// one player use getCurrentWeekKickoffForFpid below instead - both read the
+// same week's slate, so they never disagree.
 export async function getCurrentWeekKickoffByFpid(
   ctx: QueryCtx | MutationCtx,
   season: Doc<"seasons">,
@@ -190,42 +190,148 @@ export async function getEligibleFpidSet(
   return result;
 }
 
+// One player's current-week kickoff, read from just his own team's game
+// (players by_fpid, then that week's slate) - the per-player version of
+// getCurrentWeekKickoffByFpid above, for checks that ask about one fpid at
+// a time (isFpidEligible, drops.ts). The whole-map version reads the full
+// players table, which a close running it once per auction can't afford
+// (Convex caps a transaction at 32,000 documents read).
+export async function getCurrentWeekKickoffForFpid(
+  ctx: QueryCtx | MutationCtx,
+  season: Doc<"seasons">,
+  fpid: number,
+): Promise<number | undefined> {
+  const player = await ctx.db
+    .query("players")
+    .withIndex("by_fpid", (q) => q.eq("fpid", fpid))
+    .first();
+  if (!player?.team) return undefined;
+  const kickoffByTeam = await getCurrentWeekKickoffByTeam(ctx, season);
+  return kickoffByTeam.get(player.team);
+}
+
+// The rule both checks below share, on facts already read, so the
+// single-player check and the close's batch check can never disagree.
+function decideEligibility(
+  season: Doc<"seasons">,
+  cycle: Doc<"faAuctionCycles">,
+  facts: {
+    rostered: boolean;
+    lockCycleId: Id<"faAuctionCycles"> | undefined;
+    // Sleeper only: the player's current-week kickoff.
+    kickoffAt: number | undefined;
+    // Yahoo/ESPN only: his waiver-list row.
+    waiverRow: { clearsAt?: number } | null;
+  },
+  now: number,
+): boolean {
+  if (facts.rostered) return false;
+  // Locked: biddable in his own cycle only, no kickoff gate - see this
+  // file's header comment. Also voids a stale weekly bid placed before a
+  // daily run or manual cycle scooped him up.
+  if (facts.lockCycleId !== undefined) return facts.lockCycleId === cycle._id;
+  // Daily/manual cycles hold only locked players.
+  if ((cycle.type ?? "weekly") !== "weekly") return false;
+  if (season.sleeperLeagueId !== undefined) {
+    return facts.kickoffAt !== undefined && facts.kickoffAt <= now;
+  }
+  return (
+    facts.waiverRow !== null &&
+    (facts.waiverRow.clearsAt === undefined || facts.waiverRow.clearsAt > now)
+  );
+}
+
+// One player, every read one indexed row (or one week's slate), never a
+// whole table - placeBid and the bid sheet's checks.
 export async function isFpidEligible(
   ctx: QueryCtx | MutationCtx,
   season: Doc<"seasons">,
   cycle: Doc<"faAuctionCycles">,
   fpid: number,
 ): Promise<boolean> {
-  const [rosteredRows, lock] = await Promise.all([
+  const [rostered, lock] = await Promise.all([
+    ctx.db
+      .query("rosterPlayers")
+      .withIndex("by_season_fpid", (q) => q.eq("seasonId", season._id).eq("fpid", fpid))
+      .first(),
+    ctx.db
+      .query("faAuctionFpidCycles")
+      .withIndex("by_season_fpid", (q) => q.eq("seasonId", season._id).eq("fpid", fpid))
+      .unique(),
+  ]);
+  const needsWeeklyFacts = !rostered && !lock && (cycle.type ?? "weekly") === "weekly";
+  const sleeper = season.sleeperLeagueId !== undefined;
+  const kickoffAt =
+    needsWeeklyFacts && sleeper
+      ? await getCurrentWeekKickoffForFpid(ctx, season, fpid)
+      : undefined;
+  const waiverRow =
+    needsWeeklyFacts && !sleeper
+      ? await ctx.db
+          .query("waiverPlayers")
+          .withIndex("by_season_fpid", (q) => q.eq("seasonId", season._id).eq("fpid", fpid))
+          .unique()
+      : null;
+  return decideEligibility(
+    season,
+    cycle,
+    { rostered: rostered !== null, lockCycleId: lock?.cycleId, kickoffAt, waiverRow },
+    Date.now(),
+  );
+}
+
+// closeCycle's re-check of every auction in a run, in one transaction: the
+// league's rosters, locks and waiver list are read once up front (a few
+// hundred rows), not once per auction - Convex caps a transaction at 4,096
+// index reads, and a busy run has hundreds of auctions. Sleeper still reads
+// each player's own row for his team, with the week's slate read once.
+// Rosters, locks and the waiver list don't change while the close runs.
+export async function createEligibilityChecker(
+  ctx: QueryCtx | MutationCtx,
+  season: Doc<"seasons">,
+): Promise<(cycle: Doc<"faAuctionCycles">, fpid: number) => Promise<boolean>> {
+  const sleeper = season.sleeperLeagueId !== undefined;
+  const [rosterRows, lockRows, waiverRows, kickoffByTeam] = await Promise.all([
     ctx.db
       .query("rosterPlayers")
       .withIndex("by_season", (q) => q.eq("seasonId", season._id))
       .collect(),
     ctx.db
       .query("faAuctionFpidCycles")
-      .withIndex("by_season_fpid", (q) => q.eq("seasonId", season._id).eq("fpid", fpid))
-      .unique(),
+      .withIndex("by_season_fpid", (q) => q.eq("seasonId", season._id))
+      .collect(),
+    sleeper
+      ? Promise.resolve([])
+      : ctx.db
+          .query("waiverPlayers")
+          .withIndex("by_season_fpid", (q) => q.eq("seasonId", season._id))
+          .collect(),
+    sleeper ? getCurrentWeekKickoffByTeam(ctx, season) : Promise.resolve(new Map<string, number>()),
   ]);
-  if (rosteredRows.some((r) => r.fpid === fpid)) return false;
-  // Locked: biddable in his own cycle only, no kickoff gate - see this
-  // file's header comment. Also voids a stale weekly bid placed before a
-  // daily run or manual cycle scooped him up.
-  if (lock) return lock.cycleId === cycle._id;
-  // Daily/manual cycles hold only locked players.
-  if ((cycle.type ?? "weekly") !== "weekly") return false;
-
-  if (season.sleeperLeagueId !== undefined) {
-    const kickoffByFpid = await getCurrentWeekKickoffByFpid(ctx, season);
-    const kickoffAt = kickoffByFpid.get(fpid);
-    return kickoffAt !== undefined && kickoffAt <= Date.now();
-  }
-
+  const rostered = new Set(rosterRows.map((row) => row.fpid));
+  const lockByFpid = new Map(lockRows.map((row) => [row.fpid, row.cycleId]));
+  const waiverByFpid = new Map(waiverRows.map((row) => [row.fpid, row]));
   const now = Date.now();
-  const waiverRow = await ctx.db
-    .query("waiverPlayers")
-    .withIndex("by_season_fpid", (q) =>
-      q.eq("seasonId", season._id).eq("fpid", fpid),
-    )
-    .unique();
-  return waiverRow !== null && (waiverRow.clearsAt === undefined || waiverRow.clearsAt > now);
+
+  return async (cycle, fpid) => {
+    let kickoffAt: number | undefined;
+    if (sleeper && !rostered.has(fpid) && !lockByFpid.has(fpid)) {
+      const player = await ctx.db
+        .query("players")
+        .withIndex("by_fpid", (q) => q.eq("fpid", fpid))
+        .first();
+      kickoffAt = player?.team ? kickoffByTeam.get(player.team) : undefined;
+    }
+    return decideEligibility(
+      season,
+      cycle,
+      {
+        rostered: rostered.has(fpid),
+        lockCycleId: lockByFpid.get(fpid),
+        kickoffAt,
+        waiverRow: waiverByFpid.get(fpid) ?? null,
+      },
+      now,
+    );
+  };
 }
