@@ -69,6 +69,7 @@ import type * as infinidraft_yahoo_waivers from "../infinidraft/yahoo/waivers.js
 import type * as infinileague_auction_bids from "../infinileague/auction/bids.js";
 import type * as infinileague_auction_cycleScope from "../infinileague/auction/cycleScope.js";
 import type * as infinileague_auction_cycles from "../infinileague/auction/cycles.js";
+import type * as infinileague_auction_dropList from "../infinileague/auction/dropList.js";
 import type * as infinileague_auction_drops from "../infinileague/auction/drops.js";
 import type * as infinileague_auction_eligibility from "../infinileague/auction/eligibility.js";
 import type * as infinileague_auction_invites from "../infinileague/auction/invites.js";
@@ -120,6 +121,7 @@ import type * as leagues from "../leagues.js";
 import type * as lib_access from "../lib/access.js";
 import type * as lib_auctionClose from "../lib/auctionClose.js";
 import type * as lib_dataFetch from "../lib/dataFetch.js";
+import type * as lib_dropList from "../lib/dropList.js";
 import type * as lib_dstScoring from "../lib/dstScoring.js";
 import type * as lib_email from "../lib/email.js";
 import type * as lib_entitlements from "../lib/entitlements.js";
@@ -254,6 +256,7 @@ declare const fullApi: ApiFromModules<{
   "infinileague/auction/bids": typeof infinileague_auction_bids;
   "infinileague/auction/cycleScope": typeof infinileague_auction_cycleScope;
   "infinileague/auction/cycles": typeof infinileague_auction_cycles;
+  "infinileague/auction/dropList": typeof infinileague_auction_dropList;
   "infinileague/auction/drops": typeof infinileague_auction_drops;
   "infinileague/auction/eligibility": typeof infinileague_auction_eligibility;
   "infinileague/auction/invites": typeof infinileague_auction_invites;
@@ -305,6 +308,7 @@ declare const fullApi: ApiFromModules<{
   "lib/access": typeof lib_access;
   "lib/auctionClose": typeof lib_auctionClose;
   "lib/dataFetch": typeof lib_dataFetch;
+  "lib/dropList": typeof lib_dropList;
   "lib/dstScoring": typeof lib_dstScoring;
   "lib/email": typeof lib_email;
   "lib/entitlements": typeof lib_entitlements;

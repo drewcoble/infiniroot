@@ -13,6 +13,13 @@ import {
 } from "../../lib/faabLedger";
 import type { CycleType } from "./eligibility";
 import { listOpenCyclesForSeason, resolveOpenCycleForFpid } from "./cycleScope";
+import {
+  assertHasDrop,
+  listLeadingTeamBids,
+  listOpenTeamBids,
+  revalidateTeamsDrops,
+  type LeadingTeamBid,
+} from "../../lib/dropList";
 import { getPlayerDisplayInfoByFpid, type PlayerDisplayInfo } from "./players";
 import { POSITIONS } from "../../positions";
 import {
@@ -21,42 +28,35 @@ import {
   rankBids,
   readBidRules,
   recomputeAuctionState,
+  type RecomputedAuction,
   type WaiverPositions,
 } from "./ranking";
 
 const MS_PER_MINUTE = 60 * 1000;
 
-// Sum of this team's maxes on every auction it CURRENTLY LEADS, across
-// EVERY open cycle this season, leaving out one player (the one being bid
-// on). Several cycles (the weekly one plus any number of daily/manual ones)
-// can be open at once, so the cap has to look across all of them or a team
-// could pass the check independently in each and collectively over-commit.
-// A bid whose cycle already closed doesn't count - its win is already in
-// the FAAB ledger (lib/faabLedger.ts). Since the price paid is always <=
-// the winner's own max (second-price rule), summing maxes is a safe,
-// conservative bound.
-async function leadingMaxTotal(
+// The auctions this team CURRENTLY LEADS, across EVERY open cycle this
+// season, leaving out one player (the one being bid on). Several cycles
+// (the weekly one plus any number of daily/manual ones) can be open at
+// once, so the FAAB cap and the drop check both have to look across all of
+// them or a team could pass each check independently in each run and
+// collectively over-commit. A bid whose cycle already closed doesn't count
+// - its win is already in the FAAB ledger (lib/faabLedger.ts). A leading
+// bid flagged short a drop still counts: its max stays held until close.
+async function leadingBidsExcept(
   ctx: QueryCtx,
   seasonId: Id<"seasons">,
   teamId: Id<"seasonTeams">,
   except: { cycleId: Id<"faAuctionCycles">; fpid: number },
-): Promise<number> {
-  const teamBids = await ctx.db
-    .query("faAuctionBids")
-    .withIndex("by_season_team", (q) => q.eq("seasonId", seasonId).eq("teamId", teamId))
-    .collect();
-  let total = 0;
-  for (const bid of teamBids) {
-    if (bid.cycleId === except.cycleId && bid.fpid === except.fpid) continue;
-    const bidCycle = await ctx.db.get(bid.cycleId);
-    if (!bidCycle || bidCycle.status !== "open") continue;
-    const state = await ctx.db
-      .query("faAuctionState")
-      .withIndex("by_cycle_fpid", (q) => q.eq("cycleId", bid.cycleId).eq("fpid", bid.fpid))
-      .unique();
-    if (state?.leadingTeamId === teamId) total += bid.maxBid;
-  }
-  return total;
+): Promise<LeadingTeamBid[]> {
+  return (await listLeadingTeamBids(ctx, seasonId, teamId)).filter(
+    ({ bid }) => !(bid.cycleId === except.cycleId && bid.fpid === except.fpid),
+  );
+}
+
+// Since the price paid is always <= the winner's own max (second-price
+// rule), summing maxes is a safe, conservative bound.
+function maxTotal(leading: LeadingTeamBid[]): number {
+  return leading.reduce((total, { bid }) => total + bid.maxBid, 0);
 }
 
 // The team's remaining FAAB from the ledger (lib/faabLedger.ts), before
@@ -73,25 +73,46 @@ async function remainingFaab(
   return await teamRemainingFaab(ctx, season, team, await readFaabMode(ctx, season._id));
 }
 
-// The FAAB check, run on every bid as if it wins: this max plus the maxes of
-// the bids the team already leads must fit its remaining FAAB. Checking only
-// bids that happened to take the lead would let a team stack bids it can't
-// pay for and hope ties or cancels fall its way.
-async function assertFitsFaab(
+// The FAAB and drop checks, run on every bid as if it wins: this max plus
+// the maxes of the bids the team already leads must fit its remaining FAAB,
+// and its open spots plus drop list must cover those bids plus this one
+// (dropList.ts). Checking only bids that happened to take the lead would
+// let a team stack bids it can't pay for or make room for, and hope ties
+// or cancels fall its way.
+async function assertBidFits(
   ctx: QueryCtx,
   season: Doc<"seasons">,
   teamId: Id<"seasonTeams">,
   cycleId: Id<"faAuctionCycles">,
   fpid: number,
   maxBid: number,
+  now: number,
 ): Promise<void> {
+  const leading = await leadingBidsExcept(ctx, season._id, teamId, { cycleId, fpid });
   const remaining = await remainingFaab(ctx, season, teamId);
-  const total = maxBid + (await leadingMaxTotal(ctx, season._id, teamId, { cycleId, fpid }));
+  const total = maxBid + maxTotal(leading);
   if (total > remaining) {
     throw new Error(
       `Winning this bid would commit $${total} total across your winning bids - more than your $${remaining} remaining FAAB.`,
     );
   }
+  await assertHasDrop(ctx, season, teamId, leading, now);
+}
+
+// A bid change can move the lead: the team that lost it frees a drop, the
+// team that took it needs one. Both get re-checked.
+async function revalidateLeaders(
+  ctx: MutationCtx,
+  season: Doc<"seasons">,
+  ranked: RecomputedAuction,
+  now: number,
+): Promise<void> {
+  await revalidateTeamsDrops(
+    ctx,
+    season,
+    [ranked.previousLeaderId, ranked.sorted[0]?.teamId],
+    now,
+  );
 }
 
 // Anti-snipe: a challenger's move inside the window (a bid from a team that
@@ -100,8 +121,11 @@ async function assertFitsFaab(
 // use to stop last-second sniping. The leader raising its own max never
 // extends it: it gives nobody anything new to answer. Same for every cycle
 // type.
+// A later close changes which of a team's winning bids would resolve last,
+// so every leader in this run gets its short-a-drop flags re-checked.
 async function extendCloseForChallenger(
   ctx: MutationCtx,
+  season: Doc<"seasons">,
   cycle: Doc<"faAuctionCycles">,
   antiSnipeMinutes: number,
   now: number,
@@ -113,6 +137,17 @@ async function extendCloseForChallenger(
   }
   const newJobId = await scheduleCycleClose(ctx, cycle._id, newClosesAt);
   await ctx.db.patch(cycle._id, { closesAt: newClosesAt, closeJobId: newJobId });
+
+  const states = await ctx.db
+    .query("faAuctionState")
+    .withIndex("by_cycle_fpid", (q) => q.eq("cycleId", cycle._id))
+    .collect();
+  await revalidateTeamsDrops(
+    ctx,
+    season,
+    states.map((state) => state.leadingTeamId),
+    now,
+  );
 }
 
 // The team's bid on this player in a cycle that's still open, if any.
@@ -123,16 +158,8 @@ async function findOpenBid(
   fpid: number,
   now: number,
 ): Promise<{ bid: Doc<"faAuctionBids">; cycle: Doc<"faAuctionCycles"> } | null> {
-  const teamBids = await ctx.db
-    .query("faAuctionBids")
-    .withIndex("by_season_team", (q) => q.eq("seasonId", seasonId).eq("teamId", teamId))
-    .collect();
-  for (const bid of teamBids) {
-    if (bid.fpid !== fpid) continue;
-    const cycle = await ctx.db.get(bid.cycleId);
-    if (cycle?.status === "open" && cycle.closesAt > now) return { bid, cycle };
-  }
-  return null;
+  const openBids = await listOpenTeamBids(ctx, seasonId, teamId);
+  return openBids.find(({ bid, cycle }) => bid.fpid === fpid && cycle.closesAt > now) ?? null;
 }
 
 // Remaining FAAB minus the maxes on auctions the team is currently winning
@@ -145,7 +172,7 @@ async function availableFaab(
   fpid: number,
 ): Promise<number> {
   const remaining = await remainingFaab(ctx, season, teamId);
-  return remaining - (await leadingMaxTotal(ctx, season._id, teamId, { cycleId, fpid }));
+  return remaining - maxTotal(await leadingBidsExcept(ctx, season._id, teamId, { cycleId, fpid }));
 }
 
 // The team's bid that holds its waiver, in ANY open run this season (weekly
@@ -159,17 +186,13 @@ async function findHeldWaiver(
   teamId: Id<"seasonTeams">,
   except?: { cycleId: Id<"faAuctionCycles">; fpid: number },
 ): Promise<Doc<"faAuctionBids"> | null> {
-  const bids = await ctx.db
-    .query("faAuctionBids")
-    .withIndex("by_season_team", (q) => q.eq("seasonId", seasonId).eq("teamId", teamId))
-    .collect();
-  for (const bid of bids) {
-    if (bid.waiverAppliedAt === undefined) continue;
-    if (except && bid.cycleId === except.cycleId && bid.fpid === except.fpid) continue;
-    const bidCycle = await ctx.db.get(bid.cycleId);
-    if (bidCycle?.status === "open") return bid;
-  }
-  return null;
+  const openBids = await listOpenTeamBids(ctx, seasonId, teamId);
+  const held = openBids.find(
+    ({ bid }) =>
+      bid.waiverAppliedAt !== undefined &&
+      !(except && bid.cycleId === except.cycleId && bid.fpid === except.fpid),
+  );
+  return held?.bid ?? null;
 }
 
 export interface PlaceBidResult {
@@ -193,8 +216,8 @@ const bidArgs = {
 // The eBay-style proxy bidding engine - see the bidding rules doc's
 // decision trees. Every check runs before the auction is ranked, and each
 // is a hard rejection, not a warning: run open, $1 over the price, raise
-// only, FAAB as if this bid wins, and waiver eligibility re-checked at bid
-// time (not just "not currently rostered"). A bid is never refused only
+// only, FAAB and a drop as if this bid wins, and waiver eligibility
+// re-checked at bid time (not just "not currently rostered"). A bid is never refused only
 // because it happened to take the lead. `allIn` is Match and apply waiver:
 // the all-in match replaces the $1 rule, and the waiver goes on in the same
 // transaction.
@@ -292,7 +315,7 @@ async function placeBidHandler(
     }
   }
 
-  await assertFitsFaab(ctx, season, args.teamId, cycle._id, args.fpid, args.maxBid);
+  await assertBidFits(ctx, season, args.teamId, cycle._id, args.fpid, args.maxBid, now);
 
   // maxPlacedAt moves on every raise: first bid wins compares when each
   // team placed its current max, so raising later to match the leader
@@ -316,6 +339,7 @@ async function placeBidHandler(
   }
 
   let ranked = await recomputeAuctionState(ctx, cycle, args.fpid, rules, now);
+  const previousLeaderId = ranked.previousLeaderId;
   let waiverApplied = false;
   if (allIn) {
     // The waiver only helps on an equal max: if the leader's hidden max is
@@ -327,9 +351,10 @@ async function placeBidHandler(
       waiverApplied = true;
     }
   }
+  await revalidateLeaders(ctx, season, { ...ranked, previousLeaderId }, now);
 
   if (!alreadyLeading) {
-    await extendCloseForChallenger(ctx, cycle, rules.antiSnipeMinutes, now);
+    await extendCloseForChallenger(ctx, season, cycle, rules.antiSnipeMinutes, now);
   }
 
   const leader = ranked.sorted[0]!;
@@ -459,17 +484,19 @@ export const applyWaiver = mutation({
       );
     }
 
-    await assertFitsFaab(ctx, season, args.teamId, cycle._id, args.fpid, bid.maxBid);
+    await assertBidFits(ctx, season, args.teamId, cycle._id, args.fpid, bid.maxBid, now);
     await ctx.db.patch(bid._id, { waiverAppliedAt: now, updatedAt: now });
     const rules = await readBidRules(ctx, args.seasonId);
-    await recomputeAuctionState(ctx, cycle, args.fpid, rules, now);
-    await extendCloseForChallenger(ctx, cycle, rules.antiSnipeMinutes, now);
+    const ranked = await recomputeAuctionState(ctx, cycle, args.fpid, rules, now);
+    await revalidateLeaders(ctx, season, ranked, now);
+    await extendCloseForChallenger(ctx, season, cycle, rules.antiSnipeMinutes, now);
   },
 });
 
 // Takes back a $0 bid while its run is open - any bid over $0 is locked in
 // and can only be raised. Re-ranks the player's auction (the next bid in
-// line may take the lead) and never extends the close.
+// line may take the lead, and needs a drop for it), frees the drop it was
+// holding, and never extends the close.
 export const cancelBid = mutation({
   args: {
     seasonId: v.id("seasons"),
@@ -477,7 +504,7 @@ export const cancelBid = mutation({
     fpid: v.number(),
   },
   handler: async (ctx, args): Promise<void> => {
-    await requireTeamAccess(ctx, args.seasonId, args.teamId);
+    const { season } = await requireTeamAccess(ctx, args.seasonId, args.teamId);
     const now = Date.now();
     const found = await findOpenBid(ctx, args.seasonId, args.teamId, args.fpid, now);
     if (!found) {
@@ -488,13 +515,14 @@ export const cancelBid = mutation({
     }
 
     await ctx.db.delete(found.bid._id);
-    await recomputeAuctionState(
+    const ranked = await recomputeAuctionState(
       ctx,
       found.cycle,
       args.fpid,
       await readBidRules(ctx, args.seasonId),
       now,
     );
+    await revalidateLeaders(ctx, season, ranked, now);
   },
 });
 
@@ -605,6 +633,9 @@ export interface AuctionBoardRow {
   bidCount: number;
   // The leader holds it on an applied waiver - shown to every team.
   onWaiver: boolean;
+  // The leader is short a drop for it (its bid stays in place, flagged) -
+  // never which players are on its list.
+  leaderShortDrop: boolean;
 }
 
 // The public board across every currently-open cycle - currentPrice/
@@ -657,6 +688,7 @@ export const getAuctionBoardState = query({
           s.leadingTeamId !== undefined ? teamNameById.get(s.leadingTeamId) ?? null : null,
         bidCount: s.bidCount,
         onWaiver: s.leaderOnWaiver ?? false,
+        leaderShortDrop: s.leaderShortDrop ?? false,
       })),
     );
 
@@ -809,6 +841,8 @@ export interface BidBoardRow extends PlayerDisplayInfo {
   leadingTeamName: string | null;
   bidCount: number;
   onWaiver: boolean;
+  // The leader is short a drop (see AuctionBoardRow).
+  leaderShortDrop: boolean;
   // Only populated for a player one of the caller's own teams has bid on -
   // never another team's max (same privacy rule as everywhere else in this
   // file). category is derived from these: "winning" if myMaxBid exists
@@ -959,6 +993,7 @@ export const getBidsBoard = query({
         leadingTeamName,
         bidCount: state.bidCount,
         onWaiver: state.leaderOnWaiver ?? false,
+        leaderShortDrop: state.leaderShortDrop ?? false,
         myMaxBid: mine?.maxBid ?? null,
         myTeamId: mine?.teamId ?? null,
         myTie: tieByKey.get(key(cycle._id, state.fpid)) ?? null,

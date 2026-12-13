@@ -63,8 +63,9 @@ export const listDropDetectionSeasons = internalQuery({
 });
 
 // The open daily cycle for `runDate`, created (with its scheduled close) the
-// first time a player is dropped into it.
-async function getOrCreateDailyCycle(
+// first time a player is dropped into it - or carried into it by a win that
+// failed at close (cycles.ts).
+export async function getOrCreateDailyCycle(
   ctx: MutationCtx,
   seasonId: Id<"seasons">,
   runDate: string,

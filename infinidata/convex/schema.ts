@@ -1118,11 +1118,17 @@ export default defineSchema({
   // InfiniFaab also syncs every 30 minutes and before each close
   // (convex/infinileague/auction/platformSync.ts) - still low-frequency
   // enough that the delete+reinsert cost stays small.
+  // reserve: the player sits in a slot that doesn't count against the
+  // roster limit on the provider - Yahoo's IR/IR+/NA, Sleeper's IR and taxi,
+  // ESPN's IR (the same slots each provider's settings mapping leaves out of
+  // seasons.rosterSlots). Absent means an active spot, or a sync from before
+  // the field existed. InfiniFaab's drop check (auction/dropList.ts) reads it.
   rosterPlayers: defineTable({
     seasonId: v.id("seasons"),
     teamId: v.id("seasonTeams"),
     fpid: v.number(),
     syncedAt: v.number(),
+    reserve: v.optional(v.boolean()),
   })
     .index("by_season", ["seasonId"])
     .index("by_team", ["teamId"]),
@@ -1432,13 +1438,20 @@ export default defineSchema({
   // "which fpids does cycle Y own" (by_cycle), and "every locked fpid this
   // season" (by_season) as single indexed lookups instead of scanning every
   // open cycle.
+  // carriedOver: the player's win failed at close for lack of a drop and
+  // he was moved into this run (closeCycle). On a league with a waiver
+  // sync (Yahoo), he stays only while the platform still shows him on
+  // waivers - replaceWaiverPlayersForSeason takes him out otherwise
+  // (by_season_carried).
   faAuctionFpidCycles: defineTable({
     seasonId: v.id("seasons"),
     fpid: v.number(),
     cycleId: v.id("faAuctionCycles"),
+    carriedOver: v.optional(v.boolean()),
   })
     .index("by_season_fpid", ["seasonId", "fpid"])
-    .index("by_cycle", ["cycleId"]),
+    .index("by_cycle", ["cycleId"])
+    .index("by_season_carried", ["seasonId", "carriedOver"]),
 
   // Idempotency log for infinileague/auction/drops.ts's drop detection (runs
   // every 20 min, re-fetching overlapping weeks of provider transactions
@@ -1499,6 +1512,16 @@ export default defineSchema({
     // leading, which frees the team's one waiver (one winning auction at a
     // time, across every open run) for another player.
     waiverAppliedAt: v.optional(v.number()),
+    // This bid's own order of the team's drop list (faAuctionDropLists),
+    // fpids first choice first. Absent = the list's own order. Players
+    // since taken off the list are skipped and players added since go at
+    // the end (dropList.ts's effectiveDropOrder). Private like maxBid.
+    dropOrder: v.optional(v.array(v.number())),
+    // Set while this bid leads but the team is short a drop for it
+    // (dropList.ts's revalidateTeamDrops). The bid stays in place, keeps
+    // leading and keeps its max held against the team's FAAB; the win
+    // fails at close if it isn't fixed.
+    shortDropAt: v.optional(v.number()),
   })
     .index("by_cycle_fpid_team", ["cycleId", "fpid", "teamId"])
     .index("by_cycle_team", ["cycleId", "teamId"])
@@ -1531,8 +1554,35 @@ export default defineSchema({
     resolvedByTie: v.optional(v.boolean()),
     resolvedOnWaiver: v.optional(v.boolean()),
     resolvedWaiverPosition: v.optional(v.number()),
+    // The leader is short a drop for this win (bids.ts's flag) - public,
+    // since it only says the team is short, never which players it listed.
+    leaderShortDrop: v.optional(v.boolean()),
+    // The roster move a win used at close: resolvedDropFpid is the player
+    // it drops, or resolvedOpenSpot when it filled an open spot. Public
+    // once the run closes - the move happens on the platform anyway.
+    resolvedDropFpid: v.optional(v.number()),
+    resolvedOpenSpot: v.optional(v.boolean()),
+    // A win that failed at close: no one gets the player and no FAAB is
+    // charged. resolvedFailedTeamId is the team that had the top bid;
+    // resolvedFailure says why. The player moves to the next run.
+    resolvedFailedTeamId: v.optional(v.id("seasonTeams")),
+    resolvedFailure: v.optional(v.literal("noDrop")),
   })
     .index("by_cycle_fpid", ["cycleId", "fpid"]),
+
+  // One team's ordered drop list, shared across every open run (weekly,
+  // daily, manual) the same way the FAAB cap is: fpids of its own rostered
+  // players, first choice first. Each bid can keep its own order of it
+  // (faAuctionBids.dropOrder). Secret, like a max bid: only the team's own
+  // managers ever read it while a run is open - never another team, never
+  // the commissioner (dropList.ts). Pruned to the roster on every sync; a
+  // win's drop leaves the list at close.
+  faAuctionDropLists: defineTable({
+    seasonId: v.id("seasons"),
+    teamId: v.id("seasonTeams"),
+    fpids: v.array(v.number()),
+    updatedAt: v.number(),
+  }).index("by_season_team", ["seasonId", "teamId"]),
 
   // InfiniFaab's FAAB ledger - every change to a team's InfiniFaab balance,
   // one row each (convex/lib/faabLedger.ts does the math). `amount` is the

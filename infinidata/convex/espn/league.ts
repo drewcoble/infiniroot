@@ -13,6 +13,7 @@ import {
   mapEspnSixPointPassTds,
   mapEspnTeScoring,
   mapEspnWaiverType,
+  ESPN_IR_SLOT_ID,
   type EspnLeagueSettings,
 } from "./leagueSettingsMapping";
 import type { MappedRosterSlots } from "../sleeper/leagueSettingsMapping";
@@ -479,10 +480,16 @@ export async function runEspnRosterSync(
     const fpids = (espnTeam.roster?.entries ?? [])
       .map((entry) => fpidByEspnId.get(entry.playerId))
       .filter((fpid): fpid is number => fpid !== undefined);
+    // ESPN's IR slot doesn't count against the roster limit.
+    const reserveFpids = (espnTeam.roster?.entries ?? [])
+      .filter((entry) => entry.lineupSlotId === ESPN_IR_SLOT_ID)
+      .map((entry) => fpidByEspnId.get(entry.playerId))
+      .filter((fpid): fpid is number => fpid !== undefined);
     await ctx.runMutation(internal.rosterSync.replaceRosterForTeam, {
       seasonId: season._id,
       teamId: team._id as Id<"seasonTeams">,
       fpids,
+      reserveFpids,
       faabSpent: espnTeam.transactionCounter?.acquisitionBudgetSpent ?? 0,
       ...(waiverType === "priority" && espnTeam.waiverRank !== undefined
         ? { waiverPosition: espnTeam.waiverRank }

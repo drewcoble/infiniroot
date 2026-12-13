@@ -4,6 +4,7 @@ import { internalMutation, internalQuery } from "./_generated/server";
 import { Doc } from "./_generated/dataModel";
 import { isLeagueAuthorized } from "./lib/access";
 import { reconcilePlatformSpend } from "./lib/faabLedger";
+import { syncDropListToRoster } from "./lib/dropList";
 
 // Shared by every provider sync (convex/sleeper/league.ts's syncLeagueRoster,
 // convex/infinidraft/yahoo/league.ts's syncYahooLeagueRoster and
@@ -54,6 +55,9 @@ export const replaceRosterForTeam = internalMutation({
     seasonId: v.id("seasons"),
     teamId: v.id("seasonTeams"),
     fpids: v.array(v.number()),
+    // The subset of fpids in a slot that doesn't count against the roster
+    // limit (IR/taxi - schema.ts's rosterPlayers.reserve).
+    reserveFpids: v.optional(v.array(v.number())),
     faabSpent: v.number(),
     // Genuinely absent for a FAAB league (not just 0). Records are written
     // league-wide by writeSeasonStandings below, not here.
@@ -77,12 +81,14 @@ export const replaceRosterForTeam = internalMutation({
       await ctx.db.delete(row._id);
     }
     const syncedAt = Date.now();
+    const reserve = new Set(args.reserveFpids ?? []);
     for (const fpid of args.fpids) {
       await ctx.db.insert("rosterPlayers", {
         seasonId: args.seasonId,
         teamId: args.teamId,
         fpid,
         syncedAt,
+        ...(reserve.has(fpid) ? { reserve: true } : {}),
       });
     }
     // Settles InfiniFaab awards the platform's new spent covers, for a
@@ -98,6 +104,10 @@ export const replaceRosterForTeam = internalMutation({
       // Patching a field to undefined removes it.
       ...(args.logoUrl !== undefined ? { logoUrl: args.logoUrl ?? undefined } : {}),
     });
+    // InfiniFaab: players gone from the team leave its drop list, and its
+    // winning bids are re-checked for drops (an open spot may have
+    // appeared, or a listed player may be gone).
+    await syncDropListToRoster(ctx, args.seasonId, args.teamId, args.fpids);
   },
 });
 
