@@ -1,6 +1,5 @@
 import { v } from "convex/values";
 import { internalMutation, mutation, query, MutationCtx } from "../../_generated/server";
-import { internal } from "../../_generated/api";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { requireSeasonOwner, requireSeasonParticipant } from "../../lib/access";
 import { readFaabMode, recordAward } from "../../lib/faabLedger";
@@ -10,6 +9,13 @@ import { getOrCreateDailyCycle } from "./drops";
 import { isFpidEligible } from "./eligibility";
 import { listBidsForPlayer, loadWaiverPositions, rankBids, rerankOpenAuctions } from "./ranking";
 import { auctionOrder, moveToBottom, seedWaiverOrderIfUnset } from "./waiverOrder";
+import { rostersConfirmedForClose, scheduleCycleClose } from "../../lib/auctionClose";
+
+// How late ensureAuctionCycles lets a cycle's own close job be before it
+// closes the cycle itself. The job syncs the platform first
+// (platformSync.ts's closeCycleWithSync), so a cycle stays "open" a little
+// past closesAt; closing it inline sooner would skip that sync.
+const MISSED_CLOSE_GRACE_MS = 10 * 60 * 1000;
 
 // Where a win that failed at close sends its player: the next day's run, or
 // the open weekly run when that day is the weekly run's own day (there's
@@ -67,6 +73,8 @@ async function carryFailedWin(
 // and not used by an earlier win. A win with no drop left fails - no one
 // gets the player, no FAAB is charged, second place is never awarded it -
 // and the player moves to the next run (carryFailedWin).
+// A platform-linked league whose sync right before close didn't work (see
+// platformSync.ts) still closes, but the run is marked rostersUnconfirmed.
 // Shared between the scheduled closeCycle entrypoint below and
 // ensureAuctionCycles' defensive fallback (a stale "open" cycle whose
 // closesAt already passed, e.g. if the scheduler somehow missed it) - both
@@ -180,7 +188,11 @@ async function closeCycleHandler(
 
   // Used drops leave their teams' lists.
   await drops.flush();
-  await ctx.db.patch(cycleId, { status: "closed" });
+  const rostersConfirmed = await rostersConfirmedForClose(ctx, season, now);
+  await ctx.db.patch(cycleId, {
+    status: "closed",
+    ...(rostersConfirmed ? {} : { rostersUnconfirmed: true }),
+  });
 
   // The cycle's locked fpids (a daily run's or manual cycle's players, or
   // drops pinned to the weekly cycle) are freed back to the pool the
@@ -233,12 +245,17 @@ async function closeCycleHandler(
   );
 }
 
-// The scheduled entrypoint ctx.scheduler.runAt actually calls, and what
-// placeBid's anti-snipe extension reschedules. No auth check - only ever
-// invoked by our own scheduler.
+// What platformSync.ts's closeCycleWithSync runs once the platform sync
+// is done (every scheduled close, see scheduleCycleClose). onlyIfDue skips
+// a cycle whose close moved later in the meantime. No auth check - only
+// ever invoked by our own scheduler.
 export const closeCycle = internalMutation({
-  args: { cycleId: v.id("faAuctionCycles") },
+  args: { cycleId: v.id("faAuctionCycles"), onlyIfDue: v.optional(v.boolean()) },
   handler: async (ctx, args): Promise<void> => {
+    if (args.onlyIfDue) {
+      const cycle = await ctx.db.get(args.cycleId);
+      if (!cycle || cycle.closesAt > Date.now()) return;
+    }
     await closeCycleHandler(ctx, args.cycleId);
   },
 });
@@ -273,7 +290,13 @@ export const ensureAuctionCycles = internalMutation({
           if ((cycle.type ?? "weekly") === "weekly") weeklyStillOpen = true;
           continue;
         }
-        // Expired but still "open" - the scheduler missed it. Close it now.
+        // Its close job is syncing the platform first - give it time.
+        if (now - cycle.closesAt < MISSED_CLOSE_GRACE_MS) {
+          if ((cycle.type ?? "weekly") === "weekly") weeklyStillOpen = true;
+          continue;
+        }
+        // Expired but still "open" - the scheduler missed it. Close it now
+        // (with no fresh sync, so likely "rosters not confirmed").
         await closeCycleHandler(ctx, cycle._id);
       }
 
@@ -293,11 +316,7 @@ export const ensureAuctionCycles = internalMutation({
         closesAt,
         status: "open",
       });
-      const jobId = await ctx.scheduler.runAt(
-        closesAt,
-        internal.infinileague.auction.cycles.closeCycle,
-        { cycleId },
-      );
+      const jobId = await scheduleCycleClose(ctx, cycleId, closesAt);
       await ctx.db.patch(cycleId, { closeJobId: jobId });
     }
   },
@@ -370,11 +389,7 @@ export async function openDedicatedCycleHandler(
       cycleId,
     });
   }
-  const jobId = await ctx.scheduler.runAt(
-    closesAt,
-    internal.infinileague.auction.cycles.closeCycle,
-    { cycleId },
-  );
+  const jobId = await scheduleCycleClose(ctx, cycleId, closesAt);
   await ctx.db.patch(cycleId, { closeJobId: jobId });
   return cycleId;
 }
@@ -418,20 +433,18 @@ export const openAuctionCycleNow = mutation({
       closesAt,
       status: "open",
     });
-    const jobId = await ctx.scheduler.runAt(
-      closesAt,
-      internal.infinileague.auction.cycles.closeCycle,
-      { cycleId },
-    );
+    const jobId = await scheduleCycleClose(ctx, cycleId, closesAt);
     await ctx.db.patch(cycleId, { closeJobId: jobId });
     return cycleId;
   },
 });
 
-// Commissioner-only manual override: closes a cycle immediately rather than
-// waiting for closesAt. With no `cycleId`, targets the open weekly cycle
-// (today's only caller, the Players tab's "Close now" button, never passes
-// one). A `cycleId` targets a specific dedicated cycle instead - for a
+// Commissioner-only manual override: closes a cycle now rather than waiting
+// for closesAt. Like every close, it syncs the platform first: closesAt
+// moves to now (bidding stops) and the close job runs right away, so the
+// cycle reads closed a few seconds later. With no `cycleId`, targets the
+// open weekly cycle (today's only caller, the Players tab's "Close now"
+// button, never passes one). A `cycleId` targets a specific dedicated cycle instead - for a
 // future commissioner UI that wants to end a playerDrop/manual cycle early
 // without touching the weekly one.
 export const closeAuctionCycleNow = mutation({
@@ -460,7 +473,9 @@ export const closeAuctionCycleNow = mutation({
     if (cycle.closeJobId) {
       await ctx.scheduler.cancel(cycle.closeJobId);
     }
-    await closeCycleHandler(ctx, cycle._id);
+    const now = Date.now();
+    const closeJobId = await scheduleCycleClose(ctx, cycle._id, now);
+    await ctx.db.patch(cycle._id, { closesAt: now, closeJobId });
   },
 });
 
@@ -613,11 +628,16 @@ export interface AuctionRunReport {
   waiverOrderAfter: string[] | null;
   // Commissioner only - empty for everyone else.
   warnings: string[];
+  // False when the league's platform sync right before close didn't work:
+  // results stand, but no one checked that the winners were still
+  // unrostered on the platform.
+  rostersConfirmed: boolean;
 }
 
-// Each closed run's waiver order change and warnings, for the Results tab
-// (which wins were on waiver is on each result row - listResults' howWon).
-// Runs with neither are left out.
+// Each closed run's waiver order change, warnings and "rosters not
+// confirmed" mark, for the Results tab (which wins were on waiver is on
+// each result row - listResults' howWon). Runs with none of these are left
+// out.
 export const listRunReports = query({
   args: { seasonId: v.id("seasons") },
   handler: async (ctx, args): Promise<AuctionRunReport[]> => {
@@ -643,8 +663,14 @@ export const listRunReports = query({
         waiverOrderBefore: names(cycle.waiverOrderBefore),
         waiverOrderAfter: names(cycle.waiverOrderAfter),
         warnings: isCommissioner ? (cycle.warnings ?? []) : [],
+        rostersConfirmed: cycle.rostersUnconfirmed !== true,
       }))
-      .filter((report) => report.waiverOrderAfter !== null || report.warnings.length > 0)
+      .filter(
+        (report) =>
+          report.waiverOrderAfter !== null ||
+          report.warnings.length > 0 ||
+          !report.rostersConfirmed,
+      )
       .sort((a, b) => b.closesAt - a.closesAt);
   },
 });

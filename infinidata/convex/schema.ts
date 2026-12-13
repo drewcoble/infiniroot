@@ -1114,8 +1114,10 @@ export default defineSchema({
   // synced them. Replace-all-on-sync per team: every existing row for a
   // teamId is deleted and reinserted fresh on each sync, the same pattern
   // upsertProjections uses for injuries/rankings - simpler than diffing
-  // adds/drops, and in-season roster syncs are manually triggered (not
-  // high-frequency) so the delete+reinsert cost is a non-issue.
+  // adds/drops. In-season syncs are manual, except auction leagues, which
+  // InfiniFaab also syncs every 30 minutes and before each close
+  // (convex/infinileague/auction/platformSync.ts) - still low-frequency
+  // enough that the delete+reinsert cost stays small.
   // reserve: the player sits in a slot that doesn't count against the
   // roster limit on the provider - Yahoo's IR/IR+/NA, Sleeper's IR and taxi,
   // ESPN's IR (the same slots each provider's settings mapping leaves out of
@@ -1304,8 +1306,8 @@ export default defineSchema({
   // abandoned) and Yahoo's own sync has never set it - left in place
   // (harmless, always undefined in practice) rather than migrating it out
   // for a field with no real cost to leaving alone. Refreshed on its own
-  // frequent cron (see convex/crons.ts) - much tighter than rosterPlayers'
-  // manual/daily cadence, since a stale read here risks declaring an
+  // frequent cron (see convex/crons.ts) - tighter than rosterPlayers'
+  // cadence, since a stale read here risks declaring an
   // auction winner for a player someone already grabbed for real.
   waiverPlayers: defineTable({
     seasonId: v.id("seasons"),
@@ -1362,7 +1364,9 @@ export default defineSchema({
   // convex/infinileague/auction/cycles.ts's ensureAuctionCycles creates the
   // next weekly cycle whenever a season with faAuctionSettings.enabled has
   // no open, non-expired one. closeJobId is the convex/scheduler id for the
-  // precise close call (internal.infinileague.auction.cycles.closeCycle) -
+  // precise close call (internal.infinileague.auction.platformSync.
+  // closeCycleWithSync, which syncs the platform and then runs cycles.ts's
+  // closeCycle) -
   // stored so an anti-snipe extension (convex/infinileague/auction/bids.ts's
   // placeBid) can cancel and reschedule it at the new closesAt.
   //
@@ -1397,9 +1401,30 @@ export default defineSchema({
     // Commissioner-only notes from closeCycle, e.g. a tie a team couldn't
     // answer with a waiver because it had no waiver position.
     warnings: v.optional(v.array(v.string())),
+    // Set by closeCycle when the league is linked to a platform and the
+    // sync right before close didn't work (faAuctionPlatformSync below) -
+    // its results are "rosters not confirmed". Absent means confirmed, or
+    // a league with no platform to confirm against.
+    rostersUnconfirmed: v.optional(v.boolean()),
   })
     .index("by_season_status", ["seasonId", "status"])
     .index("by_season_type_status", ["seasonId", "type", "status"]),
+
+  // One row per auction season: how InfiniFaab's own platform sync is going
+  // (convex/infinileague/auction/platformSync.ts) - the scheduled roster
+  // sync and the sync right before every close. lastSyncedAt is the last
+  // sync that worked (Settings shows it); failingSince is set by the first
+  // failure after that and cleared by the next success (the commissioner's
+  // Dashboard notice, and closeCycle's "rosters not confirmed").
+  // lastError is the provider's message, kept for debugging and never
+  // sent to the app.
+  faAuctionPlatformSync: defineTable({
+    seasonId: v.id("seasons"),
+    lastSyncedAt: v.optional(v.number()),
+    lastAttemptAt: v.number(),
+    failingSince: v.optional(v.number()),
+    lastError: v.optional(v.string()),
+  }).index("by_season", ["seasonId"]),
 
   // The exclusivity lock pinning an fpid to one open cycle: a row exists
   // here IF AND ONLY IF that fpid is currently scoped to a specific open

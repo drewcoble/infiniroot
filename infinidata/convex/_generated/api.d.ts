@@ -75,6 +75,7 @@ import type * as infinileague_auction_eligibility from "../infinileague/auction/
 import type * as infinileague_auction_invites from "../infinileague/auction/invites.js";
 import type * as infinileague_auction_ledger from "../infinileague/auction/ledger.js";
 import type * as infinileague_auction_participant from "../infinileague/auction/participant.js";
+import type * as infinileague_auction_platformSync from "../infinileague/auction/platformSync.js";
 import type * as infinileague_auction_players from "../infinileague/auction/players.js";
 import type * as infinileague_auction_ranking from "../infinileague/auction/ranking.js";
 import type * as infinileague_auction_settings from "../infinileague/auction/settings.js";
@@ -118,6 +119,7 @@ import type * as jev_validators from "../jev/validators.js";
 import type * as leagueType from "../leagueType.js";
 import type * as leagues from "../leagues.js";
 import type * as lib_access from "../lib/access.js";
+import type * as lib_auctionClose from "../lib/auctionClose.js";
 import type * as lib_dataFetch from "../lib/dataFetch.js";
 import type * as lib_dropList from "../lib/dropList.js";
 import type * as lib_dstScoring from "../lib/dstScoring.js";
@@ -260,6 +262,7 @@ declare const fullApi: ApiFromModules<{
   "infinileague/auction/invites": typeof infinileague_auction_invites;
   "infinileague/auction/ledger": typeof infinileague_auction_ledger;
   "infinileague/auction/participant": typeof infinileague_auction_participant;
+  "infinileague/auction/platformSync": typeof infinileague_auction_platformSync;
   "infinileague/auction/players": typeof infinileague_auction_players;
   "infinileague/auction/ranking": typeof infinileague_auction_ranking;
   "infinileague/auction/settings": typeof infinileague_auction_settings;
@@ -303,6 +306,7 @@ declare const fullApi: ApiFromModules<{
   leagueType: typeof leagueType;
   leagues: typeof leagues;
   "lib/access": typeof lib_access;
+  "lib/auctionClose": typeof lib_auctionClose;
   "lib/dataFetch": typeof lib_dataFetch;
   "lib/dropList": typeof lib_dropList;
   "lib/dstScoring": typeof lib_dstScoring;

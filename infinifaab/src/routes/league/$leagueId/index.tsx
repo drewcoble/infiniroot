@@ -6,6 +6,7 @@ import { pillStyle, rankPillStyle } from "@shared/glass/pills";
 import { useAuctionDashboard } from "@shared-core/useAuctionDashboard";
 import { useMyParticipation } from "@shared-core/useMyParticipation";
 import { FaabLedgerCard } from "../../../components/FaabLedgerCard";
+import { PlatformSyncNotice } from "../../../components/PlatformSyncNotice";
 
 export const Route = createFileRoute("/league/$leagueId/")({
   component: DashboardTab,
@@ -13,7 +14,8 @@ export const Route = createFileRoute("/league/$leagueId/")({
 
 // FAAB standings as glass team rows: rank chip, team name | FAAB left, and
 // a Winning pill when the team leads any open auctions - then your team's
-// FAAB ledger (any team's, for the commissioner). Data fetching lives
+// FAAB ledger (any team's, for the commissioner). The commissioner sees a
+// notice on top while rosters can't sync from the platform. Data fetching lives
 // in shared-core's useAuctionDashboard, not here - see MOBILE_SPLIT_PLAN.md
 // / INFINIFAAB_MOBILE_PLAN.md for why.
 function DashboardTab() {
@@ -41,6 +43,7 @@ function DashboardTab() {
 
   return (
     <Stack gap="lg">
+      {participation.isCommissioner && <PlatformSyncNotice seasonId={seasonId} />}
       <Stack gap={8}>
         {rows.map((row, index) => (
           <div key={row.teamId} className={glass.rosterRow}>

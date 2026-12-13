@@ -110,6 +110,16 @@ export const saveTokens = internalMutation({
     // A working token (reconnect, or a refresh that went through) closes the
     // "reconnect Yahoo" alert.
     await resolveAlerts(ctx, args.userId, { kind: "token_failed" });
+    // A connect or reconnect (no token on file before - a dead one is
+    // deleted): InfiniFaab syncs this owner's auction leagues right away
+    // rather than at the next scheduled run. A plain refresh doesn't.
+    if (!existing) {
+      await ctx.scheduler.runAfter(
+        0,
+        internal.infinileague.auction.platformSync.syncOwnerAuctionSeasons,
+        { userId: args.userId },
+      );
+    }
   },
 });
 

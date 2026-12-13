@@ -2,9 +2,9 @@ import { v } from "convex/values";
 import { mutation, query } from "../../_generated/server";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import { getAuthUserId } from "@convex-dev/auth/server";
-import { internal } from "../../_generated/api";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { requireSeasonParticipant, requireTeamAccess } from "../../lib/access";
+import { scheduleCycleClose } from "../../lib/auctionClose";
 import {
   computeRemainingFaab,
   readFaabMode,
@@ -135,11 +135,7 @@ async function extendCloseForChallenger(
   if (cycle.closeJobId) {
     await ctx.scheduler.cancel(cycle.closeJobId);
   }
-  const newJobId = await ctx.scheduler.runAt(
-    newClosesAt,
-    internal.infinileague.auction.cycles.closeCycle,
-    { cycleId: cycle._id },
-  );
+  const newJobId = await scheduleCycleClose(ctx, cycle._id, newClosesAt);
   await ctx.db.patch(cycle._id, { closesAt: newClosesAt, closeJobId: newJobId });
 
   const states = await ctx.db
