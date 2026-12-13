@@ -5,7 +5,7 @@ import type { Doc } from "../../_generated/dataModel";
 import type { DropCandidate } from "../../infinileague/auction/drops";
 import { fetchYahooApi, findNodesByKey, mergeYahooFields } from "./client";
 import { withYahooToken } from "./oauth";
-import { matchPlayersToFpids } from "./league";
+import { describeUnmatchedPlayers, matchPlayersToFpids } from "./league";
 
 /**
  * Yahoo's side of infinifaab's drop detection (convex/infinileague/auction/
@@ -87,6 +87,15 @@ export async function fetchYahooDrops(
     internal.infinidraft.yahoo.transactions.resolveYahooDropFpids,
     { players: raw.map((r) => r.player) },
   );
+  await ctx.runMutation(internal.infinidraft.yahoo.alerts.reportUnmatchedPlayers, {
+    ownerId: league.ownerId,
+    seasonId: season._id,
+    source: "transactions",
+    players: describeUnmatchedPlayers(
+      raw.map((r) => r.player),
+      matches,
+    ),
+  });
   return matches.flatMap(({ index, fpid }) => {
     const drop = raw[index];
     return drop ? [{ transactionId: drop.transactionId, fpid, droppedAt: drop.droppedAt }] : [];

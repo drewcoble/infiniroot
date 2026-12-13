@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import {
   action,
+  internalAction,
   internalMutation,
   internalQuery,
   query,
@@ -9,6 +10,7 @@ import {
 } from "../../_generated/server";
 import { internal } from "../../_generated/api";
 import { Id } from "../../_generated/dataModel";
+import { resolveAlerts } from "./alerts";
 import {
   buildYahooAuthorizeUrl,
   refreshYahooTokens,
@@ -105,6 +107,9 @@ export const saveTokens = internalMutation({
     } else {
       await ctx.db.insert("yahooOAuthTokens", { ...args, updatedAt });
     }
+    // A working token (reconnect, or a refresh that went through) closes the
+    // "reconnect Yahoo" alert.
+    await resolveAlerts(ctx, args.userId, { kind: "token_failed" });
   },
 });
 
@@ -196,6 +201,21 @@ export async function withYahooToken<T>(
   }
 }
 
+// Hourly watch (alerts.ts's watchYahooTokens): a no-op call through
+// withYahooToken, which refreshes the token if it's near expiry and raises the
+// reconnect alert if Yahoo refuses. A user with no token row is skipped - the
+// alert from when it was dropped is still open.
+export const checkYahooToken = internalAction({
+  args: { userId: v.id("users") },
+  handler: async (ctx, args): Promise<void> => {
+    const stored = await ctx.runQuery(internal.infinidraft.yahoo.oauth.getStoredToken, {
+      userId: args.userId,
+    });
+    if (!stored) return;
+    await withYahooToken(ctx, args.userId, async () => undefined);
+  },
+});
+
 async function refreshStoredToken(
   ctx: ActionCtx,
   userId: Id<"users">,
@@ -212,6 +232,9 @@ async function refreshStoredToken(
       /invalid_grant|invalid.?refresh|token request failed: 40[01]/i.test(error.message)
     ) {
       await ctx.runMutation(internal.infinidraft.yahoo.oauth.deleteStoredToken, { userId });
+      console.error(`Yahoo refresh token rejected for user ${userId}: ${error.message}`);
+      await ctx.runAction(internal.infinidraft.yahoo.alerts.notifyTokenFailure, { userId });
+      // eslint-disable-next-line preserve-caught-error -- the apps' lib target predates Error `cause`
       throw new Error(
         "Your Yahoo connection expired - reconnect your Yahoo account and try again.",
       );
