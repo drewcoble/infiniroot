@@ -6,8 +6,8 @@ import { readFaabMode, recordAward } from "../../lib/faabLedger";
 import { dailyRunAfterDays, nextWeeklyOccurrence } from "../../lib/timezone";
 import { createDropResolver, revalidateTeamsDrops } from "../../lib/dropList";
 import { getOrCreateDailyCycle } from "./drops";
-import { isFpidEligible } from "./eligibility";
-import { listBidsForPlayer, loadWaiverPositions, rankBids, rerankOpenAuctions } from "./ranking";
+import { createEligibilityChecker } from "./eligibility";
+import { loadWaiverPositions, rankBids, rerankOpenAuctions } from "./ranking";
 import { auctionOrder, moveToBottom, seedWaiverOrderIfUnset } from "./waiverOrder";
 import { rostersConfirmedForClose, scheduleCycleClose } from "../../lib/auctionClose";
 
@@ -17,17 +17,20 @@ import { rostersConfirmedForClose, scheduleCycleClose } from "../../lib/auctionC
 // past closesAt; closing it inline sooner would skip that sync.
 const MISSED_CLOSE_GRACE_MS = 10 * 60 * 1000;
 
-// Where a win that failed at close sends its player: the next day's run, or
-// the open weekly run when that day is the weekly run's own day (there's
+// Where wins that failed at close send their players: the next day's run,
+// or the open weekly run when that day is the weekly run's own day (there's
 // no daily run then). Locked there with carriedOver, so a waiver sync can
-// take him back out if the platform turns him into a free agent. Null when
-// there's nowhere to put him (no settings row, or no open weekly run).
-async function carryFailedWin(
+// take each back out if the platform turns him into a free agent. Null when
+// there's nowhere to put them (no settings row, or no open weekly run).
+// Every failed win in one close goes to the same run, so the run is found
+// once, not once per player.
+async function carryFailedWins(
   ctx: MutationCtx,
   seasonId: Id<"seasons">,
-  fpid: number,
+  fpids: number[],
   now: number,
 ): Promise<{ cycleId: Id<"faAuctionCycles">; runDate: string } | null> {
+  if (fpids.length === 0) return null;
   const settings = await ctx.db
     .query("faAuctionSettings")
     .withIndex("by_season", (q) => q.eq("seasonId", seasonId))
@@ -53,7 +56,9 @@ async function carryFailedWin(
   } else {
     cycleId = await getOrCreateDailyCycle(ctx, seasonId, run.runDate, run.runAt);
   }
-  await ctx.db.insert("faAuctionFpidCycles", { seasonId, fpid, cycleId, carriedOver: true });
+  for (const fpid of fpids) {
+    await ctx.db.insert("faAuctionFpidCycles", { seasonId, fpid, cycleId, carriedOver: true });
+  }
   return { cycleId, runDate: run.runDate };
 }
 
@@ -72,7 +77,7 @@ async function carryFailedWin(
 // spot, else the first player in the bid's own drop order still on the team
 // and not used by an earlier win. A win with no drop left fails - no one
 // gets the player, no FAAB is charged, second place is never awarded it -
-// and the player moves to the next run (carryFailedWin).
+// and the player moves to the next run (carryFailedWins).
 // A platform-linked league whose sync right before close didn't work (see
 // platformSync.ts) still closes, but the run is marked rostersUnconfirmed.
 // Shared between the scheduled closeCycle entrypoint below and
@@ -80,7 +85,8 @@ async function carryFailedWin(
 // closesAt already passed, e.g. if the scheduler somehow missed it) - both
 // need the exact same logic, and a mutation can call a plain function
 // directly within the same transaction without another runMutation hop.
-async function closeCycleHandler(
+// Exported for the large-league guard test (cycles.limits.test.ts).
+export async function closeCycleHandler(
   ctx: MutationCtx,
   cycleId: Id<"faAuctionCycles">,
 ): Promise<void> {
@@ -119,12 +125,25 @@ async function closeCycleHandler(
         .first()
     )?.name ?? `Player #${fpid}`;
 
+  // Everything read per run, not per auction (Convex caps a transaction
+  // at 4,096 index reads): the eligibility facts, every bid in the run, and
+  // the waiver order, read again only after a win on waiver moves it.
+  const isEligible = await createEligibilityChecker(ctx, season);
+  const bidsByFpid = new Map<number, Doc<"faAuctionBids">[]>();
+  for (const bid of await ctx.db
+    .query("faAuctionBids")
+    .withIndex("by_cycle_fpid_team", (q) => q.eq("cycleId", cycleId))
+    .collect()) {
+    const bids = bidsByFpid.get(bid.fpid) ?? [];
+    bids.push(bid);
+    bidsByFpid.set(bid.fpid, bids);
+  }
+  let positions = await loadWaiverPositions(ctx, season._id);
   for (const state of stateRows) {
-    const stillEligible = await isFpidEligible(ctx, season, cycle, state.fpid);
+    const stillEligible = await isEligible(cycle, state.fpid);
     // Re-ranked here rather than trusting leadingTeamId: a win on waiver
     // earlier in this run may have moved two applied waivers' spots.
-    const positions = await loadWaiverPositions(ctx, season._id);
-    const ranked = rankBids(await listBidsForPlayer(ctx, cycleId, state.fpid), positions);
+    const ranked = rankBids(bidsByFpid.get(state.fpid) ?? [], positions);
     const winner = ranked.sorted[0];
 
     const drop = stillEligible && winner ? await drops.resolve(winner) : null;
@@ -177,7 +196,10 @@ async function closeCycleHandler(
       }
       // Only a win on an applied waiver moves the order; a tie won by
       // bidding first doesn't.
-      if (ranked.onWaiver) orderAfter = await moveToBottom(ctx, season._id, winner.teamId);
+      if (ranked.onWaiver) {
+        orderAfter = await moveToBottom(ctx, season._id, winner.teamId);
+        positions = await loadWaiverPositions(ctx, season._id);
+      }
     } else {
       // Voided - the player cleared waivers (or was never bid on) before
       // close. resolvedAt alone (no winner) marks "checked, no result" -
@@ -206,10 +228,15 @@ async function closeCycleHandler(
   }
 
   // Failed wins go into the next run - after this run's own locks are gone.
+  const target = await carryFailedWins(
+    ctx,
+    season._id,
+    failed.map(({ fpid }) => fpid),
+    now,
+  );
   for (const { fpid, teamId } of failed) {
     const name = await playerName(fpid);
     const team = teamNameById.get(teamId) ?? "A team";
-    const target = await carryFailedWin(ctx, season._id, fpid, now);
     if (!target) {
       warnings.push(
         `${team}'s win on ${name} failed: no drop left. ${name} is back in the player pool.`,

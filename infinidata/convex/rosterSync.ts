@@ -95,7 +95,7 @@ export const replaceRosterForTeam = internalMutation({
     // league that mirrors FAAB there - against the spent stored so far.
     const team = await ctx.db.get(args.teamId);
     if (team) await reconcilePlatformSpend(ctx, team, args.faabSpent, syncedAt);
-    await ctx.db.patch(args.teamId, {
+    const teamFields = {
       faabSpent: args.faabSpent,
       ...(args.waiverPosition !== undefined
         ? { waiverPosition: args.waiverPosition }
@@ -103,7 +103,12 @@ export const replaceRosterForTeam = internalMutation({
       ...(args.name ? { name: args.name } : {}),
       // Patching a field to undefined removes it.
       ...(args.logoUrl !== undefined ? { logoUrl: args.logoUrl ?? undefined } : {}),
-    });
+    };
+    // Skipped when nothing changed: InfiniFaab syncs every 30 minutes, and
+    // a write to the team re-runs every screen that reads the league's teams.
+    if (!team || changedFields(team, teamFields)) {
+      await ctx.db.patch(args.teamId, teamFields);
+    }
     // InfiniFaab: players gone from the team leave its drop list, and its
     // winning bids are re-checked for drops (an open spot may have
     // appeared, or a listed player may be gone).
@@ -133,7 +138,8 @@ export const writeSeasonStandings = internalMutation({
     for (const { teamId, ...record } of args.teams) {
       const team = await ctx.db.get(teamId);
       if (team?.seasonId !== args.seasonId) continue;
-      await ctx.db.patch(teamId, record);
+      // Same record as stored (most syncs mid-week): no write.
+      if (changedFields(team, record)) await ctx.db.patch(teamId, record);
     }
   },
 });
@@ -164,7 +170,7 @@ export const updateSeasonWaiverSettings = internalMutation({
     logoUrl: v.optional(v.union(v.string(), v.null())),
   },
   handler: async (ctx, args) => {
-    await ctx.db.patch(args.seasonId, {
+    const fields = {
       waiverType: args.waiverType,
       ...(args.faabBudget !== undefined ? { faabBudget: args.faabBudget } : {}),
       ...(args.waiverDayOfWeek !== undefined
@@ -181,6 +187,21 @@ export const updateSeasonWaiverSettings = internalMutation({
         : {}),
       ...(args.leagueType !== undefined ? { leagueType: args.leagueType } : {}),
       ...(args.logoUrl !== undefined ? { logoUrl: args.logoUrl ?? undefined } : {}),
-    });
+    };
+    // Re-sent on every sync but almost never different - and every
+    // InfiniFaab screen reads the season, so an unchanged write re-runs all
+    // of them.
+    const season = await ctx.db.get(args.seasonId);
+    if (!season || changedFields(season, fields)) {
+      await ctx.db.patch(args.seasonId, fields);
+    }
   },
 });
+
+// Whether patching `fields` onto `doc` would change anything (an undefined
+// field means "remove it", so it's a change only if the doc has one).
+// Values here are numbers, strings and booleans, so === is enough.
+export function changedFields(doc: object, fields: Record<string, unknown>): boolean {
+  const current = doc as Record<string, unknown>;
+  return Object.entries(fields).some(([key, value]) => current[key] !== value);
+}

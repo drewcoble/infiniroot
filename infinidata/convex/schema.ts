@@ -1131,7 +1131,11 @@ export default defineSchema({
     reserve: v.optional(v.boolean()),
   })
     .index("by_season", ["seasonId"])
-    .index("by_team", ["teamId"]),
+    .index("by_team", ["teamId"])
+    // One player's row in one season - InfiniFaab's "is he rostered" check
+    // (auction/eligibility.ts's isFpidEligible), so a bid reads
+    // one row instead of the whole league's rosters.
+    .index("by_season_fpid", ["seasonId", "fpid"]),
 
   // A shareable link the commissioner hands to the real person who runs a
   // seasonTeam - infinifaab's whole onboarding mechanism (see convex/
@@ -1619,7 +1623,11 @@ export default defineSchema({
     settledAt: v.optional(v.number()),
     note: v.optional(v.string()),
     createdByUserId: v.optional(v.id("users")),
-  }).index("by_season_team", ["seasonId", "teamId"]),
+  })
+    .index("by_season_team", ["seasonId", "teamId"])
+    // A team's recent entries only - the drop check (lib/dropList.ts) needs
+    // just the last few days' awards, not the whole season.
+    .index("by_season_team_created", ["seasonId", "teamId", "createdAt"]),
 
   // A platform FAAB change InfiniFaab couldn't explain, for a league that
   // mirrors FAAB on the platform (convex/lib/faabLedger.ts's

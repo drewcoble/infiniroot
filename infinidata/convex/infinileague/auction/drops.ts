@@ -9,7 +9,7 @@ import { fetchCurrentNflWeek } from "../../sleeper/state";
 import { fetchSleeperDrops } from "../../sleeper/transactions";
 import { fetchEspnDrops } from "../../espn/transactions";
 import { fetchYahooDrops } from "../../infinidraft/yahoo/transactions";
-import { getCurrentWeekKickoffByFpid } from "./eligibility";
+import { getCurrentWeekKickoffForFpid } from "./eligibility";
 
 /**
  * Daily auction runs for dropped players, on every provider.
@@ -138,12 +138,11 @@ export const processDrops = internalMutation({
     }
     if (fresh.length === 0) return { processed: 0 };
 
-    const [rosteredRows, kickoffByFpid, weeklyCycle] = await Promise.all([
+    const [rosteredRows, weeklyCycle] = await Promise.all([
       ctx.db
         .query("rosterPlayers")
         .withIndex("by_season", (q) => q.eq("seasonId", args.seasonId))
         .collect(),
-      getCurrentWeekKickoffByFpid(ctx, season),
       ctx.db
         .query("faAuctionCycles")
         .withIndex("by_season_type_status", (q) =>
@@ -203,7 +202,8 @@ export const processDrops = internalMutation({
         continue;
       }
 
-      const kickoffAt = kickoffByFpid.get(drop.fpid);
+      // Per player, not the whole players table - a poll sees a few drops.
+      const kickoffAt = await getCurrentWeekKickoffForFpid(ctx, season, drop.fpid);
       const toWeekly =
         run.weekday === settings.closeWeekday ||
         (kickoffAt !== undefined && kickoffAt <= run.runAt);

@@ -18,8 +18,10 @@ describe("closeCycle", () => {
     expect(await a.state(1)).toMatchObject({
       resolvedWinnerTeamId: a.teams.A,
       resolvedPrice: 13,
-      resolvedAt: Date.now(),
     });
+    // convex-test moves its clock a millisecond per commit, and the close
+    // job commits its backstop first.
+    expect(Math.abs((await a.state(1))!.resolvedAt! - Date.now())).toBeLessThan(1000);
     expect(await a.state(2)).toMatchObject({
       resolvedWinnerTeamId: a.teams.C,
       resolvedPrice: 1,
@@ -41,7 +43,7 @@ describe("closeCycle", () => {
 
     await a.advance(HOUR);
     const voided = await a.state(1);
-    expect(voided?.resolvedAt).toBe(Date.now());
+    expect(Math.abs(voided!.resolvedAt! - Date.now())).toBeLessThan(1000);
     expect(voided?.resolvedWinnerTeamId).toBeUndefined();
     expect(voided?.resolvedPrice).toBeUndefined();
     // Other players in the same cycle still resolve.
