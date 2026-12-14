@@ -21,6 +21,11 @@ import type { Doc, Id } from "../_generated/dataModel";
  *   league rule is "no platform claims" - so it's listed for the
  *   commissioner to reverse. Free agent adds are left alone.
  *
+ * Story 210 cut three false alarms: claims from before the auction was on
+ * (claimsCheckedFrom), a team's two wins with their drops swapped (the
+ * otherDrops argument of applyAdd), and an add the roster sync saw before
+ * the transactions did (recheckSeenMove).
+ *
  * The synced rosters back the transactions up (evaluateCheck), so a move
  * the poll couldn't read (an unmatched player, an unexpected transaction
  * shape) still shows as done once the next roster sync has it. They also
@@ -116,6 +121,7 @@ export async function createMoveCheck(
 export type CheckDraft = Pick<
   MoveCheck,
   | "_id"
+  | "cycleId"
   | "teamId"
   | "fpid"
   | "price"
@@ -174,10 +180,15 @@ export function coversAdd(check: CheckDraft, at: number): boolean {
 // it's the move: the add is done, the platform's charge (if it says one) is
 // compared to the price, and any drop the winning team made in the same
 // move is checked against the win's drop. To another team it's a problem.
+// otherDrops: the drops of the team's other wins in the same run. A drop
+// of one of those isn't a wrong drop - the commissioner paired the adds
+// and drops the other way round, and the roster still ends up right (story
+// 210). Each drop still finishes its own win's check (applyDrop).
 export function applyAdd(
   check: CheckDraft,
   txn: PlatformTransaction,
   add: PlatformMove,
+  otherDrops: ReadonlySet<number> = new Set(),
 ): CheckDraft {
   let next = { ...check };
   if (add.teamId !== check.teamId) {
@@ -207,11 +218,53 @@ export function applyAdd(
     if (drop.kind !== "drop" || drop.teamId !== check.teamId) continue;
     if (drop.fpid === check.dropFpid) {
       next = applyDrop(next, txn, drop);
-    } else {
+    } else if (!otherDrops.has(drop.fpid)) {
       next.problems = withProblem(next.problems, { kind: "wrongDrop", at: txn.at, fpid: drop.fpid });
     }
   }
   return next;
+}
+
+// The add of a check the roster sync already marked done, now seen in the
+// transactions (story 210). The move itself is settled, but the platform's
+// charge and the move's drops weren't checked yet: the same rules as
+// applyAdd run, and only the sticky problems they find (price differs,
+// wrong drop) and the transaction id are kept. The id also means a later
+// transaction is never taken for this move again (coversAdd).
+export function recheckSeenMove(
+  check: CheckDraft,
+  txn: PlatformTransaction,
+  add: PlatformMove,
+  otherDrops: ReadonlySet<number> = new Set(),
+): CheckDraft {
+  const applied = applyAdd(check, txn, add, otherDrops);
+  return {
+    ...check,
+    ...(applied.addTransactionId !== undefined
+      ? { addTransactionId: applied.addTransactionId }
+      : {}),
+    problems:
+      applied.problems === check.problems
+        ? check.problems
+        : applied.problems.filter((p) => STICKY.has(p.kind)),
+  };
+}
+
+// A platform waiver claim is listed as one to undo only when it's dated
+// after this time (story 210). Claims from before the auction was turned on, or before bidding
+// opens on the season calendar, are how the league ran then - not a break
+// of the "no platform claims" rule. A league turned on before enabledAt
+// existed: its first poll reads the whole feed (50 transactions on Yahoo)
+// as new, so that poll only logs it (`now`); after that, every transaction
+// the poll hasn't seen is newer than ones it has (0).
+export function claimsCheckedFrom(args: {
+  enabledAt: number | undefined;
+  biddingOpensAt: number | undefined;
+  firstPoll: boolean;
+  now: number;
+}): number {
+  const base = args.enabledAt ?? (args.firstPoll ? args.now : 0);
+  return Math.max(base, args.biddingOpensAt ?? 0);
 }
 
 // A drop on the platform: the win's drop, made by the winning team, marks

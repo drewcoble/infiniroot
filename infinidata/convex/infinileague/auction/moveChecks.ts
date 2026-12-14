@@ -9,8 +9,10 @@ import {
   applyAdd,
   applyDrop,
   checkChanges,
+  claimsCheckedFrom,
   coversAdd,
   evaluateCheck,
+  recheckSeenMove,
   type CheckDraft,
   type MoveProblemKind,
   type PlatformMove,
@@ -89,6 +91,7 @@ export const listUnprocessedTransactions = internalQuery({
 function toDraft(check: Doc<"faAuctionMoveChecks">): CheckDraft {
   return {
     _id: check._id,
+    cycleId: check.cycleId,
     teamId: check.teamId,
     fpid: check.fpid,
     price: check.price,
@@ -124,6 +127,36 @@ async function findCoveringCheck(
     if (coversAdd(draft, at)) return draft;
   }
   return null;
+}
+
+// The drops of `check`'s team's other wins in the same run, for applyAdd's
+// swapped-drops rule - read (one indexed read per run, cached) only when the
+// transaction has a drop by that team other than the check's own.
+async function otherDropsFor(
+  ctx: MutationCtx,
+  check: CheckDraft,
+  txn: PlatformTransaction,
+  byCycle: Map<Id<"faAuctionCycles">, Doc<"faAuctionMoveChecks">[]>,
+): Promise<Set<number>> {
+  const needed = txn.moves.some(
+    (move) => move.kind === "drop" && move.teamId === check.teamId && move.fpid !== check.dropFpid,
+  );
+  if (!needed) return new Set();
+  let rows = byCycle.get(check.cycleId);
+  if (!rows) {
+    rows = await ctx.db
+      .query("faAuctionMoveChecks")
+      .withIndex("by_cycle", (q) => q.eq("cycleId", check.cycleId))
+      .collect();
+    byCycle.set(check.cycleId, rows);
+  }
+  const drops = new Set<number>();
+  for (const row of rows) {
+    if (row._id !== check._id && row.teamId === check.teamId && row.dropFpid !== undefined) {
+      drops.add(row.dropFpid);
+    }
+  }
+  return drops;
 }
 
 async function recordClaim(
@@ -194,7 +227,23 @@ export const processPlatformMoves = internalMutation({
       if (!seen) fresh.push(txn);
     }
 
+    let changed = 0;
     if (fresh.length > 0) {
+      // Read before this poll logs anything, so a league's first poll knows
+      // it's the first.
+      const firstPoll =
+        settings.enabledAt === undefined &&
+        (await ctx.db
+          .query("faAuctionProcessedMoves")
+          .withIndex("by_season_transaction", (q) => q.eq("seasonId", args.seasonId))
+          .first()) === null;
+      const claimsFrom = claimsCheckedFrom({
+        enabledAt: settings.enabledAt,
+        biddingOpensAt: settings.biddingOpensAt,
+        firstPoll,
+        now,
+      });
+      const byCycle = new Map<Id<"faAuctionCycles">, Doc<"faAuctionMoveChecks">[]>();
       const teams = await ctx.db
         .query("seasonTeams")
         .withIndex("by_season", (q) => q.eq("seasonId", args.seasonId))
@@ -221,13 +270,28 @@ export const processPlatformMoves = internalMutation({
           if (add.kind !== "add") continue;
           const check = await findCoveringCheck(ctx, args.seasonId, add.fpid, txn.at, waiting);
           if (check && check.status === "waiting") {
-            waiting.set(check._id, applyAdd(check, txn, add));
+            const otherDrops = await otherDropsFor(ctx, check, txn, byCycle);
+            waiting.set(check._id, applyAdd(check, txn, add, otherDrops));
             // Taken by another team on a platform waiver claim: the check's
             // otherTeam problem carries it, so it isn't listed twice.
             continue;
           }
-          if (check && add.teamId === check.teamId) continue; // the move, already seen
-          if (add.source === "waivers") {
+          if (check && add.teamId === check.teamId) {
+            // The move, already seen on the synced roster: still check the
+            // price and the drops (story 210). A closed check is the
+            // commissioner's call and is left alone.
+            if (check.status === "done" && check.addTransactionId === undefined) {
+              const otherDrops = await otherDropsFor(ctx, check, txn, byCycle);
+              const patch = checkChanges(check, recheckSeenMove(check, txn, add, otherDrops));
+              if (patch) {
+                await ctx.db.patch(check._id, patch);
+                changed += 1;
+              }
+            }
+            continue;
+          }
+          // Claims from before the auction was on are history (story 210).
+          if (add.source === "waivers" && txn.at > claimsFrom) {
             await recordClaim(ctx, args.seasonId, txn, add, now);
           }
         }
@@ -248,7 +312,6 @@ export const processPlatformMoves = internalMutation({
     // The rosters, waiver list and ledger for each waiting check - four
     // indexed reads at most, and only a handful are ever waiting at once.
     const mirrored = (await readFaabMode(ctx, args.seasonId)) === "mirrored";
-    let changed = 0;
     for (const [id, draft] of waiting) {
       const row = waitingRows.find((r) => r._id === id)!;
       const facts = await readCheckFacts(ctx, args.seasonId, row, mirrored, now);

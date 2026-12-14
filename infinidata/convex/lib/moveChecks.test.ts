@@ -4,9 +4,11 @@ import {
   applyAdd,
   applyDrop,
   checkChanges,
+  claimsCheckedFrom,
   coversAdd,
   evaluateCheck,
   FAAB_CHARGE_GRACE_MS,
+  recheckSeenMove,
   type CheckDraft,
   type CheckFacts,
   type PlatformTransaction,
@@ -19,6 +21,7 @@ const CLOSE = 1_000_000;
 function draft(overrides: Partial<CheckDraft> = {}): CheckDraft {
   return {
     _id: "check" as Id<"faAuctionMoveChecks">,
+    cycleId: "cycle" as Id<"faAuctionCycles">,
     teamId: A,
     fpid: 1,
     price: 10,
@@ -109,6 +112,42 @@ describe("applyAdd / applyDrop", () => {
     expect(
       applyDrop(check, txn([], { at: CLOSE - 1 }), { fpid: 9, kind: "drop", teamId: A }),
     ).toBe(check);
+  });
+});
+
+describe("story 210 false alarms", () => {
+  it("a drop of the team's other win in the same run isn't a wrong drop", () => {
+    const add = { fpid: 1, kind: "add" as const, teamId: A };
+    const swapped = txn([add, { fpid: 8, kind: "drop", teamId: A }]);
+    expect(applyAdd(draft(), swapped, add, new Set([8])).problems).toEqual([]);
+    // Any other drop still is.
+    expect(applyAdd(draft(), swapped, add, new Set([7])).problems).toMatchObject([
+      { kind: "wrongDrop", fpid: 8 },
+    ]);
+  });
+
+  it("recheckSeenMove keeps the transaction and the sticky problems only", () => {
+    const seen = draft({ status: "done", addedAt: CLOSE + 50, dropDoneAt: CLOSE + 50, doneAt: CLOSE + 50 });
+    const add = { fpid: 1, kind: "add" as const, teamId: A, source: "waivers" as const };
+    const next = recheckSeenMove(seen, txn([add, { fpid: 7, kind: "drop", teamId: A }], { faabBid: 12 }), add);
+    expect(next.problems).toMatchObject([
+      { kind: "priceDiffers", platformPrice: 12 },
+      { kind: "wrongDrop", fpid: 7 },
+    ]);
+    expect(checkChanges(seen, next)).toEqual({ addTransactionId: "yahoo:1", problems: next.problems });
+
+    // Price and drop as the win said: only the transaction id is written.
+    const clean = recheckSeenMove(seen, txn([add, { fpid: 9, kind: "drop", teamId: A }], { faabBid: 10 }), add);
+    expect(checkChanges(seen, clean)).toEqual({ addTransactionId: "yahoo:1" });
+  });
+
+  it("claims count from when the auction was turned on, or bidding opens", () => {
+    const now = 5_000;
+    expect(claimsCheckedFrom({ enabledAt: 1_000, biddingOpensAt: undefined, firstPoll: true, now })).toBe(1_000);
+    expect(claimsCheckedFrom({ enabledAt: 1_000, biddingOpensAt: 2_000, firstPoll: false, now })).toBe(2_000);
+    // Turned on before enabledAt existed: the first poll only logs the feed.
+    expect(claimsCheckedFrom({ enabledAt: undefined, biddingOpensAt: undefined, firstPoll: true, now })).toBe(now);
+    expect(claimsCheckedFrom({ enabledAt: undefined, biddingOpensAt: undefined, firstPoll: false, now })).toBe(0);
   });
 });
 
