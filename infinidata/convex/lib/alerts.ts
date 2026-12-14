@@ -148,6 +148,9 @@ export async function deliverAlert(
   draft: AlertDraft,
   now: number,
 ): Promise<number> {
+  // A job that outlived its league (deleted while it was queued) has no
+  // one to tell, and its alert would never be cleared (story 264).
+  if ((await ctx.db.get(draft.seasonId)) === null) return 0;
   let delivered = 0;
   for (const userId of new Set(userIds)) {
     if (await isAlertOff(ctx, userId, draft.kind, CHANNEL)) continue;

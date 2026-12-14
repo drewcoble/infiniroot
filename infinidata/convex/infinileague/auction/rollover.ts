@@ -17,6 +17,7 @@ import {
   priorLeagueKeyFromRenew,
 } from "../../infinidraft/yahoo/league";
 import { mapYahooWaiverType } from "../../infinidraft/yahoo/leagueSettingsMapping";
+import { clearSeasonJobHealth } from "./jobHealth";
 
 // Season rollover (story 114): starts a league's next season in InfiniFaab
 // once its platform has renewed the league for the new year.
@@ -453,7 +454,12 @@ async function carryAuctionSettings(
       ? { eliminatedTeamsCanBid: old.eliminatedTeamsCanBid }
       : {}),
   });
-  if (old.enabled) await ctx.db.patch(old._id, { enabled: false });
+  if (old.enabled) {
+    await ctx.db.patch(old._id, { enabled: false });
+    // The same cleanup as turning the auction off in Settings (story 264):
+    // no job runs for last season now, so a failing row would never clear.
+    await clearSeasonJobHealth(ctx, oldSeasonId);
+  }
 }
 
 export const seedNewSeasonCaches = internalMutation({

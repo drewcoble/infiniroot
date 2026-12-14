@@ -309,6 +309,30 @@ describe("applySeasonRollover", () => {
     expect(invites.find((row) => row.teamId === teamA._id)?.token).toBe("token-a");
   });
 
+  // Story 264: turning last season's auction off clears its job health, as
+  // turning it off in Settings does.
+  it("clears last season's job health when it turns that auction off", async () => {
+    const r = await setupRollover();
+    await r.t.run(async (ctx) => {
+      await ctx.db.insert("faAuctionJobHealth", {
+        seasonId: r.seasonId,
+        job: "dropDetection",
+        failingSince: 1,
+        consecutiveFailures: 3,
+        lastErrorAt: 1,
+        lastError: "Stuck",
+      });
+    });
+    await r.t.mutation(internal.infinileague.auction.rollover.applySeasonRollover, r.rolloverArgs);
+    const rows = await r.t.run(async (ctx) =>
+      ctx.db
+        .query("faAuctionJobHealth")
+        .withIndex("by_season_job", (q) => q.eq("seasonId", r.seasonId))
+        .collect(),
+    );
+    expect(rows).toEqual([]);
+  });
+
   it("copies the auction settings with the auction off, and turns last season's off", async () => {
     const r = await setupRollover();
     const newId = await r.t.mutation(

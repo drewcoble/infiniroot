@@ -1046,6 +1046,13 @@ async function deleteOneSeason(ctx: MutationCtx, seasonId: Id<"seasons">) {
   // Its scheduled jobs' health: nothing runs for a deleted season, so a
   // failing row would never clear (story 196).
   await clearSeasonJobHealth(ctx, seasonId);
+  // Its roster sync status - one row per season (story 264).
+  for (const row of await ctx.db
+    .query("faAuctionPlatformSync")
+    .withIndex("by_season", (q) => q.eq("seasonId", seasonId))
+    .collect()) {
+    await ctx.db.delete(row._id);
+  }
   for (const row of await ctx.db
     .query("leagueTeamMembers")
     .withIndex("by_season_user", (q) => q.eq("seasonId", seasonId))
@@ -1088,7 +1095,8 @@ const PURGE_BATCH_SIZE = 500;
 // from the first of these tables that still has any for the season, then
 // reschedules itself until they're all empty. Nothing reads these rows
 // without first loading their (already deleted) season, so it's fine for
-// them to linger for the few seconds this takes.
+// them to linger for the few seconds this takes (the bell, which reads
+// faAlerts by user, checks the season too - alerts.ts's liveSeasonIds).
 export const purgeSeasonData = internalMutation({
   args: { seasonId: v.id("seasons") },
   handler: async (ctx, { seasonId }) => {
@@ -1122,6 +1130,20 @@ export const purgeSeasonData = internalMutation({
         ctx.db
           .query("faAuctionProcessedDrops")
           .withIndex("by_season_txn_fpid", (q) => q.eq("seasonId", seasonId))
+          .take(PURGE_BATCH_SIZE),
+      // Story 264: a row per winning bid, and users' alerts about the
+      // league. Nothing acts on either once the season and its auction
+      // settings are gone, and the bell hides a deleted league's alerts
+      // until they're cleared here (alerts.ts's listMyAlerts).
+      () =>
+        ctx.db
+          .query("faAuctionMoveChecks")
+          .withIndex("by_season_status", (q) => q.eq("seasonId", seasonId))
+          .take(PURGE_BATCH_SIZE),
+      () =>
+        ctx.db
+          .query("faAlerts")
+          .withIndex("by_season", (q) => q.eq("seasonId", seasonId))
           .take(PURGE_BATCH_SIZE),
     ];
     for (const batch of batches) {
