@@ -149,8 +149,9 @@ function voidReviewLines(preview: VoidAwardPreview): string[] {
       break;
     case "pendingOnPlatform":
       lines.push(
-        `${provider ?? "The platform"} hasn't charged it yet, so nothing changes there. ` +
-          `${team} goes from $${preview.remainingBefore} to $${preview.remainingAfter} left.`,
+        `InfiniFaab hasn't seen ${provider ?? "the platform"} charge it yet. ` +
+          `${team} goes from $${preview.remainingBefore} to $${preview.remainingAfter} left. ` +
+          "If it was already charged there, refund it; the next sync lists it as a refund to make.",
       );
       break;
     case "chargedOnPlatform":
@@ -183,6 +184,13 @@ function voidReviewLines(preview: VoidAwardPreview): string[] {
       lines.push(
         `${player} is on ${next.teamName ?? "a team"}'s roster on ${provider ?? "the platform"} now. ` +
           `Undo that move there. Once InfiniFaab sees the drop, ${player} goes into a daily run.`,
+      );
+      break;
+    case "wonSince":
+      lines.push(
+        `${next.teamName ?? "Another team"} won ${player} in a later run, closed ` +
+          `${new Date(next.runClosedAt).toLocaleString()}, and that win stands. ` +
+          `${player} doesn't go into a new run.`,
       );
       break;
     case "alreadyInRun":

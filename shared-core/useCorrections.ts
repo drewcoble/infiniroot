@@ -21,6 +21,7 @@ export type VoidFaabEffect = "infinifaab" | "pendingOnPlatform" | "chargedOnPlat
 
 export type VoidNextRun =
   | { kind: "rostered"; teamName: string | null }
+  | { kind: "wonSince"; teamName: string | null; runClosedAt: number }
   | { kind: "alreadyInRun"; cycleId: string; closesAt: number }
   | { kind: "nextRun"; type: "daily" | "weekly"; runDate: string; closesAt: number }
   | { kind: "none" };

@@ -79,11 +79,11 @@ async function setupCorrections(opts: AuctionSetup = {}) {
     });
   }
 
-  async function sync(team: string, faabSpent: number) {
+  async function sync(team: string, faabSpent: number, fpids: number[] = []) {
     await a.t.mutation(internal.rosterSync.replaceRosterForTeam, {
       seasonId: a.seasonId,
       teamId: a.teams[team]!,
-      fpids: [],
+      fpids,
       faabSpent,
     });
   }
@@ -221,6 +221,72 @@ describe("voiding a win", () => {
     expect(await a.remaining("A")).toBe(100);
   });
 
+  // Story 238: A's win was never added on the platform, and B won the
+  // player again in a later run.
+  async function bWinsAgainInALaterRun() {
+    const a = await aWinsAt13();
+    const later = await a.openManualCycle([1], 60);
+    await a.bid("B", 1, 5);
+    await a.advance(HOUR);
+    expect(await a.cycle(later)).toMatchObject({ status: "closed" });
+    expect(await a.state(1, later)).toMatchObject({ resolvedWinnerTeamId: a.teams.B });
+    return { ...a, later };
+  }
+
+  it("doesn't move a player another team has won since, while that win isn't on the platform", async () => {
+    const a = await bWinsAgainInALaterRun();
+    const laterState = await a.state(1, a.later);
+    expect((await a.preview(1)).nextRun).toEqual({
+      kind: "wonSince",
+      teamName: "B",
+      runClosedAt: laterState!.resolvedAt,
+    });
+
+    await a.voidWin(1, "A");
+
+    expect(await a.locks(1)).toEqual([]);
+    expect(await a.remaining("A")).toBe(100);
+    // B's win stands.
+    expect(await a.state(1, a.later)).toMatchObject({ resolvedWinnerTeamId: a.teams.B });
+    const reports = await a.reports();
+    const weeklyReport = reports.find((report) => report.cycleId === a.weeklyCycleId);
+    expect(weeklyReport!.corrections).toEqual([
+      expect.objectContaining({ kind: "voidAward", movedToRunDate: null }),
+    ]);
+  });
+
+  it("moves the player as usual once the later win landed on the platform and he was dropped since", async () => {
+    const a = await bWinsAgainInALaterRun();
+    // The later win's move check saw B add him; he's on no roster now.
+    await a.t.run(async (ctx) => {
+      await ctx.db.insert("faAuctionMoveChecks", {
+        seasonId: a.seasonId,
+        cycleId: a.later,
+        fpid: 1,
+        teamId: a.teams.B!,
+        price: 1,
+        closedAt: Date.now(),
+        deadlineAt: Date.now() + HOUR,
+        status: "done",
+        addedAt: Date.now(),
+        problems: [],
+      });
+    });
+    expect((await a.preview(1)).nextRun).toMatchObject({ kind: "nextRun" });
+  });
+
+  it("an earlier win on the player doesn't stop the move", async () => {
+    // B won him first; A won him again later. Voiding A's (later) win
+    // looks only at wins after it.
+    const a = await setupCorrections();
+    await a.bid("B", 1, 5);
+    await a.advance(HOUR);
+    const later = await a.openManualCycle([1], 60);
+    await a.bid("A", 1, 7);
+    await a.advance(HOUR);
+    expect((await a.preview(1, later)).nextRun).toMatchObject({ kind: "nextRun" });
+  });
+
   it("charges nothing for a $0 win", async () => {
     const a = await setupCorrections({ settings: { startingBid: 0 } });
     await a.bid("A", 1, 0);
@@ -329,13 +395,112 @@ describe("voiding while the league mirrors FAAB", () => {
     expect(entries[0]).toMatchObject({ kind: "award", platformStatus: "voided" });
     expect(entries[1]!.platformStatus).toBeUndefined();
     expect(await a.remaining("A")).toBe(80);
-    // A later rise on the platform isn't matched to the voided award.
+    // Story 238: a later rise of the same price, with no sign the platform
+    // has the voided win (he's on no roster of A's, no add seen), isn't
+    // matched to it - the commissioner sees a mismatch.
+    vi.advanceTimersByTime(7 * 24 * HOUR);
     await a.sync("A", 21);
     expect(
       await a.owner.query(api.infinileague.auction.ledger.listFaabMismatches, {
         seasonId: a.seasonId,
       }),
     ).toHaveLength(1);
+    const after = await a.ledger("A");
+    expect(after[0]).toMatchObject({ kind: "award", platformStatus: "voided" });
+    expect(after[1]!.platformStatus).toBeUndefined();
+    expect(await a.remaining("A")).toBe(79);
+  });
+
+  // Story 238.
+  it("an award the platform charged before a sync showed it becomes a refund to make", async () => {
+    const a = await setupCorrections({ teams: { A: { platformSpent: 20 }, B: {} } });
+    await a.setMode("mirrored");
+    await a.bid("A", 1, 30);
+    await a.bid("B", 1, 14); // A wins at $15
+    await a.advance(HOUR);
+    expect((await a.preview(1)).faabEffect).toBe("pendingOnPlatform");
+    await a.voidWin(1, "A");
+    expect(await a.remaining("A")).toBe(80);
+
+    // The platform had already charged it: the next sync shows +$15, with
+    // the player on A's roster there.
+    await a.sync("A", 35, [1]);
+    const entries = await a.ledger("A");
+    expect(entries[0]).toMatchObject({ kind: "award", platformStatus: "settled" });
+    expect(entries[1]).toMatchObject({ kind: "awardVoid", amount: 15, platformStatus: "pending" });
+    expect(await a.remaining("A")).toBe(80);
+    expect(
+      await a.owner.query(api.infinileague.auction.ledger.listFaabMismatches, {
+        seasonId: a.seasonId,
+      }),
+    ).toEqual([]);
+    const ledger = await a.owner.query(api.infinileague.auction.ledger.getFaabLedger, {
+      seasonId: a.seasonId,
+      teamId: a.teams.A!,
+    });
+    expect(ledger!.entries.find((entry) => entry.kind === "award")).toMatchObject({
+      voided: true,
+    });
+
+    // The commissioner refunds it on the platform: it settles, no flag.
+    await a.sync("A", 20);
+    expect((await a.ledger("A"))[1]).toMatchObject({ platformStatus: "settled" });
+    expect(await a.remaining("A")).toBe(80);
+    expect(
+      await a.owner.query(api.infinileague.auction.ledger.listFaabMismatches, {
+        seasonId: a.seasonId,
+      }),
+    ).toEqual([]);
+  });
+
+  it("matches a voided win whose add the move check saw, though he's off the roster now", async () => {
+    const a = await setupCorrections({
+      settings: { enabled: true },
+      teams: { A: { platformSpent: 20 }, B: {} },
+    });
+    await a.t.run(async (ctx) => {
+      await ctx.db.patch(a.seasonId, { yahooLeagueKey: "461.l.1" });
+    });
+    await a.setMode("mirrored");
+    await a.bid("A", 1, 30);
+    await a.bid("B", 1, 14); // A wins at $15
+    await a.advance(HOUR);
+    // The poll saw A add him on the platform before the void.
+    await a.t.run(async (ctx) => {
+      const [check] = await ctx.db.query("faAuctionMoveChecks").collect();
+      await ctx.db.patch(check!._id, { addedAt: Date.now() });
+    });
+    await a.voidWin(1, "A");
+
+    await a.sync("A", 35);
+    const entries = await a.ledger("A");
+    expect(entries[0]).toMatchObject({ kind: "award", platformStatus: "settled" });
+    expect(entries[1]).toMatchObject({ kind: "awardVoid", platformStatus: "pending" });
+    expect(await a.remaining("A")).toBe(80);
+    expect(
+      await a.owner.query(api.infinileague.auction.ledger.listFaabMismatches, {
+        seasonId: a.seasonId,
+      }),
+    ).toEqual([]);
+  });
+
+  it("a rise the pending awards explain settles them, not a voided award of the same price", async () => {
+    const a = await setupCorrections({ teams: { A: { platformSpent: 20 }, B: {} } });
+    await a.setMode("mirrored");
+    await a.bid("A", 1, 5);
+    await a.bid("A", 2, 5);
+    await a.advance(HOUR);
+    // A won players 1 and 2 at $1 each; void player 1's. Both show on
+    // A's roster, so either award could explain the rise.
+    await a.voidWin(1, "A");
+    await a.sync("A", 21, [1, 2]);
+    const entries = await a.ledger("A");
+    const award = (fpid: number) =>
+      entries.find((entry) => entry.kind === "award" && entry.fpid === fpid);
+    expect(award(2)).toMatchObject({ platformStatus: "settled" });
+    expect(award(1)).toMatchObject({ platformStatus: "voided" });
+    expect(entries.find((entry) => entry.kind === "awardVoid")!.platformStatus).toBeUndefined();
+    expect(await a.remaining("A")).toBe(79);
   });
 
   it("an award the platform charged counts as refunded until the platform shows it", async () => {
