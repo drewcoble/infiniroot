@@ -80,6 +80,7 @@ import type * as infinileague_auction_platformSync from "../infinileague/auction
 import type * as infinileague_auction_players from "../infinileague/auction/players.js";
 import type * as infinileague_auction_ranking from "../infinileague/auction/ranking.js";
 import type * as infinileague_auction_settings from "../infinileague/auction/settings.js";
+import type * as infinileague_auction_settingsCheck from "../infinileague/auction/settingsCheck.js";
 import type * as infinileague_auction_waiverOrder from "../infinileague/auction/waiverOrder.js";
 import type * as infinileague_auction_waiverPlayersData from "../infinileague/auction/waiverPlayersData.js";
 import type * as infinileague_auction_waiverSync from "../infinileague/auction/waiverSync.js";
@@ -151,6 +152,7 @@ import type * as lib_syncHash from "../lib/syncHash.js";
 import type * as lib_timezone from "../lib/timezone.js";
 import type * as lib_usageCalibration from "../lib/usageCalibration.js";
 import type * as lib_usageScore from "../lib/usageScore.js";
+import type * as lib_waiverSettingsCheck from "../lib/waiverSettingsCheck.js";
 import type * as lib_weekPoints from "../lib/weekPoints.js";
 import type * as nflSchedule from "../nflSchedule.js";
 import type * as nflState from "../nflState.js";
@@ -268,6 +270,7 @@ declare const fullApi: ApiFromModules<{
   "infinileague/auction/players": typeof infinileague_auction_players;
   "infinileague/auction/ranking": typeof infinileague_auction_ranking;
   "infinileague/auction/settings": typeof infinileague_auction_settings;
+  "infinileague/auction/settingsCheck": typeof infinileague_auction_settingsCheck;
   "infinileague/auction/waiverOrder": typeof infinileague_auction_waiverOrder;
   "infinileague/auction/waiverPlayersData": typeof infinileague_auction_waiverPlayersData;
   "infinileague/auction/waiverSync": typeof infinileague_auction_waiverSync;
@@ -339,6 +342,7 @@ declare const fullApi: ApiFromModules<{
   "lib/timezone": typeof lib_timezone;
   "lib/usageCalibration": typeof lib_usageCalibration;
   "lib/usageScore": typeof lib_usageScore;
+  "lib/waiverSettingsCheck": typeof lib_waiverSettingsCheck;
   "lib/weekPoints": typeof lib_weekPoints;
   nflSchedule: typeof nflSchedule;
   nflState: typeof nflState;

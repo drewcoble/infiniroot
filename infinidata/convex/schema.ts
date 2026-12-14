@@ -8,6 +8,7 @@ import { liveGameValidator } from "./lib/liveGames";
 import { draftTypeValidator } from "./draftType";
 import { leagueTypeValidator } from "./leagueType";
 import { leagueShapeFieldsValidator } from "./lib/leagueShape";
+import { waiverProviderValidator, waiverReadingsValidator } from "./lib/waiverSettingsCheck";
 
 // Shared by seasons/drafts below.
 const rosterSlotsValidator = v.object({
@@ -1458,6 +1459,19 @@ export default defineSchema({
     lastError: v.optional(v.string()),
   }).index("by_season", ["seasonId"]),
 
+  // One row per auction season: the league's waiver settings as last read
+  // from its platform (story 86's settings check - lib/
+  // waiverSettingsCheck.ts compares them to the recommendations on every
+  // read). Written by InfiniFaab's platform sync and the settings-only read
+  // when a run opens (infinileague/auction/settingsCheck.ts), and only when
+  // a value changed - readAt is when they were first read as they are now,
+  // not the last sync (faAuctionPlatformSync has that).
+  faPlatformWaiverSettings: defineTable({
+    seasonId: v.id("seasons"),
+    provider: waiverProviderValidator,
+    readings: waiverReadingsValidator,
+    readAt: v.number(),
+  }).index("by_season", ["seasonId"]),
   // One row per (auction season, scheduled job): how each of InfiniFaab's
   // background jobs last went for that league (story 112, convex/
   // infinileague/auction/jobHealth.ts). Jobs: "rosterSync" (platformSync.ts,

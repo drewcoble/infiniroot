@@ -13,6 +13,7 @@ import { runSleeperRosterSync } from "../../sleeper/league";
 import { runYahooRosterSync } from "../../infinidraft/yahoo/league";
 import { runEspnRosterSync } from "../../espn/league";
 import { isPlatformLinked, readPlatformSyncRow, syncedCleanlyWithin } from "../../lib/auctionClose";
+import type { WaiverProvider, WaiverReadings } from "../../lib/waiverSettingsCheck";
 import {
   errorMessage,
   readFailingJobNotices,
@@ -168,23 +169,34 @@ export const recordSyncResult = internalMutation({
 // Before a close, Yahoo's waiver pool syncs too: the weekly cycle's
 // re-check reads it (eligibility.ts). The scheduled run leaves that to the
 // waiver cron, which already runs more often (convex/crons.ts).
+// Each sync also stores the league's waiver settings as read, for the
+// settings check (settingsCheck.ts, story 86).
 async function runPlatformSync(
   ctx: ActionCtx,
   season: Doc<"seasons">,
   league: Doc<"leagues">,
   includeWaivers: boolean,
 ): Promise<void> {
+  const record = (provider: WaiverProvider, readings: WaiverReadings) =>
+    ctx.runMutation(internal.infinileague.auction.settingsCheck.recordWaiverReadings, {
+      seasonId: season._id,
+      provider,
+      readings,
+    });
   if (season.yahooLeagueKey) {
-    await runYahooRosterSync(ctx, season, league);
+    const { waiverReadings } = await runYahooRosterSync(ctx, season, league);
+    await record("yahoo", waiverReadings);
     if (includeWaivers) {
       await ctx.runAction(internal.infinidraft.yahoo.waivers.syncYahooWaiverPlayers, {
         seasonId: season._id,
       });
     }
   } else if (season.sleeperLeagueId) {
-    await runSleeperRosterSync(ctx, season);
+    const { waiverReadings } = await runSleeperRosterSync(ctx, season);
+    await record("sleeper", waiverReadings);
   } else if (season.espnLeagueId) {
-    await runEspnRosterSync(ctx, season);
+    const { waiverReadings } = await runEspnRosterSync(ctx, season);
+    await record("espn", waiverReadings);
   }
 }
 

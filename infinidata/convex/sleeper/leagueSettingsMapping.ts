@@ -1,5 +1,6 @@
 import { POSITIONS } from "../positions";
 import type { Scoring, TeScoring } from "../scoring";
+import type { WaiverReadings } from "../lib/waiverSettingsCheck";
 
 type Position = (typeof POSITIONS)[number];
 
@@ -129,4 +130,17 @@ export function mapTeScoring(
   if (bonus >= 0.75) return "FULL";
   if (bonus >= 0.25) return "HALF";
   return "NONE";
+}
+
+// What InfiniFaab's waiver settings check reads from a Sleeper league
+// (lib/waiverSettingsCheck.ts, story 86): FAAB on (waiver_type 2, the same
+// test sleeper/league.ts's mapWaiverType makes) and the budget. Both are
+// confirmed live fields.
+export function mapSleeperWaiverReadings(
+  settings: { waiver_type?: number; waiver_budget?: number } | undefined,
+): WaiverReadings {
+  return {
+    ...(settings?.waiver_type !== undefined ? { usesFaab: settings.waiver_type === 2 } : {}),
+    ...(settings?.waiver_budget !== undefined ? { faabBudget: settings.waiver_budget } : {}),
+  };
 }

@@ -16,9 +16,11 @@ import {
   mapYahooScoringSettings,
   mapYahooSixPointPassTds,
   mapYahooTeScoring,
+  mapYahooWaiverReadings,
   mapYahooWaiverType,
   type MappedRosterSlots,
 } from "./leagueSettingsMapping";
+import type { WaiverReadings } from "../../lib/waiverSettingsCheck";
 import type { Scoring, TeScoring } from "../../scoring";
 import type { LeagueType } from "../../leagueType";
 
@@ -690,7 +692,8 @@ export const syncYahooLeagueRoster = action({
       internal.rosterSync.requireOwnedSeasonForSync,
       { seasonId: args.seasonId },
     );
-    return await runYahooRosterSync(ctx, season, league);
+    const { syncedTeams } = await runYahooRosterSync(ctx, season, league);
+    return { syncedTeams };
   },
 });
 
@@ -700,7 +703,7 @@ export async function runYahooRosterSync(
   ctx: ActionCtx,
   season: Doc<"seasons">,
   league: Doc<"leagues">,
-): Promise<{ syncedTeams: number }> {
+): Promise<{ syncedTeams: number; waiverReadings: WaiverReadings }> {
   if (!season.yahooLeagueKey) {
     throw new Error("This league isn't linked to a Yahoo league yet.");
   }
@@ -713,6 +716,7 @@ export async function runYahooRosterSync(
 
   let syncedTeams = 0;
   const unmatched: string[] = [];
+  let waiverReadings: WaiverReadings = {};
   await withYahooToken(ctx, league.ownerId, async (accessToken) => {
     // withYahooToken may rerun this once after a forced token refresh.
     unmatched.length = 0;
@@ -726,6 +730,10 @@ export async function runYahooRosterSync(
     // pass faabBudget (see mapYahooWaiverType's comment) - leaves
     // whatever the commissioner has set in Season Settings untouched.
     const waiverType = mapYahooWaiverType(settings.raw);
+    // InfiniFaab's waiver settings check (lib/waiverSettingsCheck.ts).
+    // maxTeamFaabLeft is filled in from the team balances below.
+    waiverReadings = mapYahooWaiverReadings(settings.raw);
+    let maxTeamFaabLeft: number | undefined;
 
     // Falls back to zeroed standings (rather than leaving them unset)
     // for any team fetchYahooStandingsForLeague didn't find a match
@@ -825,6 +833,9 @@ export async function runYahooRosterSync(
         remainingBalance === undefined
           ? undefined
           : (team.faabBudgetOverride ?? season.faabBudget ?? 0) - remainingBalance;
+      if (remainingBalance !== undefined) {
+        maxTeamFaabLeft = Math.max(maxTeamFaabLeft ?? remainingBalance, remainingBalance);
+      }
 
       const standings = standingsByTeamKey.get(team.yahooTeamKey);
       await ctx.runMutation(internal.rosterSync.replaceRosterForTeam, {
@@ -841,6 +852,7 @@ export async function runYahooRosterSync(
       });
       syncedTeams += 1;
     }
+    if (maxTeamFaabLeft !== undefined) waiverReadings = { ...waiverReadings, maxTeamFaabLeft };
   });
 
   await ctx.runMutation(internal.infinidraft.yahoo.alerts.reportUnmatchedPlayers, {
@@ -855,7 +867,7 @@ export async function runYahooRosterSync(
   // cron - see rosVor.ts's ensureSeasonRosVor.
   await ctx.scheduler.runAfter(0, internal.rosVor.ensureSeasonRosVor, { seasonId: season._id });
 
-  return { syncedTeams };
+  return { syncedTeams, waiverReadings };
 }
 
 interface YahooLeagueSettingsSummary {

@@ -20,6 +20,7 @@ import {
   LATE_CLOSE_MS,
   rostersConfirmedForClose,
   scheduleCycleClose,
+  scheduleWaiverSettingsCheck,
 } from "../../lib/auctionClose";
 import { errorMessage, recordJobResult, type JobResult } from "./jobHealth";
 
@@ -370,6 +371,7 @@ export const ensureSeasonCycles = internalMutation({
       });
       const jobId = await scheduleCycleClose(ctx, cycleId, closesAt);
       await ctx.db.patch(cycleId, { closeJobId: jobId });
+      await scheduleWaiverSettingsCheck(ctx, settings.seasonId);
     }
 
     await recordJobResult(ctx, { seasonId: settings.seasonId, job: "cycleBackstop", ok: true }, now);
@@ -479,6 +481,7 @@ export async function openDedicatedCycleHandler(
   }
   const jobId = await scheduleCycleClose(ctx, cycleId, closesAt);
   await ctx.db.patch(cycleId, { closeJobId: jobId });
+  await scheduleWaiverSettingsCheck(ctx, args.seasonId);
   return cycleId;
 }
 
@@ -523,6 +526,7 @@ export const openAuctionCycleNow = mutation({
     });
     const jobId = await scheduleCycleClose(ctx, cycleId, closesAt);
     await ctx.db.patch(cycleId, { closeJobId: jobId });
+    await scheduleWaiverSettingsCheck(ctx, args.seasonId);
     return cycleId;
   },
 });

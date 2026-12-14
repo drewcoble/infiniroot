@@ -1,6 +1,7 @@
 import type { MappedRosterSlots } from "../sleeper/leagueSettingsMapping";
 import type { Scoring, TeScoring } from "../scoring";
 import type { DraftType } from "../draftType";
+import type { WaiverReadings } from "../lib/waiverSettingsCheck";
 
 // ESPN's league `settings` object (GET .../leagues/{id}?view=mSettings),
 // trimmed to the fields mapped below. Every field here was confirmed live
@@ -168,4 +169,20 @@ export function mapEspnWaiverType(
   acquisitionSettings: EspnLeagueSettings["acquisitionSettings"],
 ): "faab" | "priority" {
   return acquisitionSettings?.isUsingAcquisitionBudget ? "faab" : "priority";
+}
+
+// What InfiniFaab's waiver settings check reads from an ESPN league
+// (lib/waiverSettingsCheck.ts, story 86): FAAB on and the budget, the same
+// acquisition settings the roster sync reads.
+export function mapEspnWaiverReadings(
+  acquisitionSettings: EspnLeagueSettings["acquisitionSettings"],
+): WaiverReadings {
+  return {
+    ...(acquisitionSettings?.isUsingAcquisitionBudget !== undefined
+      ? { usesFaab: acquisitionSettings.isUsingAcquisitionBudget }
+      : {}),
+    ...(acquisitionSettings?.acquisitionBudget !== undefined
+      ? { faabBudget: acquisitionSettings.acquisitionBudget }
+      : {}),
+  };
 }

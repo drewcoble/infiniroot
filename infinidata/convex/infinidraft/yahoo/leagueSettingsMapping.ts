@@ -1,6 +1,7 @@
 import { POSITIONS } from "../../positions";
 import type { Scoring, TeScoring } from "../../scoring";
 import { parseAllowedRange, sortDstScoring, type DstScoring } from "../../lib/dstScoring";
+import type { WaiverReadings } from "../../lib/waiverSettingsCheck";
 import { findNodesByKey, mergeYahooFields } from "./client";
 
 type Position = (typeof POSITIONS)[number];
@@ -281,4 +282,34 @@ export function mapYahooDstScoring(settingsNode: unknown): DstScoring {
     (isPoints ? scoring.pointsTiers : scoring.yardsTiers).push({ ...range, points });
   }
   return sortDstScoring(scoring);
+}
+
+function readYahooString(settingsNode: unknown, key: string): string | undefined {
+  const value = findNodesByKey(settingsNode, key)[0];
+  if (typeof value === "string" && value !== "") return value;
+  if (typeof value === "number") return String(value);
+  return undefined;
+}
+
+// The settings InfiniFaab's waiver settings check reads (lib/
+// waiverSettingsCheck.ts, story 86), from the same settings response,
+// found anywhere in the tree like uses_faab above. Field names are from
+// Yahoo's league settings resource as community libraries show it, NOT a
+// confirmed live response - see YAHOO.md. A field that's missing is left
+// out, and the check asks the commissioner to confirm that setting by
+// hand. Team FAAB balances (maxTeamFaabLeft) come from the roster sync.
+export function mapYahooWaiverReadings(settingsNode: unknown): WaiverReadings {
+  const usesFaab = findNodesByKey(settingsNode, "uses_faab")[0];
+  const waiverTime = readYahooString(settingsNode, "waiver_time");
+  const waiverDays = waiverTime !== undefined && /^\d+$/.test(waiverTime) ? Number(waiverTime) : undefined;
+  const waiverRule = readYahooString(settingsNode, "waiver_rule");
+  const waiverTypeCode = readYahooString(settingsNode, "waiver_type");
+  const postDraftPlayers = readYahooString(settingsNode, "post_draft_players");
+  return {
+    ...(usesFaab !== undefined ? { usesFaab: mapYahooWaiverType(settingsNode) === "faab" } : {}),
+    ...(waiverDays !== undefined ? { waiverDays } : {}),
+    ...(waiverRule !== undefined ? { waiverRule } : {}),
+    ...(waiverTypeCode !== undefined ? { waiverTypeCode } : {}),
+    ...(postDraftPlayers !== undefined ? { postDraftPlayers } : {}),
+  };
 }
