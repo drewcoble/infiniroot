@@ -234,9 +234,9 @@ function PlayersTab({ seasonId }: { seasonId: Id<'seasons'> }) {
                   Start a bid cycle for specific players
                 </AppText>
                 <AppText variant="dimmed">
-                  Hand-pick one or more free agents (not currently on a roster or in another
-                  open bid cycle) and run a dedicated auction for them, independent of the
-                  weekly schedule.
+                  Hand-pick one or more players who aren't on a roster or in another open
+                  bid cycle (on Yahoo, players on Yahoo's waiver list) and run a dedicated
+                  auction for them, independent of the weekly schedule.
                 </AppText>
                 <Pressable onPress={() => setPickerOpen(true)} style={styles.pickerButton}>
                   <AppText numberOfLines={1} variant={selectedCandidates.length === 0 ? 'dimmed' : 'body'}>

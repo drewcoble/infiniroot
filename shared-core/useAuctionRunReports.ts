@@ -12,6 +12,9 @@ export interface AuctionRunReport {
   warnings: string[];
   // False when the platform sync right before close didn't work.
   rostersConfirmed: boolean;
+  // Commissioner only: when the run's first win has to be applied on the
+  // platform (story 89). Null for everyone else, or when unknown.
+  finishBy: number | null;
 }
 
 // Closed runs whose ties moved the waiver order, left a warning, or closed

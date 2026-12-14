@@ -14,7 +14,12 @@ import { createMoveCheck, supportsMoveChecks } from "../../lib/moveChecks";
 import { dailyRunAfterDays, nextWeeklyOccurrence } from "../../lib/timezone";
 import { createDropResolver, revalidateTeamsDrops } from "../../lib/dropList";
 import { getOrCreateDailyCycle } from "./drops";
-import { createEligibilityChecker } from "./eligibility";
+import {
+  createEligibilityChecker,
+  findManualPickProblems,
+  manualCyclePlatform,
+  type ManualPickProblem,
+} from "./eligibility";
 import { loadWaiverPositions, rankBids, rerankOpenAuctions } from "./ranking";
 import { auctionOrder, moveToBottom, seedWaiverOrderIfUnset } from "./waiverOrder";
 import {
@@ -24,6 +29,7 @@ import {
   scheduleWaiverSettingsCheck,
 } from "../../lib/auctionClose";
 import { errorMessage, recordJobResult, type JobResult } from "./jobHealth";
+import { moveFinishBy, nextYahooWeeklyRun, timingPlatformFor } from "../../lib/platformTiming";
 
 // How late ensureAuctionCycles lets a cycle's own close job be before it
 // closes the cycle itself. The job syncs the platform first
@@ -161,8 +167,25 @@ export async function closeCycleHandler(
     bidsByFpid.set(bid.fpid, bids);
   }
   let positions = await loadWaiverPositions(ctx, season._id);
+
+  // The run's locked players (daily runs, manual runs, drops pinned to the
+  // weekly run) - read before the loop for each one's drop time, freed
+  // once the run is closed below.
+  const lockRows = await ctx.db
+    .query("faAuctionFpidCycles")
+    .withIndex("by_cycle", (q) => q.eq("cycleId", cycleId))
+    .collect();
+  // Story 89: when each win has to be applied on the platform by
+  // (lib/platformTiming.ts), and whether the player already cleared waivers
+  // there before this close.
+  const timingPlatform = timingPlatformFor(season);
+  const weeklyRunAt = timingPlatform ? nextYahooWeeklyRun(cycle.closesAt) : 0;
+  const droppedAtByFpid = new Map(lockRows.map((lock) => [lock.fpid, lock.droppedAt]));
+  let runFinishBy: number | undefined;
+
   for (const state of stateRows) {
     const stillEligible = await isEligible(cycle, state.fpid);
+    const clearedEarly = isEligible.clearedOnPlatform(state.fpid);
     // Re-ranked here rather than trusting leadingTeamId: a win on waiver
     // earlier in this run may have moved two applied waivers' spots.
     const ranked = rankBids(bidsByFpid.get(state.fpid) ?? [], positions);
@@ -175,10 +198,20 @@ export async function closeCycleHandler(
         resolvedAt: now,
         resolvedFailedTeamId: winner.teamId,
         resolvedFailure: "noDrop",
+        ...(clearedEarly ? { resolvedClearedEarly: true } : {}),
       });
       failed.push({ fpid: state.fpid, teamId: winner.teamId });
     } else if (stillEligible && winner && drop) {
       const waiverPosition = positions.get(winner.teamId);
+      const finishBy = moveFinishBy(
+        timingPlatform,
+        cycle,
+        droppedAtByFpid.get(state.fpid),
+        weeklyRunAt,
+      );
+      if (finishBy !== undefined) {
+        runFinishBy = runFinishBy === undefined ? finishBy : Math.min(runFinishBy, finishBy);
+      }
       await ctx.db.patch(state._id, {
         leadingTeamId: winner.teamId,
         resolvedWinnerTeamId: winner.teamId,
@@ -192,6 +225,8 @@ export async function closeCycleHandler(
               ...(waiverPosition !== undefined ? { resolvedWaiverPosition: waiverPosition } : {}),
             }
           : {}),
+        ...(finishBy !== undefined ? { resolvedFinishBy: finishBy } : {}),
+        ...(clearedEarly ? { resolvedClearedEarly: true } : {}),
       });
       const ledgerEntryId = await recordAward(ctx, {
         cycle,
@@ -213,6 +248,19 @@ export async function closeCycleHandler(
           ledgerEntryId,
           now,
         });
+      }
+
+      // A locked player (a daily run's, or a drop pinned to the weekly run)
+      // stays winnable after clearing Yahoo waivers as long as no one has
+      // added the player, so the win stands - but any manager can add a
+      // free agent, so the commissioner hears about it first.
+      if (clearedEarly) {
+        const name = await playerName(state.fpid);
+        warnings.push(
+          `${name} cleared waivers on Yahoo before this run closed and is a free agent there ` +
+            `now. Add ${name} to ${teamNameById.get(winner.teamId) ?? "the winning team"} on ` +
+            "Yahoo first: any manager can pick up a free agent.",
+        );
       }
 
       // A tied team with no waiver position never had the option to apply
@@ -239,7 +287,10 @@ export async function closeCycleHandler(
       // Voided - the player cleared waivers (or was never bid on) before
       // close. resolvedAt alone (no winner) marks "checked, no result" -
       // distinct from a row that was never reached by close at all.
-      await ctx.db.patch(state._id, { resolvedAt: now });
+      await ctx.db.patch(state._id, {
+        resolvedAt: now,
+        ...(clearedEarly ? { resolvedClearedEarly: true } : {}),
+      });
     }
   }
 
@@ -249,15 +300,12 @@ export async function closeCycleHandler(
   await ctx.db.patch(cycleId, {
     status: "closed",
     ...(rostersConfirmed ? {} : { rostersUnconfirmed: true }),
+    ...(runFinishBy !== undefined ? { finishBy: runFinishBy } : {}),
   });
 
   // The cycle's locked fpids (a daily run's or manual cycle's players, or
   // drops pinned to the weekly cycle) are freed back to the pool the
   // instant it closes.
-  const lockRows = await ctx.db
-    .query("faAuctionFpidCycles")
-    .withIndex("by_cycle", (q) => q.eq("cycleId", cycleId))
-    .collect();
   for (const lock of lockRows) {
     await ctx.db.delete(lock._id);
   }
@@ -586,14 +634,14 @@ export const closeAuctionCycleNow = mutation({
   },
 });
 
-// Commissioner-only (mechanism 3): hand-pick one or more currently-
-// unrostered, not-already-locked players and start a dedicated bid cycle
-// for them, for a custom duration - bid parameters (minIncrement/
-// startingBid/tieBreakMode) reuse the season's existing faAuctionSettings,
+// Commissioner-only (mechanism 3): hand-pick one or more players and start
+// a dedicated bid cycle for them, for a custom duration - bid parameters
+// (minIncrement/startingBid) reuse the season's existing faAuctionSettings,
 // same as any other cycle (see bids.ts's placeBid, which doesn't
-// distinguish cycle type when reading those). Sleeper-only: Yahoo's own
-// status=W poll is the sole eligibility signal there, with no concept of a
-// commissioner-started dedicated window.
+// distinguish cycle type when reading those). Who may be picked is
+// eligibility.ts's rule (story 90): on Sleeper any unrostered, unlocked
+// player; on Yahoo only players on Yahoo's waiver list. ESPN isn't
+// supported yet.
 export const startManualAuctionCycle = mutation({
   args: {
     seasonId: v.id("seasons"),
@@ -602,32 +650,48 @@ export const startManualAuctionCycle = mutation({
   },
   handler: async (ctx, args): Promise<Id<"faAuctionCycles">> => {
     const { season } = await requireSeasonOwner(ctx, args.seasonId);
-    if (season.sleeperLeagueId === undefined) {
-      throw new Error("Manual bid cycles are only available for Sleeper-linked seasons.");
+    const platform = manualCyclePlatform(season);
+    if (platform === null) {
+      throw new Error("Manual bid cycles are only available for Sleeper and Yahoo leagues.");
     }
-    if (args.fpids.length === 0) {
+    const fpids = [...new Set(args.fpids)];
+    if (fpids.length === 0) {
       throw new Error("Select at least one player.");
     }
     if (!Number.isFinite(args.durationMinutes) || args.durationMinutes <= 0) {
       throw new Error("Duration must be a positive number of minutes.");
     }
 
-    const rosteredRows = await ctx.db
-      .query("rosterPlayers")
-      .withIndex("by_season", (q) => q.eq("seasonId", args.seasonId))
-      .collect();
-    const rosteredFpids = new Set(rosteredRows.map((r) => r.fpid));
-    const rosteredSelected = args.fpids.filter((fpid) => rosteredFpids.has(fpid));
-    if (rosteredSelected.length > 0) {
-      throw new Error(
-        `These players are currently rostered, not free agents: ${rosteredSelected.join(", ")}.`,
-      );
+    const problems = await findManualPickProblems(ctx, season, platform, fpids);
+    if (problems.size > 0) {
+      const namesWith = async (problem: ManualPickProblem) => {
+        const names: string[] = [];
+        for (const [fpid, p] of problems) {
+          if (p !== problem) continue;
+          const player = await ctx.db
+            .query("players")
+            .withIndex("by_fpid", (q) => q.eq("fpid", fpid))
+            .first();
+          names.push(player?.name ?? `Player #${fpid}`);
+        }
+        return names;
+      };
+      const lines: string[] = [];
+      const rostered = await namesWith("rostered");
+      if (rostered.length > 0) lines.push(`On a roster: ${rostered.join(", ")}.`);
+      const locked = await namesWith("locked");
+      if (locked.length > 0) lines.push(`Already in another open bid cycle: ${locked.join(", ")}.`);
+      const notOnWaivers = await namesWith("notOnWaivers");
+      if (notOnWaivers.length > 0) {
+        lines.push(`Not on Yahoo's waiver list: ${notOnWaivers.join(", ")}.`);
+      }
+      throw new Error(`These players can't go in a bid cycle. ${lines.join(" ")}`);
     }
 
     return await openDedicatedCycleHandler(ctx, {
       seasonId: args.seasonId,
       type: "manual",
-      fpids: args.fpids,
+      fpids,
       durationMs: args.durationMinutes * 60 * 1000,
     });
   },
@@ -652,13 +716,19 @@ export interface AuctionResultRow {
   // A win that failed at close: the team with the top bid, and why.
   failedTeamName: string | null;
   failure: "noDrop" | null;
+  // Story 89 (Yahoo only): the player cleared waivers on the platform
+  // before the run closed. Shown to everyone, like a voided result.
+  clearedEarly: boolean;
+  // Commissioner only (null for everyone else): when this win has to be
+  // applied on the platform - the player clears waivers there then.
+  finishBy: number | null;
 }
 
 // Resolved cycles' results, newest cycle first - infinifaab's Results tab.
 export const listResults = query({
   args: { seasonId: v.id("seasons") },
   handler: async (ctx, args): Promise<AuctionResultRow[]> => {
-    await requireSeasonParticipant(ctx, args.seasonId);
+    const { isCommissioner } = await requireSeasonParticipant(ctx, args.seasonId);
     const closedCycles = await ctx.db
       .query("faAuctionCycles")
       .withIndex("by_season_status", (q) =>
@@ -719,6 +789,8 @@ export const listResults = query({
           usedOpenSpot: state.resolvedOpenSpot ?? false,
           failedTeamName: failedTeam?.name ?? null,
           failure: state.resolvedFailure ?? null,
+          clearedEarly: state.resolvedClearedEarly ?? false,
+          finishBy: isCommissioner ? (state.resolvedFinishBy ?? null) : null,
         });
       }
     }
@@ -739,6 +811,10 @@ export interface AuctionRunReport {
   // results stand, but no one checked that the winners were still
   // unrostered on the platform.
   rostersConfirmed: boolean;
+  // Commissioner only (null for everyone else), story 89: when the run's
+  // first win has to be applied on the platform. Doesn't by itself put a
+  // run in this list - the commissioner report (stories 94/95) reads it.
+  finishBy: number | null;
 }
 
 // Each closed run's waiver order change, warnings and "rosters not
@@ -771,6 +847,7 @@ export const listRunReports = query({
         waiverOrderAfter: names(cycle.waiverOrderAfter),
         warnings: isCommissioner ? (cycle.warnings ?? []) : [],
         rostersConfirmed: cycle.rostersUnconfirmed !== true,
+        finishBy: isCommissioner ? (cycle.finishBy ?? null) : null,
       }))
       .filter(
         (report) =>

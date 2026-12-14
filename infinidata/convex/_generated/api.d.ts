@@ -81,6 +81,7 @@ import type * as infinileague_auction_platformSync from "../infinileague/auction
 import type * as infinileague_auction_players from "../infinileague/auction/players.js";
 import type * as infinileague_auction_ranking from "../infinileague/auction/ranking.js";
 import type * as infinileague_auction_rollover from "../infinileague/auction/rollover.js";
+import type * as infinileague_auction_scheduleTiming from "../infinileague/auction/scheduleTiming.js";
 import type * as infinileague_auction_settings from "../infinileague/auction/settings.js";
 import type * as infinileague_auction_settingsCheck from "../infinileague/auction/settingsCheck.js";
 import type * as infinileague_auction_waiverOrder from "../infinileague/auction/waiverOrder.js";
@@ -138,6 +139,7 @@ import type * as lib_matchupCalibration from "../lib/matchupCalibration.js";
 import type * as lib_matchupDifficulty from "../lib/matchupDifficulty.js";
 import type * as lib_moveChecks from "../lib/moveChecks.js";
 import type * as lib_platformPosition from "../lib/platformPosition.js";
+import type * as lib_platformTiming from "../lib/platformTiming.js";
 import type * as lib_playerValue from "../lib/playerValue.js";
 import type * as lib_playoffRules_bracketMath from "../lib/playoffRules/bracketMath.js";
 import type * as lib_playoffRules_carryOver from "../lib/playoffRules/carryOver.js";
@@ -275,6 +277,7 @@ declare const fullApi: ApiFromModules<{
   "infinileague/auction/players": typeof infinileague_auction_players;
   "infinileague/auction/ranking": typeof infinileague_auction_ranking;
   "infinileague/auction/rollover": typeof infinileague_auction_rollover;
+  "infinileague/auction/scheduleTiming": typeof infinileague_auction_scheduleTiming;
   "infinileague/auction/settings": typeof infinileague_auction_settings;
   "infinileague/auction/settingsCheck": typeof infinileague_auction_settingsCheck;
   "infinileague/auction/waiverOrder": typeof infinileague_auction_waiverOrder;
@@ -332,6 +335,7 @@ declare const fullApi: ApiFromModules<{
   "lib/matchupDifficulty": typeof lib_matchupDifficulty;
   "lib/moveChecks": typeof lib_moveChecks;
   "lib/platformPosition": typeof lib_platformPosition;
+  "lib/platformTiming": typeof lib_platformTiming;
   "lib/playerValue": typeof lib_playerValue;
   "lib/playoffRules/bracketMath": typeof lib_playoffRules_bracketMath;
   "lib/playoffRules/carryOver": typeof lib_playoffRules_carryOver;

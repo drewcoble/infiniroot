@@ -156,7 +156,7 @@ export async function getEligibleFpidSet(
       });
     }
     for (const [fpid, ref] of lockedFpidCycles) {
-      result.set(fpid, ref);
+      if (!rosteredFpids.has(fpid)) result.set(fpid, ref);
     }
     return result;
   }
@@ -188,6 +188,131 @@ export async function getEligibleFpidSet(
     if (!rosteredFpids.has(fpid)) result.set(fpid, ref);
   }
   return result;
+}
+
+// Manual cycles (cycles.ts's startManualAuctionCycle, story 90): which
+// players a commissioner may hand-pick into one. Never a rostered player or
+// one already locked to an open cycle. Then by provider:
+// - Sleeper: any other player - wider than the weekly board, since the
+//   kickoff gate only governs the weekly cycle.
+// - Yahoo: only players on Yahoo's waiver list (waiverPlayers, the same
+//   live signal the weekly board reads). Free agents stay free to add on
+//   Yahoo; only waiver players go through InfiniFaab.
+// - ESPN, or a league with no platform: none yet (no weekly pool there).
+// Once picked, a player is locked to the manual cycle and biddable there
+// under the locked-player rule above (decideEligibility), like any other
+// locked player.
+export type ManualCyclePlatform = "sleeper" | "yahoo";
+
+export function manualCyclePlatform(season: Doc<"seasons">): ManualCyclePlatform | null {
+  if (season.sleeperLeagueId !== undefined) return "sleeper";
+  if (season.yahooLeagueKey !== undefined) return "yahoo";
+  return null;
+}
+
+export type ManualPickProblem = "rostered" | "locked" | "notOnWaivers";
+
+// The rule the picker list and the start check share, on facts already
+// read, so a player the picker offers is never refused at start.
+function manualPickProblem(
+  platform: ManualCyclePlatform,
+  facts: { rostered: boolean; locked: boolean; waiverRow: { clearsAt?: number } | null },
+  now: number,
+): ManualPickProblem | null {
+  if (facts.rostered) return "rostered";
+  if (facts.locked) return "locked";
+  if (
+    platform === "yahoo" &&
+    (facts.waiverRow === null ||
+      (facts.waiverRow.clearsAt !== undefined && facts.waiverRow.clearsAt <= now))
+  ) {
+    return "notOnWaivers";
+  }
+  return null;
+}
+
+// Every player the commissioner may pick right now - the picker's list.
+// Yahoo reads the league's waiver list, rosters and locks (a few hundred
+// rows, all by season index). Sleeper reads the full players table, as the
+// picker always has.
+export async function getManualCycleCandidateFpids(
+  ctx: QueryCtx | MutationCtx,
+  season: Doc<"seasons">,
+): Promise<Set<number>> {
+  const platform = manualCyclePlatform(season);
+  if (platform === null) return new Set();
+  // Each possible pick, with his waiver-list row on Yahoo (whose pool is
+  // the waiver list itself).
+  const readPool = async (): Promise<Array<{ fpid: number; waiverRow: Doc<"waiverPlayers"> | null }>> =>
+    platform === "yahoo"
+      ? (
+          await ctx.db
+            .query("waiverPlayers")
+            .withIndex("by_season_fpid", (q) => q.eq("seasonId", season._id))
+            .collect()
+        ).map((row) => ({ fpid: row.fpid, waiverRow: row }))
+      : (await ctx.db.query("players").collect()).map((row) => ({ fpid: row.fpid, waiverRow: null }));
+  const [pool, rosterRows, lockRows] = await Promise.all([
+    readPool(),
+    ctx.db
+      .query("rosterPlayers")
+      .withIndex("by_season", (q) => q.eq("seasonId", season._id))
+      .collect(),
+    ctx.db
+      .query("faAuctionFpidCycles")
+      .withIndex("by_season_fpid", (q) => q.eq("seasonId", season._id))
+      .collect(),
+  ]);
+  const rostered = new Set(rosterRows.map((row) => row.fpid));
+  const locked = new Set(lockRows.map((row) => row.fpid));
+  const now = Date.now();
+  const result = new Set<number>();
+  for (const row of pool) {
+    const problem = manualPickProblem(
+      platform,
+      { rostered: rostered.has(row.fpid), locked: locked.has(row.fpid), waiverRow: row.waiverRow },
+      now,
+    );
+    if (problem === null) result.add(row.fpid);
+  }
+  return result;
+}
+
+// The start check for the commissioner's picks: each problem pick, one
+// indexed read per fact per player (never a whole table - picks are few).
+export async function findManualPickProblems(
+  ctx: QueryCtx | MutationCtx,
+  season: Doc<"seasons">,
+  platform: ManualCyclePlatform,
+  fpids: number[],
+): Promise<Map<number, ManualPickProblem>> {
+  const now = Date.now();
+  const problems = new Map<number, ManualPickProblem>();
+  for (const fpid of fpids) {
+    const [rostered, lock, waiverRow] = await Promise.all([
+      ctx.db
+        .query("rosterPlayers")
+        .withIndex("by_season_fpid", (q) => q.eq("seasonId", season._id).eq("fpid", fpid))
+        .first(),
+      ctx.db
+        .query("faAuctionFpidCycles")
+        .withIndex("by_season_fpid", (q) => q.eq("seasonId", season._id).eq("fpid", fpid))
+        .first(),
+      platform === "yahoo"
+        ? ctx.db
+            .query("waiverPlayers")
+            .withIndex("by_season_fpid", (q) => q.eq("seasonId", season._id).eq("fpid", fpid))
+            .first()
+        : Promise.resolve(null),
+    ]);
+    const problem = manualPickProblem(
+      platform,
+      { rostered: rostered !== null, locked: lock !== null, waiverRow },
+      now,
+    );
+    if (problem !== null) problems.set(fpid, problem);
+  }
+  return problems;
 }
 
 // One player's current-week kickoff, read from just his own team's game
@@ -280,6 +405,17 @@ export async function isFpidEligible(
   );
 }
 
+// closeCycle's per-auction check (called like a function), plus
+// clearedOnPlatform: on Yahoo, the player is off every roster and no
+// longer on Yahoo's waiver list - the player cleared waivers there and is a
+// free agent (story 89). False when InfiniFaab can't tell: another platform,
+// or an empty waiver list, which is far more likely a bad sync than a league
+// with nobody on waivers (same rule as waiverPlayersData.ts).
+export interface EligibilityChecker {
+  (cycle: Doc<"faAuctionCycles">, fpid: number): Promise<boolean>;
+  clearedOnPlatform(fpid: number): boolean;
+}
+
 // closeCycle's re-check of every auction in a run, in one transaction: the
 // league's rosters, locks and waiver list are read once up front (a few
 // hundred rows), not once per auction - Convex caps a transaction at 4,096
@@ -289,7 +425,7 @@ export async function isFpidEligible(
 export async function createEligibilityChecker(
   ctx: QueryCtx | MutationCtx,
   season: Doc<"seasons">,
-): Promise<(cycle: Doc<"faAuctionCycles">, fpid: number) => Promise<boolean>> {
+): Promise<EligibilityChecker> {
   const sleeper = season.sleeperLeagueId !== undefined;
   const [rosterRows, lockRows, waiverRows, kickoffByTeam] = await Promise.all([
     ctx.db
@@ -312,8 +448,9 @@ export async function createEligibilityChecker(
   const lockByFpid = new Map(lockRows.map((row) => [row.fpid, row.cycleId]));
   const waiverByFpid = new Map(waiverRows.map((row) => [row.fpid, row]));
   const now = Date.now();
+  const yahooListKnown = season.yahooLeagueKey !== undefined && waiverRows.length > 0;
 
-  return async (cycle, fpid) => {
+  const check = async (cycle: Doc<"faAuctionCycles">, fpid: number): Promise<boolean> => {
     let kickoffAt: number | undefined;
     if (sleeper && !rostered.has(fpid) && !lockByFpid.has(fpid)) {
       const player = await ctx.db
@@ -334,4 +471,8 @@ export async function createEligibilityChecker(
       now,
     );
   };
+  return Object.assign(check, {
+    clearedOnPlatform: (fpid: number) =>
+      yahooListKnown && !rostered.has(fpid) && !waiverByFpid.has(fpid),
+  });
 }
