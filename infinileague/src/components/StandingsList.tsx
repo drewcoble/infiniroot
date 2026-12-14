@@ -18,8 +18,9 @@ function seasonPpg(row: StandingsRow): number | null {
 // Ranked by win percentage, points scored as tiebreaker - both already
 // computed/sorted server-side (see convex/season/standings.ts's
 // getStandings), this just renders the rows in the order they arrive.
-// Exactly one of faabRemaining/waiverPosition is set per row (chosen by the
-// season's waiverType), so the label is derived per-row rather than once.
+// At most one of faabRemaining/waiverPosition is set per row (chosen by the
+// season's waiverType, or faabRemaining from InfiniFaab's ledger when the
+// league uses InfiniFaab), so the label is derived per-row rather than once.
 export function StandingsList({ leagueId, rows, positionRanksByTeam }: StandingsListProps) {
   return (
     <Stack gap={8}>
