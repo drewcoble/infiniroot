@@ -25,7 +25,8 @@ export type { CorrectionRow };
  *   since handing a player down can break that team's other wins - and he
  *   goes into the next run (cycles.ts's planNextRun: the next day's run, or
  *   the weekly run on its own day), the same place a win that failed at
- *   close sends him. The win's FAAB ledger entry is reversed, so it costs
+ *   close sends him - unless he's on a platform roster now, or another
+ *   team won him in a later run (story 238). The win's FAAB ledger entry is reversed, so it costs
  *   nothing. A void doesn't move the waiver order back: a win on waiver
  *   sent the team to the bottom, and other wins may have moved the order
  *   since, so the review step says so and the commissioner can reorder it
@@ -160,9 +161,12 @@ function remainingFrom(
 // Where the voided player goes. "rostered": he's on a team on the platform
 // now (the win's move was already made), so he isn't put into a run - the
 // commissioner undoes the move there and the drop puts him in a daily run
-// the usual way. "alreadyInRun": an open run already has him.
+// the usual way. "wonSince" (story 238): a later run closed with another
+// win on him that the platform doesn't show yet - that team's win stands,
+// so he isn't put into a run. "alreadyInRun": an open run already has him.
 export type VoidNextRun =
   | { kind: "rostered"; teamName: string | null }
+  | { kind: "wonSince"; teamName: string | null; runClosedAt: number }
   | { kind: "alreadyInRun"; cycleId: Id<"faAuctionCycles">; closesAt: number }
   | { kind: "nextRun"; type: "daily" | "weekly"; runDate: string; closesAt: number }
   | { kind: "none" };
@@ -195,10 +199,47 @@ async function findOpenRunFor(
   return null;
 }
 
+// Story 238: a win on this player from a run that closed after the voided
+// one, which the platform doesn't show added yet - so another team still
+// holds a win on him. A later win whose add the move check (story 96) saw
+// has landed: if he's off the roster now, he was dropped since and the
+// usual drop handling applies. The newest such win, or null.
+async function findLaterPendingWin(
+  ctx: QueryCtx,
+  seasonId: Id<"seasons">,
+  fpid: number,
+  voided: { cycleId: Id<"faAuctionCycles">; closedAt: number },
+): Promise<Doc<"faAuctionState"> | null> {
+  const boards = await ctx.db
+    .query("faAuctionState")
+    .withIndex("by_season_fpid", (q) => q.eq("seasonId", seasonId).eq("fpid", fpid))
+    .collect();
+  const later = boards
+    .filter(
+      (board) =>
+        board.cycleId !== voided.cycleId &&
+        board.resolvedWinnerTeamId !== undefined &&
+        (board.resolvedAt ?? 0) > voided.closedAt,
+    )
+    .sort((a, b) => (b.resolvedAt ?? 0) - (a.resolvedAt ?? 0));
+  if (later.length === 0) return null;
+  const checks = await ctx.db
+    .query("faAuctionMoveChecks")
+    .withIndex("by_season_fpid", (q) => q.eq("seasonId", seasonId).eq("fpid", fpid))
+    .collect();
+  return (
+    later.find((board) => {
+      const check = checks.find((row) => row.cycleId === board.cycleId);
+      return check?.addedAt === undefined;
+    }) ?? null
+  );
+}
+
 async function planVoidNextRun(
   ctx: QueryCtx,
   seasonId: Id<"seasons">,
   fpid: number,
+  voided: { cycleId: Id<"faAuctionCycles">; closedAt: number },
   now: number,
 ): Promise<VoidNextRun> {
   const rostered = await ctx.db
@@ -208,6 +249,15 @@ async function planVoidNextRun(
   if (rostered) {
     const team = await ctx.db.get(rostered.teamId);
     return { kind: "rostered", teamName: team?.name ?? null };
+  }
+  const wonSince = await findLaterPendingWin(ctx, seasonId, fpid, voided);
+  if (wonSince?.resolvedWinnerTeamId !== undefined) {
+    const team = await ctx.db.get(wonSince.resolvedWinnerTeamId);
+    return {
+      kind: "wonSince",
+      teamName: team?.name ?? null,
+      runClosedAt: wonSince.resolvedAt ?? 0,
+    };
   }
   const open = await findOpenRunFor(ctx, seasonId, fpid);
   if (open) return { kind: "alreadyInRun", cycleId: open._id, closesAt: open.closesAt };
@@ -255,7 +305,7 @@ export const previewVoidAward = query({
     } catch {
       return null;
     }
-    const { state, teamId, award, entries } = win;
+    const { cycle, state, teamId, award, entries } = win;
     const team = await ctx.db.get(teamId);
     if (!team) throw new Error("Team not found.");
     const mode = await readFaabMode(ctx, args.seasonId);
@@ -278,7 +328,13 @@ export const previewVoidAward = query({
       usedOpenSpot: state.resolvedOpenSpot ?? false,
       addedOnPlatform: check ? check.addedAt !== undefined : null,
       wonOnWaiver: state.resolvedOnWaiver ?? false,
-      nextRun: await planVoidNextRun(ctx, args.seasonId, args.fpid, Date.now()),
+      nextRun: await planVoidNextRun(
+        ctx,
+        args.seasonId,
+        args.fpid,
+        { cycleId: cycle._id, closedAt: state.resolvedAt ?? cycle.closesAt },
+        Date.now(),
+      ),
     };
   },
 });
@@ -319,7 +375,12 @@ export const voidAward = mutation({
     const { season } = await requireSeasonOwner(ctx, args.seasonId);
     const userId = await requireUserId(ctx);
     const note = validateCorrectionNote(args.note);
-    const { state, teamId, award } = await loadWin(ctx, args.seasonId, args.cycleId, args.fpid);
+    const { cycle, state, teamId, award } = await loadWin(
+      ctx,
+      args.seasonId,
+      args.cycleId,
+      args.fpid,
+    );
     if (teamId !== args.expectedTeamId) {
       throw new Error("This result changed since you reviewed it. Review it again.");
     }
@@ -363,8 +424,15 @@ export const voidAward = mutation({
     }
 
     // The player goes into the next run - unless he's on a platform roster
-    // now, or an open run already has him.
-    const next = await planVoidNextRun(ctx, args.seasonId, args.fpid, now);
+    // now, another team has won him since (story 238), or an open run
+    // already has him.
+    const next = await planVoidNextRun(
+      ctx,
+      args.seasonId,
+      args.fpid,
+      { cycleId: cycle._id, closedAt: state.resolvedAt ?? cycle.closesAt },
+      now,
+    );
     let moved: { cycleId: Id<"faAuctionCycles">; runDate: string } | null = null;
     if (next.kind === "nextRun") {
       moved = await nextRunForMovedPlayers(ctx, args.seasonId, now);

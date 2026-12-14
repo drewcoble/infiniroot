@@ -21,7 +21,9 @@ import type { Doc, Id } from "../_generated/dataModel";
  * InfiniFaab-only mode the two cancel out. While mirrored, an award still
  * pending is marked "voided" and stops counting (the platform never
  * charges it), and a void of an award the platform already charged counts
- * until a sync shows the platform's spent come down by its amount.
+ * until a sync shows the platform's spent come down by its amount. If a
+ * sync then shows the platform charged a voided award after all (story
+ * 238), that award settles and its void becomes such a pending refund.
  *
  * Either way a win lowers remaining FAAB the moment its run closes, so the
  * same dollars can't be bid again in the next run.
@@ -300,10 +302,34 @@ export async function reconcilePlatformSpend(
 
   if (team.faabSpent === undefined && pending.length === 0) return platformSpent;
 
-  const matched = matchPlatformSpend(platformSpent - before, pending);
+  const rise = platformSpent - before;
+  const matched = matchPlatformSpend(rise, pending);
   if (matched) {
     for (const { entry } of matched) {
       await ctx.db.patch(entry._id, { platformStatus: "settled", settledAt: now });
+    }
+    return platformSpent;
+  }
+
+  // Story 238: a win voided while its award was still pending may already
+  // have been charged on the platform before a sync showed it. Only when
+  // the pending awards alone can't explain the rise, try them together
+  // with the voided ones: a voided award the rise covers settles (the
+  // platform charged it), and its void turns into a refund still to make
+  // on the platform - "pending" like any other charged win's void, so it
+  // counts while mirrored and the voided win still costs nothing.
+  const voided = entries
+    .filter((entry) => entry.kind === "award" && entry.platformStatus === "voided")
+    .map((entry) => ({ entry, price: -entry.amount }));
+  const withVoided = voided.length > 0 ? matchPlatformSpend(rise, [...pending, ...voided]) : null;
+  if (withVoided) {
+    for (const { entry } of withVoided) {
+      await ctx.db.patch(entry._id, { platformStatus: "settled", settledAt: now });
+      if (entry.platformStatus !== "voided") continue;
+      const reversal = entries.find(
+        (row) => row.kind === "awardVoid" && row.reversesEntryId === entry._id,
+      );
+      if (reversal) await ctx.db.patch(reversal._id, { platformStatus: "pending" });
     }
     return platformSpent;
   }

@@ -1710,7 +1710,11 @@ export default defineSchema({
     resolvedVoidedTeamId: v.optional(v.id("seasonTeams")),
     resolvedVoidedAt: v.optional(v.number()),
   })
-    .index("by_cycle_fpid", ["cycleId", "fpid"]),
+    .index("by_cycle_fpid", ["cycleId", "fpid"])
+    // One player's boards across every run this season - corrections.ts
+    // reads it to see whether a voided player was won again in a later
+    // run (story 238). A handful of rows per player.
+    .index("by_season_fpid", ["seasonId", "fpid"]),
 
   // One team's ordered drop list, shared across every open run (weekly,
   // daily, manual) the same way the FAAB cap is: fpids of its own rostered
