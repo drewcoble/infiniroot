@@ -280,6 +280,17 @@ export async function isFpidEligible(
   );
 }
 
+// closeCycle's per-auction check (called like a function), plus
+// clearedOnPlatform: on Yahoo, the player is off every roster and no
+// longer on Yahoo's waiver list - the player cleared waivers there and is a
+// free agent (story 89). False when InfiniFaab can't tell: another platform,
+// or an empty waiver list, which is far more likely a bad sync than a league
+// with nobody on waivers (same rule as waiverPlayersData.ts).
+export interface EligibilityChecker {
+  (cycle: Doc<"faAuctionCycles">, fpid: number): Promise<boolean>;
+  clearedOnPlatform(fpid: number): boolean;
+}
+
 // closeCycle's re-check of every auction in a run, in one transaction: the
 // league's rosters, locks and waiver list are read once up front (a few
 // hundred rows), not once per auction - Convex caps a transaction at 4,096
@@ -289,7 +300,7 @@ export async function isFpidEligible(
 export async function createEligibilityChecker(
   ctx: QueryCtx | MutationCtx,
   season: Doc<"seasons">,
-): Promise<(cycle: Doc<"faAuctionCycles">, fpid: number) => Promise<boolean>> {
+): Promise<EligibilityChecker> {
   const sleeper = season.sleeperLeagueId !== undefined;
   const [rosterRows, lockRows, waiverRows, kickoffByTeam] = await Promise.all([
     ctx.db
@@ -312,8 +323,9 @@ export async function createEligibilityChecker(
   const lockByFpid = new Map(lockRows.map((row) => [row.fpid, row.cycleId]));
   const waiverByFpid = new Map(waiverRows.map((row) => [row.fpid, row]));
   const now = Date.now();
+  const yahooListKnown = season.yahooLeagueKey !== undefined && waiverRows.length > 0;
 
-  return async (cycle, fpid) => {
+  const check = async (cycle: Doc<"faAuctionCycles">, fpid: number): Promise<boolean> => {
     let kickoffAt: number | undefined;
     if (sleeper && !rostered.has(fpid) && !lockByFpid.has(fpid)) {
       const player = await ctx.db
@@ -334,4 +346,8 @@ export async function createEligibilityChecker(
       now,
     );
   };
+  return Object.assign(check, {
+    clearedOnPlatform: (fpid: number) =>
+      yahooListKnown && !rostered.has(fpid) && !waiverByFpid.has(fpid),
+  });
 }

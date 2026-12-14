@@ -15,6 +15,11 @@ export interface AuctionResultRow {
   // The player the win drops, or usedOpenSpot when it filled an open spot.
   dropPlayerName: string | null;
   usedOpenSpot: boolean;
+  // The player cleared waivers on the platform before the run closed
+  // (story 89, Yahoo only).
+  clearedEarly: boolean;
+  // Commissioner only: when this win has to be applied on the platform.
+  finishBy: number | null;
 }
 
 // Every closed auction cycle's results for a season, flat (one row per
