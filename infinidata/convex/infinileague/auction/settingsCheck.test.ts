@@ -206,6 +206,22 @@ describe("reading the platforms' settings", () => {
     expect(mapEspnWaiverReadings(undefined)).toEqual({});
   });
 
+  it("leaves out Sleeper and ESPN values of the wrong type, such as null (story 208)", () => {
+    expect(mapSleeperWaiverReadings({ waiver_type: 2, waiver_budget: null })).toEqual({
+      usesFaab: true,
+    });
+    expect(mapSleeperWaiverReadings({ waiver_type: null, waiver_budget: 100 })).toEqual({
+      faabBudget: 100,
+    });
+    // As if the platform sent a string where a number belongs.
+    const loose = { waiver_type: 2, waiver_budget: "100" } as unknown as { waiver_type: number };
+    expect(mapSleeperWaiverReadings(loose)).toEqual({ usesFaab: true });
+    const espn = { isUsingAcquisitionBudget: null, acquisitionBudget: null } as unknown as Parameters<
+      typeof mapEspnWaiverReadings
+    >[0];
+    expect(mapEspnWaiverReadings(espn)).toEqual({});
+  });
+
   it("compares readings field by field", () => {
     expect(sameReadings({ usesFaab: true, faabBudget: 100 }, { faabBudget: 100, usesFaab: true })).toBe(
       true,
