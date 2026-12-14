@@ -160,40 +160,85 @@ export async function recordAward(
   });
 }
 
+async function findOpenDropFlag(ctx: MutationCtx, team: Doc<"seasonTeams">) {
+  const open = await ctx.db
+    .query("faAuctionFaabMismatches")
+    .withIndex("by_season_dismissed", (q) =>
+      q.eq("seasonId", team.seasonId).eq("dismissedAt", undefined),
+    )
+    .collect();
+  return open.find((row) => row.teamId === team._id && row.kind === "drop") ?? null;
+}
+
 // Called by every provider roster sync (rosterSync.ts's
 // replaceRosterForTeam) before it stores the platform's new spent: when the
 // league mirrors FAAB, settles the pending awards the change covers, or
 // flags the change to the commissioner when it can't be explained. A
 // team's first sync (no stored spent yet) with nothing pending just sets
 // the starting point.
+//
+// Returns the spent to store. While mirrored, a drop in the platform's spent
+// is not trusted (a failed read looks the same): the stored spent stays, so
+// remaining FAAB doesn't rise, and one open "drop" flag per team waits for
+// the commissioner to accept the lower value (acceptFaabDrop).
 export async function reconcilePlatformSpend(
   ctx: MutationCtx,
   team: Doc<"seasonTeams">,
   platformSpent: number,
   now: number,
-): Promise<void> {
+): Promise<number> {
   const before = team.faabSpent ?? 0;
-  if (platformSpent === before) return;
-  if ((await readFaabMode(ctx, team.seasonId)) !== "mirrored") return;
+  const mirrored = (await readFaabMode(ctx, team.seasonId)) === "mirrored";
+  // A reading that's no longer lower retires the team's open drop flag, so
+  // accepting it can't lower spent below what the platform now says.
+  if (mirrored && platformSpent >= before) {
+    const stale = await findOpenDropFlag(ctx, team);
+    if (stale) await ctx.db.patch(stale._id, { dismissedAt: now });
+  }
+  if (platformSpent === before || !mirrored) return platformSpent;
 
   const pending = (await listTeamLedger(ctx, team.seasonId, team._id))
     .filter((entry) => entry.kind === "award" && entry.platformStatus === "pending")
     .map((entry) => ({ entry, price: -entry.amount }));
-  if (team.faabSpent === undefined && pending.length === 0) return;
+  const pendingTotal = pending.reduce((sum, { price }) => sum + price, 0);
+
+  if (team.faabSpent !== undefined && platformSpent < before) {
+    const existing = await findOpenDropFlag(ctx, team);
+    if (existing) {
+      // Newest reading, so accepting applies what the platform says now.
+      if (existing.platformSpentAfter !== platformSpent) {
+        await ctx.db.patch(existing._id, { platformSpentAfter: platformSpent });
+      }
+    } else {
+      await ctx.db.insert("faAuctionFaabMismatches", {
+        seasonId: team.seasonId,
+        teamId: team._id,
+        kind: "drop",
+        platformSpentBefore: before,
+        platformSpentAfter: platformSpent,
+        pendingTotal,
+        createdAt: now,
+      });
+    }
+    return before;
+  }
+
+  if (team.faabSpent === undefined && pending.length === 0) return platformSpent;
 
   const matched = matchPlatformSpend(platformSpent - before, pending);
   if (matched) {
     for (const { entry } of matched) {
       await ctx.db.patch(entry._id, { platformStatus: "settled", settledAt: now });
     }
-    return;
+    return platformSpent;
   }
   await ctx.db.insert("faAuctionFaabMismatches", {
     seasonId: team.seasonId,
     teamId: team._id,
     platformSpentBefore: before,
     platformSpentAfter: platformSpent,
-    pendingTotal: pending.reduce((sum, { price }) => sum + price, 0),
+    pendingTotal,
     createdAt: now,
   });
+  return platformSpent;
 }

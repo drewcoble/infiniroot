@@ -18,6 +18,7 @@ import { getErrorMessage } from "@shared/errors";
 import type { CycleType } from "@shared-core/CycleType";
 import {
   useAdjustFaab,
+  useAcceptFaabDrop,
   useDismissFaabMismatch,
   useFaabLedger,
   useFaabMismatches,
@@ -66,6 +67,7 @@ export function FaabLedgerCard({ seasonId, isCommissioner, teams }: FaabLedgerCa
   const adjustFaab = useAdjustFaab();
   const markAwardOnPlatform = useMarkAwardOnPlatform();
   const dismissMismatch = useDismissFaabMismatch();
+  const acceptDrop = useAcceptFaabDrop();
 
   const [amount, setAmount] = useState<number | "">("");
   const [note, setNote] = useState("");
@@ -124,10 +126,28 @@ export function FaabLedgerCard({ seasonId, isCommissioner, teams }: FaabLedgerCa
           <Alert key={row.id} color="yellow" variant="light">
             <Stack gap={6} align="flex-start">
               <Text size="sm">
-                {row.teamName}: {provider}'s FAAB spent went from ${row.platformSpentBefore} to $
-                {row.platformSpentAfter}, which doesn't match ${row.pendingTotal} in pending
-                awards.
+                {row.kind === "drop"
+                  ? `${row.teamName}: ${provider} now says $${row.platformSpentAfter} spent, down from $${row.platformSpentBefore}. We're still using $${row.platformSpentBefore}.`
+                  : `${row.teamName}: ${provider}'s FAAB spent went from $${row.platformSpentBefore} to $${row.platformSpentAfter}, which doesn't match $${row.pendingTotal} in pending awards.`}
               </Text>
+              {row.kind === "drop" && (
+                <Button
+                  size="xs"
+                  disabled={busy}
+                  onClick={() =>
+                    void run(
+                      () =>
+                        acceptDrop({
+                          seasonId,
+                          mismatchId: row.id as Id<"faAuctionFaabMismatches">,
+                        }),
+                      "Failed to accept.",
+                    )
+                  }
+                >
+                  Use ${row.platformSpentAfter}
+                </Button>
+              )}
               <Button
                 size="xs"
                 variant="light"
@@ -143,7 +163,7 @@ export function FaabLedgerCard({ seasonId, isCommissioner, teams }: FaabLedgerCa
                   )
                 }
               >
-                Dismiss
+                {row.kind === "drop" ? `Keep $${row.platformSpentBefore}` : "Dismiss"}
               </Button>
             </Stack>
           </Alert>

@@ -185,6 +185,7 @@ export interface FaabMismatchRow {
   id: Id<"faAuctionFaabMismatches">;
   teamId: Id<"seasonTeams">;
   teamName: string;
+  kind?: "drop";
   platformSpentBefore: number;
   platformSpentAfter: number;
   pendingTotal: number;
@@ -211,6 +212,7 @@ export const listFaabMismatches = query({
       id: row._id,
       teamId: row.teamId,
       teamName: teams[i]?.name ?? "Removed team",
+      ...(row.kind ? { kind: row.kind } : {}),
       platformSpentBefore: row.platformSpentBefore,
       platformSpentAfter: row.platformSpentAfter,
       pendingTotal: row.pendingTotal,
@@ -230,5 +232,27 @@ export const dismissFaabMismatch = mutation({
     if (row.dismissedAt === undefined) {
       await ctx.db.patch(row._id, { dismissedAt: Date.now() });
     }
+  },
+});
+
+// Commissioner accepts a drop flag's lower platform spent (a real platform
+// correction): stored spent takes the value and the flag closes.
+export const acceptFaabDrop = mutation({
+  args: { seasonId: v.id("seasons"), mismatchId: v.id("faAuctionFaabMismatches") },
+  handler: async (ctx, args): Promise<void> => {
+    await requireSeasonOwner(ctx, args.seasonId);
+    const row = await ctx.db.get(args.mismatchId);
+    if (!row || row.seasonId !== args.seasonId || row.kind !== "drop") {
+      throw new Error("Mismatch not found.");
+    }
+    if (row.dismissedAt !== undefined) return;
+    const now = Date.now();
+    const team = await ctx.db.get(row.teamId);
+    // Only a real drop from the spent we hold: if that has moved since, the
+    // flag is out of date and applying it could lower spent wrongly.
+    if (team && team.faabSpent === row.platformSpentBefore) {
+      await ctx.db.patch(row.teamId, { faabSpent: row.platformSpentAfter });
+    }
+    await ctx.db.patch(row._id, { dismissedAt: now });
   },
 });
