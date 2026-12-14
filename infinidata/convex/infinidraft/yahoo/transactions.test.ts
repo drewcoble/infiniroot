@@ -191,8 +191,61 @@ describe("buildPollInput", () => {
           { fpid: 10, kind: "drop", platformTeamKey: "461.l.1.t.1", platformTeamName: "Team One" },
         ],
       },
-      // Logged even with no matched player, so it isn't looked up again.
-      { transactionId: "yahoo:461.l.1.tr.8", at: 1767220000 * 1000, moves: [] },
+      // Logged even with no matched player, flagged so its players are
+      // matched again on later polls (story 201).
+      {
+        transactionId: "yahoo:461.l.1.tr.8",
+        at: 1767220000 * 1000,
+        unmatchedPlayers: true,
+        moves: [],
+      },
     ]);
+    expect(input.resolvedUnmatched).toEqual([]);
+  });
+
+  it("flags a new transaction whose drop didn't match, keeping its matched add", () => {
+    const txns = parseYahooTransactions(response);
+    const flat = txns.flatMap((txn) => txn.players.map((player) => ({ txn, player })));
+    // Dropped Guy (index 1) didn't match.
+    const input = buildPollInput(txns, flat, [
+      { index: 0, fpid: 20 },
+      { index: 2, fpid: 30 },
+    ]);
+    expect(input.drops).toEqual([]);
+    expect(input.transactions[0]).toMatchObject({
+      transactionId: "yahoo:461.l.1.tr.9",
+      unmatchedPlayers: true,
+      moves: [{ fpid: 20, kind: "add" }],
+    });
+    expect(input.transactions[1]).not.toHaveProperty("unmatchedPlayers");
+  });
+
+  it("retries a read transaction for its drops only, resolved once all match", () => {
+    const txns = parseYahooTransactions(response);
+    const flat = txns.flatMap((txn) => txn.players.map((player) => ({ txn, player })));
+    const retry = new Set(["yahoo:461.l.1.tr.9"]);
+
+    // Dropped Guy still doesn't match: no drop, still retried.
+    const still = buildPollInput(txns, flat, [{ index: 0, fpid: 20 }], retry);
+    expect(still.drops).toEqual([]);
+    expect(still.transactions.map((txn) => txn.transactionId)).toEqual(["yahoo:461.l.1.tr.8"]);
+    expect(still.resolvedUnmatched).toEqual([]);
+
+    // He matches: his drop goes to drop detection, the move check doesn't
+    // read the transaction again, and it stops being retried.
+    const matched = buildPollInput(
+      txns,
+      flat,
+      [
+        { index: 0, fpid: 20 },
+        { index: 1, fpid: 10 },
+      ],
+      retry,
+    );
+    expect(matched.drops).toEqual([
+      { transactionId: "yahoo:461.l.1.tr.9", fpid: 10, droppedAt: 1767225600 * 1000 },
+    ]);
+    expect(matched.transactions.map((txn) => txn.transactionId)).toEqual(["yahoo:461.l.1.tr.8"]);
+    expect(matched.resolvedUnmatched).toEqual(["yahoo:461.l.1.tr.9"]);
   });
 });

@@ -297,12 +297,17 @@ export const detectDropsAllSeasons = internalAction({
         // Yahoo only for now (story 96): Sleeper and ESPN wins get no move
         // check yet.
         let moves: IncomingTransaction[] | null = null;
+        let resolvedUnmatched: string[] = [];
         if (season.sleeperLeagueId) {
           drops = await fetchSleeperDrops(season.sleeperLeagueId, weeks);
         } else if (season.espnLeagueId) {
           drops = await fetchEspnDrops(ctx, season, weeks);
         } else if (season.yahooLeagueKey) {
-          ({ drops, transactions: moves } = await fetchYahooTransactions(ctx, season, league));
+          ({ drops, transactions: moves, resolvedUnmatched } = await fetchYahooTransactions(
+            ctx,
+            season,
+            league,
+          ));
         } else {
           // No platform to check - nothing to record either.
           continue;
@@ -313,8 +318,9 @@ export const detectDropsAllSeasons = internalAction({
             drops,
           });
         }
-        // After the drops: the move check logs each transaction as read, so
-        // a drop that failed to process above is looked up again next poll.
+        // After the drops: the move check logs each transaction as read (and
+        // stops retrying the resolved ones, story 201), so a drop that failed
+        // to process above is looked up again next poll.
         // Every poll, new transactions or not - the waiting checks are
         // re-checked against the rosters and the clock too.
         if (moves) {
@@ -322,6 +328,7 @@ export const detectDropsAllSeasons = internalAction({
             seasonId: season._id,
             provider: "yahoo",
             transactions: moves,
+            resolvedUnmatched,
           });
         }
         results.push({ seasonId: season._id, job: "dropDetection", ok: true });
