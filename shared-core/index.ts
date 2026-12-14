@@ -9,6 +9,7 @@ export * from "./useBidsBoard";
 export * from "./useCancelBid";
 export * from "./useCloseAuctionCycleNow";
 export * from "./useCreateTeamInvite";
+export * from "./useCorrections";
 export * from "./useCurrentUser";
 export * from "./useFaabLedger";
 export * from "./useManualCycleCandidates";

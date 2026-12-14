@@ -73,7 +73,11 @@ function ResultsList({ results }: { results: AuctionResultRow[] }) {
                     <AppText style={styles.price}>${row.price}</AppText>
                   </>
                 ) : (
-                  <AppText variant="dimmed">No winner - cleared waivers before close</AppText>
+                  <AppText variant="dimmed">
+                    {row.voidedTeamName
+                      ? `No winner - the commissioner voided ${row.voidedTeamName}'s win`
+                      : "No winner - cleared waivers before close"}
+                  </AppText>
                 )}
               </Card>
             ))}

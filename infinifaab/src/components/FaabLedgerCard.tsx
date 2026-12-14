@@ -41,11 +41,13 @@ function formatAmount(amount: number): string {
 function entryLabel(entry: FaabLedgerRow): string {
   switch (entry.kind) {
     case "award":
-      return entry.playerName ?? "Award";
+      return `${entry.playerName ?? "Award"}${entry.voided ? " (voided)" : ""}`;
     case "adjustment":
       return "Commissioner adjustment";
     case "trade":
       return "FAAB trade";
+    case "awardVoid":
+      return `${entry.playerName ?? "Win"} voided`;
   }
 }
 
@@ -60,9 +62,16 @@ interface FaabLedgerCardProps {
 // team's wins, adjustments and trades. The commissioner can open any
 // team's, adjust its balance with a note, and review platform FAAB changes
 // that didn't match InfiniFaab's awards. Prices paid only - never a max.
-export function FaabLedgerCard({ seasonId, isCommissioner, teams }: FaabLedgerCardProps) {
+export function FaabLedgerCard({
+  seasonId,
+  isCommissioner,
+  teams,
+}: FaabLedgerCardProps) {
   const [teamId, setTeamId] = useState<string | null>(null);
-  const ledger = useFaabLedger(seasonId, (teamId ?? undefined) as Id<"seasonTeams"> | undefined);
+  const ledger = useFaabLedger(
+    seasonId,
+    (teamId ?? undefined) as Id<"seasonTeams"> | undefined,
+  );
   const mismatches = useFaabMismatches(seasonId);
   const adjustFaab = useAdjustFaab();
   const markAwardOnPlatform = useMarkAwardOnPlatform();
@@ -71,10 +80,15 @@ export function FaabLedgerCard({ seasonId, isCommissioner, teams }: FaabLedgerCa
 
   const [amount, setAmount] = useState<number | "">("");
   const [note, setNote] = useState("");
+  // Story 97: an adjustment shows what it will do before it saves.
+  const [reviewing, setReviewing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const run = async (action: () => Promise<unknown>, fallback: string): Promise<boolean> => {
+  const run = async (
+    action: () => Promise<unknown>,
+    fallback: string,
+  ): Promise<boolean> => {
     setBusy(true);
     setError(null);
     try {
@@ -103,6 +117,7 @@ export function FaabLedgerCard({ seasonId, isCommissioner, teams }: FaabLedgerCa
     if (done) {
       setAmount("");
       setNote("");
+      setReviewing(false);
     }
   };
 
@@ -163,7 +178,9 @@ export function FaabLedgerCard({ seasonId, isCommissioner, teams }: FaabLedgerCa
                   )
                 }
               >
-                {row.kind === "drop" ? `Keep $${row.platformSpentBefore}` : "Dismiss"}
+                {row.kind === "drop"
+                  ? `Keep $${row.platformSpentBefore}`
+                  : "Dismiss"}
               </Button>
             </Stack>
           </Alert>
@@ -172,20 +189,26 @@ export function FaabLedgerCard({ seasonId, isCommissioner, teams }: FaabLedgerCa
           <Select
             label="Team"
             placeholder="Pick a team"
-            data={teams.map((team) => ({ value: team.teamId, label: team.name }))}
+            data={teams.map((team) => ({
+              value: team.teamId,
+              label: team.name,
+            }))}
             value={teamId ?? ledger?.teamId ?? null}
             onChange={(value) => {
               // A half-typed adjustment never carries over to another team.
               setTeamId(value);
               setAmount("");
               setNote("");
+              setReviewing(false);
             }}
             allowDeselect={false}
           />
         )}
         {ledger === null ? (
           <Text size="sm" c="dimmed">
-            {isCommissioner ? "Pick a team to see its ledger." : "You don't have a team here."}
+            {isCommissioner
+              ? "Pick a team to see its ledger."
+              : "You don't have a team here."}
           </Text>
         ) : (
           <>
@@ -194,7 +217,8 @@ export function FaabLedgerCard({ seasonId, isCommissioner, teams }: FaabLedgerCa
             </Text>
             {ledger.mode === "mirrored" && (
               <Text size="xs" c="dimmed">
-                Mirrors {provider}'s FAAB. A win counts here until {provider} shows it.
+                Mirrors {provider}'s FAAB. A win counts here until {provider}{" "}
+                shows it.
               </Text>
             )}
             {ledger.entries.length === 0 ? (
@@ -204,7 +228,12 @@ export function FaabLedgerCard({ seasonId, isCommissioner, teams }: FaabLedgerCa
             ) : (
               <Stack gap={8}>
                 {ledger.entries.map((entry) => (
-                  <Group key={entry.id} justify="space-between" wrap="nowrap" gap="xs">
+                  <Group
+                    key={entry.id}
+                    justify="space-between"
+                    wrap="nowrap"
+                    gap="xs"
+                  >
                     <Stack gap={0} style={{ minWidth: 0 }}>
                       <Text size="sm" truncate>
                         {entryLabel(entry)}
@@ -214,32 +243,36 @@ export function FaabLedgerCard({ seasonId, isCommissioner, teams }: FaabLedgerCa
                           new Date(entry.createdAt).toLocaleDateString(),
                           entry.cycleType ? RUN_LABEL[entry.cycleType] : null,
                           entry.note,
-                          entry.platformStatus === "pending" ? `Waiting on ${provider}` : null,
+                          entry.platformStatus === "pending"
+                            ? `Waiting on ${provider}`
+                            : null,
                         ]
                           .filter(Boolean)
                           .join(" · ")}
                       </Text>
                     </Stack>
                     <Group gap="xs" wrap="nowrap">
-                      {isCommissioner && entry.platformStatus === "pending" && (
-                        <Button
-                          size="compact-xs"
-                          variant="subtle"
-                          disabled={busy}
-                          onClick={() =>
-                            void run(
-                              () =>
-                                markAwardOnPlatform({
-                                  seasonId,
-                                  entryId: entry.id as Id<"faAuctionLedger">,
-                                }),
-                              "Failed to update the award.",
-                            )
-                          }
-                        >
-                          On {provider}
-                        </Button>
-                      )}
+                      {isCommissioner &&
+                        entry.kind === "award" &&
+                        entry.platformStatus === "pending" && (
+                          <Button
+                            size="compact-xs"
+                            variant="subtle"
+                            disabled={busy}
+                            onClick={() =>
+                              void run(
+                                () =>
+                                  markAwardOnPlatform({
+                                    seasonId,
+                                    entryId: entry.id as Id<"faAuctionLedger">,
+                                  }),
+                                "Failed to update the award.",
+                              )
+                            }
+                          >
+                            On {provider}
+                          </Button>
+                        )}
                       <Text size="sm" fw={600}>
                         {formatAmount(entry.amount)}
                       </Text>
@@ -255,7 +288,10 @@ export function FaabLedgerCard({ seasonId, isCommissioner, teams }: FaabLedgerCa
                   placeholder="-5 or 10"
                   allowDecimal={false}
                   value={amount}
-                  onChange={(value) => setAmount(typeof value === "number" ? value : "")}
+                  onChange={(value) => {
+                    setAmount(typeof value === "number" ? value : "");
+                    setReviewing(false);
+                  }}
                   w={120}
                 />
                 <TextInput
@@ -263,17 +299,52 @@ export function FaabLedgerCard({ seasonId, isCommissioner, teams }: FaabLedgerCa
                   placeholder="Why"
                   value={note}
                   maxLength={200}
-                  onChange={(e) => setNote(e.currentTarget.value)}
+                  onChange={(e) => {
+                    setNote(e.currentTarget.value);
+                    setReviewing(false);
+                  }}
                   style={{ flex: 1, minWidth: 160 }}
                 />
                 <Button
-                  loading={busy}
-                  disabled={amount === "" || amount === 0 || note.trim() === ""}
-                  onClick={() => void handleAdjust()}
+                  disabled={
+                    amount === "" ||
+                    amount === 0 ||
+                    note.trim() === "" ||
+                    reviewing
+                  }
+                  onClick={() => setReviewing(true)}
                 >
-                  Adjust
+                  Review
                 </Button>
               </Group>
+            )}
+            {isCommissioner && reviewing && amount !== "" && (
+              <Alert variant="light">
+                <Stack gap={6} align="flex-start">
+                  <Text size="sm">
+                    {amount < 0 ? "-" : "+"}${Math.abs(amount)} FAAB for{" "}
+                    {ledger.teamName}: ${ledger.remaining} to $
+                    {ledger.remaining + amount} left. Note: {note.trim()}
+                  </Text>
+                  <Group gap="xs">
+                    <Button
+                      size="xs"
+                      loading={busy}
+                      onClick={() => void handleAdjust()}
+                    >
+                      Adjust
+                    </Button>
+                    <Button
+                      size="xs"
+                      variant="subtle"
+                      disabled={busy}
+                      onClick={() => setReviewing(false)}
+                    >
+                      Back
+                    </Button>
+                  </Group>
+                </Stack>
+              </Alert>
             )}
           </>
         )}

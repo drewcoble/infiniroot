@@ -2,10 +2,22 @@ import { createFileRoute } from "@tanstack/react-router";
 import type { GenericId as Id } from "convex/values";
 import { Alert, Center, Loader, Stack, Text } from "@mantine/core";
 import glass from "@shared/glass/GlassMatchupCard.module.css";
-import { useAuctionResults, type AuctionResultRow } from "@shared-core/useAuctionResults";
+import {
+  useAuctionResults,
+  type AuctionResultRow,
+} from "@shared-core/useAuctionResults";
 import { useAuctionRunReports } from "@shared-core/useAuctionRunReports";
-import { useMoveChecks, usePlatformClaims, type MoveCheckRow } from "@shared-core/useMoveChecks";
-import { PlatformClaimsAlert, RunMoveChecks } from "../../../components/PlatformMoveAlerts";
+import { useMyParticipation } from "@shared-core/useMyParticipation";
+import {
+  useMoveChecks,
+  usePlatformClaims,
+  type MoveCheckRow,
+} from "@shared-core/useMoveChecks";
+import {
+  PlatformClaimsAlert,
+  RunMoveChecks,
+} from "../../../components/PlatformMoveAlerts";
+import { RunCorrections } from "../../../components/RunCorrections";
 
 export const Route = createFileRoute("/league/$leagueId/results")({
   component: ResultsTab,
@@ -14,7 +26,9 @@ export const Route = createFileRoute("/league/$leagueId/results")({
 function howWonLabel(row: AuctionResultRow): string | null {
   switch (row.howWon) {
     case "tieWaiver":
-      return row.waiverPosition !== null ? `tie · waiver #${row.waiverPosition}` : "tie · waiver";
+      return row.waiverPosition !== null
+        ? `tie · waiver #${row.waiverPosition}`
+        : "tie · waiver";
     case "tieBidFirst":
       return "tie · bid first";
     case "outbid":
@@ -36,6 +50,8 @@ function ResultsTab() {
   // tab while loading.
   const moveChecks = useMoveChecks(seasonId) ?? [];
   const claims = usePlatformClaims(seasonId) ?? [];
+  // Who can correct results: one small query, shared with the other tabs.
+  const participation = useMyParticipation(seasonId);
 
   if (results === undefined || reports === undefined) {
     return (
@@ -45,7 +61,9 @@ function ResultsTab() {
     );
   }
 
-  const claimsAlert = <PlatformClaimsAlert seasonId={seasonId} claims={claims} />;
+  const claimsAlert = (
+    <PlatformClaimsAlert seasonId={seasonId} claims={claims} />
+  );
 
   if (results.length === 0) {
     return (
@@ -58,13 +76,21 @@ function ResultsTab() {
     );
   }
 
-  const cycles = new Map<string, { closesAt: number; rows: AuctionResultRow[] }>();
+  const cycles = new Map<
+    string,
+    { closesAt: number; rows: AuctionResultRow[] }
+  >();
   for (const row of results) {
-    const entry = cycles.get(row.cycleId) ?? { closesAt: row.closesAt, rows: [] };
+    const entry = cycles.get(row.cycleId) ?? {
+      closesAt: row.closesAt,
+      rows: [],
+    };
     entry.rows.push(row);
     cycles.set(row.cycleId, entry);
   }
-  const reportByCycle = new Map(reports.map((report) => [report.cycleId, report]));
+  const reportByCycle = new Map(
+    reports.map((report) => [report.cycleId, report]),
+  );
   const checksByCycle = new Map<string, MoveCheckRow[]>();
   for (const check of moveChecks) {
     const list = checksByCycle.get(check.cycleId) ?? [];
@@ -88,36 +114,55 @@ function ResultsTab() {
                 className={`${glass.card} ${glass.wide} ${glass.playerRow}`}
               >
                 <div className={`${glass.wideName} ${glass.teamCardName}`}>
-                  <span className={glass.name}>{row.playerName ?? `Player #${row.fpid}`}</span>
+                  <span className={glass.name}>
+                    {row.playerName ?? `Player #${row.fpid}`}
+                  </span>
                 </div>
                 <div className={`${glass.widePoints} ${glass.points}`}>
                   {row.winnerTeamName ? `$${row.price}` : ""}
                 </div>
-                <div className={`${glass.wideDetail} ${glass.teamCardSecondary}`}>
+                <div
+                  className={`${glass.wideDetail} ${glass.teamCardSecondary}`}
+                >
                   <Text span inherit truncate>
                     {row.winnerTeamName
-                      ? [row.winnerTeamName, howWonLabel(row)].filter(Boolean).join(" · ")
-                      : "No winner - cleared waivers before close"}
+                      ? [row.winnerTeamName, howWonLabel(row)]
+                          .filter(Boolean)
+                          .join(" · ")
+                      : row.voidedTeamName
+                        ? `No winner - the commissioner voided ${row.voidedTeamName}'s win`
+                        : "No winner - cleared waivers before close"}
                   </Text>
                 </div>
               </div>
             ))}
             {report?.waiverOrderBefore && report.waiverOrderAfter && (
               <Text size="xs" c="dimmed">
-                Waiver order after this run: {report.waiverOrderAfter.join(", ")} (was{" "}
-                {report.waiverOrderBefore.join(", ")}). Only a win on waiver moves the order.
+                Waiver order after this run:{" "}
+                {report.waiverOrderAfter.join(", ")} (was{" "}
+                {report.waiverOrderBefore.join(", ")}). Only a win on waiver
+                moves the order.
               </Text>
             )}
             {report && !report.rostersConfirmed && (
               <Alert color="yellow" variant="light">
-                Rosters not confirmed: InfiniFaab couldn't sync rosters right before this run
-                closed. Check each winner is still a free agent before adding them.
+                Rosters not confirmed: InfiniFaab couldn't sync rosters right
+                before this run closed. Check each winner is still a free agent
+                before adding them.
               </Alert>
             )}
             <RunMoveChecks
               seasonId={seasonId}
               rows={rows}
               checks={checksByCycle.get(cycleId) ?? []}
+            />
+            <RunCorrections
+              seasonId={seasonId}
+              cycleId={cycleId}
+              rows={rows}
+              corrections={report?.corrections ?? []}
+              isCommissioner={participation?.isCommissioner ?? false}
+              teams={participation?.teams ?? []}
             />
             {report?.warnings.map((warning) => (
               <Alert key={warning} color="yellow" variant="light">

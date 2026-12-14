@@ -103,7 +103,10 @@ export async function loadDropContext(
       .query("faAuctionState")
       .withIndex("by_cycle_fpid", (q) => q.eq("cycleId", cycleId).eq("fpid", fpid))
       .unique();
-    if (result?.resolvedOpenSpot) pendingOpenSpots++;
+    // A win the commissioner voided (story 97) no longer holds a spot.
+    if (result?.resolvedOpenSpot && result.resolvedWinnerTeamId === entry.teamId) {
+      pendingOpenSpots++;
+    }
   }
 
   return {

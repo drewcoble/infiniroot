@@ -1664,6 +1664,13 @@ export default defineSchema({
     // InfiniFaab's run ended.
     resolvedFinishBy: v.optional(v.number()),
     resolvedClearedEarly: v.optional(v.boolean()),
+    // Story 97: the commissioner voided this win after close
+    // (corrections.ts). resolvedWinnerTeamId is cleared, so nothing treats
+    // the player as won any more; resolvedVoidedTeamId keeps the team that
+    // had won, and resolvedPrice stays for the record. No one gets the
+    // player - never the runner-up - and he moves to the next run.
+    resolvedVoidedTeamId: v.optional(v.id("seasonTeams")),
+    resolvedVoidedAt: v.optional(v.number()),
   })
     .index("by_cycle_fpid", ["cycleId", "fpid"]),
 
@@ -1694,12 +1701,26 @@ export default defineSchema({
   // - "adjustment": a commissioner change to the balance, with a note.
   // - "trade": FAAB traded between teams - reserved for the trades story,
   //   nothing writes it yet. The math already counts it.
+  // - "awardVoid" (story 97): the commissioner voided a win. +price, for
+  //   the same team, fpid and run as the award it reverses
+  //   (reversesEntryId), so the win costs nothing. Voiding an award still
+  //   pending on the platform marks that award "voided" (it never reaches
+  //   the platform now) and the void itself never counts while mirrored.
+  //   Voiding an award the platform already charged makes the void
+  //   "pending": it counts while mirrored until a sync shows the platform's
+  //   spent come down by its amount (the commissioner refunds it there),
+  //   then "settled".
   // by_season_team serves a team's balance and history (oldest first, by
   // _creationTime) and, by its seasonId prefix, the whole league's.
   faAuctionLedger: defineTable({
     seasonId: v.id("seasons"),
     teamId: v.id("seasonTeams"),
-    kind: v.union(v.literal("award"), v.literal("adjustment"), v.literal("trade")),
+    kind: v.union(
+      v.literal("award"),
+      v.literal("adjustment"),
+      v.literal("trade"),
+      v.literal("awardVoid"),
+    ),
     amount: v.number(),
     createdAt: v.number(),
     fpid: v.optional(v.number()),
@@ -1712,15 +1733,47 @@ export default defineSchema({
         v.literal("manual"),
       ),
     ),
-    platformStatus: v.optional(v.union(v.literal("pending"), v.literal("settled"))),
+    platformStatus: v.optional(
+      v.union(v.literal("pending"), v.literal("settled"), v.literal("voided")),
+    ),
     settledAt: v.optional(v.number()),
     note: v.optional(v.string()),
     createdByUserId: v.optional(v.id("users")),
+    // "awardVoid" only: the award it reverses.
+    reversesEntryId: v.optional(v.id("faAuctionLedger")),
   })
     .index("by_season_team", ["seasonId", "teamId"])
     // A team's recent entries only - the drop check (lib/dropList.ts) needs
     // just the last few days' awards, not the whole season.
     .index("by_season_team_created", ["seasonId", "teamId", "createdAt"]),
+
+  // Story 97: every commissioner correction to results, for each run's
+  // history (who and when) and the commissioner report (stories 94/95).
+  // Written only by corrections.ts and ledger.ts's adjustFaab, never
+  // edited. cycleId is the run it belongs to - a void's run, or the run an
+  // adjustment was made from on the Results tab (absent for an adjustment
+  // made from the ledger). Holds prices paid and FAAB amounts only - never
+  // a max bid or a drop list.
+  // - "voidAward": teamId lost its win on fpid at `amount` (the price);
+  //   movedToCycleId / movedToRunDate: the run the player went into
+  //   (absent when he was already in an open run, or there was none).
+  // - "faabAdjustment": `amount` added to (or taken from) teamId's FAAB.
+  faAuctionCorrections: defineTable({
+    seasonId: v.id("seasons"),
+    cycleId: v.optional(v.id("faAuctionCycles")),
+    kind: v.union(v.literal("voidAward"), v.literal("faabAdjustment")),
+    teamId: v.id("seasonTeams"),
+    fpid: v.optional(v.number()),
+    amount: v.number(),
+    note: v.string(),
+    // The ledger entry it wrote - absent only for a void of a win from
+    // before the ledger existed, which had no award to reverse.
+    ledgerEntryId: v.optional(v.id("faAuctionLedger")),
+    movedToCycleId: v.optional(v.id("faAuctionCycles")),
+    movedToRunDate: v.optional(v.string()),
+    createdByUserId: v.id("users"),
+    createdAt: v.number(),
+  }).index("by_season_cycle", ["seasonId", "cycleId"]),
 
   // A platform FAAB change InfiniFaab couldn't explain, for a league that
   // mirrors FAAB on the platform (convex/lib/faabLedger.ts's

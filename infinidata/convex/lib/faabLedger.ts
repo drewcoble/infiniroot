@@ -17,6 +17,12 @@ import type { Doc, Id } from "../_generated/dataModel";
  *   awards once its spent covers them (reconcilePlatformSpend), so none is
  *   counted twice; trades are the platform's to track here.
  *
+ * A voided win (story 97, "awardVoid") reverses its award: +price, so in
+ * InfiniFaab-only mode the two cancel out. While mirrored, an award still
+ * pending is marked "voided" and stops counting (the platform never
+ * charges it), and a void of an award the platform already charged counts
+ * until a sync shows the platform's spent come down by its amount.
+ *
  * Either way a win lowers remaining FAAB the moment its run closes, so the
  * same dollars can't be bid again in the next run.
  */
@@ -42,11 +48,14 @@ export function computeRemainingFaab(input: {
 }
 
 // Mirrored: adjustments always count; an award only while it's pending on
-// the platform. One written before the league mirrored (no platformStatus)
-// was never the platform's to catch up to.
+// the platform, and a void only while its refund is (story 97). One written
+// before the league mirrored (no platformStatus) was never the platform's
+// to catch up to.
 function countsWhileMirrored(entry: LedgerAmount): boolean {
   if (entry.kind === "adjustment") return true;
-  if (entry.kind === "award") return entry.platformStatus === "pending";
+  if (entry.kind === "award" || entry.kind === "awardVoid") {
+    return entry.platformStatus === "pending";
+  }
   return false;
 }
 
@@ -247,12 +256,28 @@ export async function reconcilePlatformSpend(
   }
   if (platformSpent === before || !mirrored) return platformSpent;
 
-  const pending = (await listTeamLedger(ctx, team.seasonId, team._id))
+  const entries = await listTeamLedger(ctx, team.seasonId, team._id);
+  const pending = entries
     .filter((entry) => entry.kind === "award" && entry.platformStatus === "pending")
     .map((entry) => ({ entry, price: -entry.amount }));
   const pendingTotal = pending.reduce((sum, { price }) => sum + price, 0);
 
   if (team.faabSpent !== undefined && platformSpent < before) {
+    // Story 97: a drop that's exactly some voided wins' refunds is the
+    // commissioner refunding them on the platform - they settle and the
+    // lower spent is trusted. Anything else is held for the commissioner.
+    const refunds = entries
+      .filter((entry) => entry.kind === "awardVoid" && entry.platformStatus === "pending")
+      .map((entry) => ({ entry, price: entry.amount }));
+    const refunded = refunds.length > 0 ? matchPlatformSpend(before - platformSpent, refunds) : null;
+    if (refunded && refunded.length > 0) {
+      for (const { entry } of refunded) {
+        await ctx.db.patch(entry._id, { platformStatus: "settled", settledAt: now });
+      }
+      const stale = await findOpenDropFlag(ctx, team);
+      if (stale) await ctx.db.patch(stale._id, { dismissedAt: now });
+      return platformSpent;
+    }
     const existing = await findOpenDropFlag(ctx, team);
     if (existing) {
       // Newest reading, so accepting applies what the platform says now.
