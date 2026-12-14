@@ -4,6 +4,8 @@ import { Alert, Center, Loader, Stack, Text } from "@mantine/core";
 import glass from "@shared/glass/GlassMatchupCard.module.css";
 import { useAuctionResults, type AuctionResultRow } from "@shared-core/useAuctionResults";
 import { useAuctionRunReports } from "@shared-core/useAuctionRunReports";
+import { useMoveChecks, usePlatformClaims, type MoveCheckRow } from "@shared-core/useMoveChecks";
+import { PlatformClaimsAlert, RunMoveChecks } from "../../../components/PlatformMoveAlerts";
 
 export const Route = createFileRoute("/league/$leagueId/results")({
   component: ResultsTab,
@@ -30,6 +32,10 @@ function ResultsTab() {
 
   const results = useAuctionResults(seasonId);
   const reports = useAuctionRunReports(seasonId);
+  // Commissioner only - empty for everyone else, so they don't hold up the
+  // tab while loading.
+  const moveChecks = useMoveChecks(seasonId) ?? [];
+  const claims = usePlatformClaims(seasonId) ?? [];
 
   if (results === undefined || reports === undefined) {
     return (
@@ -39,10 +45,15 @@ function ResultsTab() {
     );
   }
 
+  const claimsAlert = <PlatformClaimsAlert seasonId={seasonId} claims={claims} />;
+
   if (results.length === 0) {
     return (
-      <Stack gap="xs" py="xl" align="center">
-        <Text c="dimmed">No auctions have closed yet.</Text>
+      <Stack gap="lg">
+        {claimsAlert}
+        <Stack gap="xs" py="xl" align="center">
+          <Text c="dimmed">No auctions have closed yet.</Text>
+        </Stack>
       </Stack>
     );
   }
@@ -54,9 +65,16 @@ function ResultsTab() {
     cycles.set(row.cycleId, entry);
   }
   const reportByCycle = new Map(reports.map((report) => [report.cycleId, report]));
+  const checksByCycle = new Map<string, MoveCheckRow[]>();
+  for (const check of moveChecks) {
+    const list = checksByCycle.get(check.cycleId) ?? [];
+    list.push(check);
+    checksByCycle.set(check.cycleId, list);
+  }
 
   return (
     <Stack gap="lg">
+      {claimsAlert}
       {[...cycles.entries()].map(([cycleId, { closesAt, rows }]) => {
         const report = reportByCycle.get(cycleId);
         return (
@@ -96,6 +114,11 @@ function ResultsTab() {
                 closed. Check each winner is still a free agent before adding them.
               </Alert>
             )}
+            <RunMoveChecks
+              seasonId={seasonId}
+              rows={rows}
+              checks={checksByCycle.get(cycleId) ?? []}
+            />
             {report?.warnings.map((warning) => (
               <Alert key={warning} color="yellow" variant="light">
                 {warning}

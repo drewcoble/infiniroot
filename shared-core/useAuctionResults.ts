@@ -12,6 +12,9 @@ export interface AuctionResultRow {
   price: number | null;
   howWon: "onlyBid" | "outbid" | "tieBidFirst" | "tieWaiver" | null;
   waiverPosition: number | null;
+  // The player the win drops, or usedOpenSpot when it filled an open spot.
+  dropPlayerName: string | null;
+  usedOpenSpot: boolean;
 }
 
 // Every closed auction cycle's results for a season, flat (one row per

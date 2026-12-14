@@ -12,6 +12,7 @@ export * from "./useCreateTeamInvite";
 export * from "./useCurrentUser";
 export * from "./useFaabLedger";
 export * from "./useManualCycleCandidates";
+export * from "./useMoveChecks";
 export * from "./useMyAuctionSeasons";
 export * from "./useMyBids";
 export * from "./useMyParticipation";
