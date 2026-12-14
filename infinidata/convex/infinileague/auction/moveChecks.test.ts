@@ -446,7 +446,14 @@ describe("move checks (story 96)", () => {
   });
 
   it("stamps when the auction is turned on, each time it goes from off to on", async () => {
-    const a = await setupYahoo({ settings: { enabled: false, enabledAt: undefined } });
+    const a = await setupYahoo({ settings: { enabled: false } });
+    await a.t.run(async (ctx) => {
+      const settings = await ctx.db
+        .query("faAuctionSettings")
+        .withIndex("by_season", (q) => q.eq("seasonId", a.seasonId))
+        .unique();
+      await ctx.db.patch(settings!._id, { enabledAt: undefined });
+    });
     const enabledAt = async () =>
       (
         await a.t.run(async (ctx) =>
