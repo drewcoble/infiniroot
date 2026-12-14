@@ -26,11 +26,11 @@ export type { CorrectionRow };
  *   goes into the next run (cycles.ts's planNextRun: the next day's run, or
  *   the weekly run on its own day), the same place a win that failed at
  *   close sends him - unless he's on a platform roster now, or another
- *   team won him in a later run (story 238). The win's FAAB ledger entry is reversed, so it costs
- *   nothing. A void doesn't move the waiver order back: a win on waiver
- *   sent the team to the bottom, and other wins may have moved the order
- *   since, so the review step says so and the commissioner can reorder it
- *   in Settings.
+ *   team won him in a later run (story 238). The win's FAAB ledger entry
+ *   is reversed, so it costs nothing. A void doesn't move the waiver order
+ *   back: a win on waiver sent the team to the bottom, and other wins may
+ *   have moved the order since, so the review step says so and the
+ *   commissioner can reorder it in Settings.
  * - Adjust a team's FAAB with a note (ledger.ts's adjustFaab, story 92),
  *   optionally from a run on the Results tab.
  *
