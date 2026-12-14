@@ -133,6 +133,16 @@ crons.interval(
   {},
 )
 
+// Story 120: leagues that keep teams out of the playoffs from bidding
+// re-read their bracket (convex/infinileague/auction/calendar.ts). Only
+// those leagues are read, and Yahoo's bracket is cached for an hour.
+crons.interval(
+  'refresh auction playoff eliminations',
+  { hours: 2 },
+  internal.infinileague.auction.calendar.refreshPlayoffEliminations,
+  {},
+)
+
 // Live in-game fantasy points for infinileague's Players tab (see
 // convex/sleeper/livePoints.ts). Every run first checks nflGames for a game
 // inside its kickoff window and returns immediately otherwise, so outside

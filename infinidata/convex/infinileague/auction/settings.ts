@@ -19,7 +19,7 @@ export const AUCTION_TIME_ZONE = "America/New_York";
 // setting: every league uses first bid wins, with a waiver option.
 // Never written on their own; only used to seed a real faAuctionSettings
 // row the first time the commissioner opens Settings or saves a change.
-const DEFAULT_SETTINGS = {
+export const DEFAULT_SETTINGS = {
   enabled: false,
   closeWeekday: 2, // Tuesday
   closeHour: 22,
@@ -44,6 +44,14 @@ type AuctionSettingsPayload = Omit<
   | "faabMode"
   | "faabTradesAllowed"
 > & { dropDelayDays: number; faabMode: FaabMode; faabTradesAllowed: boolean };
+
+// Drops the keys whose value is undefined, so the payload only carries the
+// calendar fields a league actually set.
+function pickDefined<T extends Record<string, unknown>>(fields: T): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(fields).filter(([, value]) => value !== undefined),
+  ) as Partial<T>;
+}
 
 // Any participant can read the settings (they need the close time and bid
 // steps on the board), but only the commissioner can change them.
@@ -72,6 +80,16 @@ export const getAuctionSettings = query({
       dropDelayDays: existing.dropDelayDays ?? DEFAULT_SETTINGS.dropDelayDays,
       faabMode: existing.faabMode ?? DEFAULT_SETTINGS.faabMode,
       faabTradesAllowed: existing.faabTradesAllowed ?? DEFAULT_SETTINGS.faabTradesAllowed,
+      // Story 120's season calendar (calendar.ts) - absent when never set.
+      ...pickDefined({
+        biddingOpensAt: existing.biddingOpensAt,
+        biddingStopsAt: existing.biddingStopsAt,
+        biddingStopKind: existing.biddingStopKind,
+        biddingStopWeek: existing.biddingStopWeek,
+        runsPaused: existing.runsPaused,
+        eliminatedTeamsCanBid: existing.eliminatedTeamsCanBid,
+        eliminatedTeamIds: existing.eliminatedTeamIds,
+      }),
     };
   },
 });

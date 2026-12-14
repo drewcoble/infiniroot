@@ -26,6 +26,7 @@ import {
   type RecomputedAuction,
   type WaiverPositions,
 } from "./ranking";
+import { assertTeamMayBid } from "./calendar";
 
 const MS_PER_MINUTE = 60 * 1000;
 
@@ -226,6 +227,7 @@ async function placeBidHandler(
   allIn: boolean,
 ): Promise<PlaceBidResult> {
   const { season } = await requireTeamAccess(ctx, args.seasonId, args.teamId);
+  await assertTeamMayBid(ctx, args.seasonId, args.teamId);
   const userId = await getAuthUserId(ctx);
   if (!userId) {
     throw new Error("You must be signed in.");
@@ -454,6 +456,7 @@ export const applyWaiver = mutation({
   },
   handler: async (ctx, args): Promise<void> => {
     const { season } = await requireTeamAccess(ctx, args.seasonId, args.teamId);
+    await assertTeamMayBid(ctx, args.seasonId, args.teamId);
     const now = Date.now();
     const found = await findOpenBid(ctx, args.seasonId, args.teamId, args.fpid, now);
     if (!found) {
