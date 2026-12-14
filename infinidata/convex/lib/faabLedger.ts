@@ -179,7 +179,8 @@ export async function teamRemainingFaab(
 
 // Writes the ledger entry for one win, at the price paid. While mirrored,
 // it waits on the platform ("pending") - except a $0 win, which the
-// platform's spent never shows.
+// platform's spent never shows. Returns the entry, for the win's move
+// check (moveChecks.ts).
 export async function recordAward(
   ctx: MutationCtx,
   args: {
@@ -190,9 +191,9 @@ export async function recordAward(
     mode: FaabMode;
     now: number;
   },
-): Promise<void> {
+): Promise<Id<"faAuctionLedger">> {
   const mirrored = args.mode === "mirrored";
-  await ctx.db.insert("faAuctionLedger", {
+  return await ctx.db.insert("faAuctionLedger", {
     seasonId: args.cycle.seasonId,
     teamId: args.teamId,
     kind: "award",

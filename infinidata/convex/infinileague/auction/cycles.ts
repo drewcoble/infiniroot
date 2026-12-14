@@ -10,6 +10,7 @@ import { internal } from "../../_generated/api";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { requireSeasonOwner, requireSeasonParticipant } from "../../lib/access";
 import { readFaabMode, recordAward } from "../../lib/faabLedger";
+import { createMoveCheck, supportsMoveChecks } from "../../lib/moveChecks";
 import { dailyRunAfterDays, nextWeeklyOccurrence } from "../../lib/timezone";
 import { createDropResolver, revalidateTeamsDrops } from "../../lib/dropList";
 import { getOrCreateDailyCycle } from "./drops";
@@ -135,6 +136,7 @@ export async function closeCycleHandler(
     );
   }
   const faabMode = await readFaabMode(ctx, season._id);
+  const checkMoves = supportsMoveChecks(season);
   const drops = createDropResolver(ctx, season, now);
   const failed: Array<{ fpid: number; teamId: Id<"seasonTeams"> }> = [];
   const playerName = async (fpid: number) =>
@@ -191,7 +193,7 @@ export async function closeCycleHandler(
             }
           : {}),
       });
-      await recordAward(ctx, {
+      const ledgerEntryId = await recordAward(ctx, {
         cycle,
         teamId: winner.teamId,
         fpid: state.fpid,
@@ -199,6 +201,19 @@ export async function closeCycleHandler(
         mode: faabMode,
         now,
       });
+      // The commissioner makes the move on the platform by hand; the
+      // transactions poll checks it landed (story 96, moveChecks.ts).
+      if (checkMoves) {
+        await createMoveCheck(ctx, {
+          cycle,
+          fpid: state.fpid,
+          teamId: winner.teamId,
+          price: state.currentPrice,
+          drop,
+          ledgerEntryId,
+          now,
+        });
+      }
 
       // A tied team with no waiver position never had the option to apply
       // one - the commissioner hears about it.
