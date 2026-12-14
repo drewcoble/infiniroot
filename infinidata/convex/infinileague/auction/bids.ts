@@ -5,12 +5,7 @@ import { getAuthUserId } from "@convex-dev/auth/server";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { requireSeasonParticipant, requireTeamAccess } from "../../lib/access";
 import { scheduleCycleClose } from "../../lib/auctionClose";
-import {
-  computeRemainingFaab,
-  readFaabMode,
-  teamBudget,
-  teamRemainingFaab,
-} from "../../lib/faabLedger";
+import { leagueRemainingFaab, readFaabMode, teamRemainingFaab } from "../../lib/faabLedger";
 import type { CycleType } from "./eligibility";
 import { listOpenCyclesForSeason, resolveOpenCycleForFpid } from "./cycleScope";
 import {
@@ -802,28 +797,19 @@ export const getAuctionDashboard = query({
       }
     }
 
-    // The whole league's ledger in one read, grouped by team.
-    const mode = await readFaabMode(ctx, args.seasonId);
-    const ledger = await ctx.db
-      .query("faAuctionLedger")
-      .withIndex("by_season_team", (q) => q.eq("seasonId", args.seasonId))
-      .collect();
-    const entriesByTeam = new Map<Id<"seasonTeams">, Doc<"faAuctionLedger">[]>();
-    for (const entry of ledger) {
-      const entries = entriesByTeam.get(entry.teamId) ?? [];
-      entries.push(entry);
-      entriesByTeam.set(entry.teamId, entries);
-    }
+    // The whole league's ledger in one read (lib/faabLedger.ts) - the same
+    // number InfiniLeague's standings and FAAB suggestions show.
+    const remainingByTeam = await leagueRemainingFaab(
+      ctx,
+      season,
+      teams,
+      await readFaabMode(ctx, args.seasonId),
+    );
 
     const rows: AuctionDashboardRow[] = teams.map((team) => ({
       teamId: team._id,
       teamName: team.name,
-      faabRemaining: computeRemainingFaab({
-        mode,
-        budget: teamBudget(season, team),
-        platformSpent: team.faabSpent ?? 0,
-        entries: entriesByTeam.get(team._id) ?? [],
-      }),
+      faabRemaining: remainingByTeam.get(team._id) ?? 0,
       activeWinningBids: winningCountByTeam.get(team._id) ?? 0,
     }));
 

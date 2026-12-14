@@ -96,6 +96,55 @@ export async function readFaabMode(
   return settings?.faabMode ?? DEFAULT_FAAB_MODE;
 }
 
+// The league's FAAB mode when it uses InfiniFaab (the auction is turned
+// on), or null when it doesn't - then other apps keep the platform's own
+// number (budget - platform spent). One indexed read.
+export async function readInfiniFaabMode(
+  ctx: QueryCtx,
+  seasonId: Id<"seasons">,
+): Promise<FaabMode | null> {
+  const settings = await ctx.db
+    .query("faAuctionSettings")
+    .withIndex("by_season", (q) => q.eq("seasonId", seasonId))
+    .unique();
+  if (!settings?.enabled) return null;
+  return settings.faabMode ?? DEFAULT_FAAB_MODE;
+}
+
+// Every team's remaining FAAB from the ledger - one indexed read of the
+// whole league's ledger, never one per team. The same number teamRemaining
+// Faab gives one team: the Dashboard, InfiniLeague's standings and its FAAB
+// suggestions all read it here, so they can't drift apart. Never counts
+// open bids.
+export async function leagueRemainingFaab(
+  ctx: QueryCtx,
+  season: Doc<"seasons">,
+  teams: Doc<"seasonTeams">[],
+  mode: FaabMode,
+): Promise<Map<Id<"seasonTeams">, number>> {
+  const ledger = await ctx.db
+    .query("faAuctionLedger")
+    .withIndex("by_season_team", (q) => q.eq("seasonId", season._id))
+    .collect();
+  const entriesByTeam = new Map<Id<"seasonTeams">, Doc<"faAuctionLedger">[]>();
+  for (const entry of ledger) {
+    const entries = entriesByTeam.get(entry.teamId) ?? [];
+    entries.push(entry);
+    entriesByTeam.set(entry.teamId, entries);
+  }
+  return new Map(
+    teams.map((team) => [
+      team._id,
+      computeRemainingFaab({
+        mode,
+        budget: teamBudget(season, team),
+        platformSpent: team.faabSpent ?? 0,
+        entries: entriesByTeam.get(team._id) ?? [],
+      }),
+    ]),
+  );
+}
+
 // One team's ledger, oldest first.
 export async function listTeamLedger(
   ctx: QueryCtx,

@@ -43,8 +43,10 @@ export interface LinkedSeason {
 
 // Mirrors convex/season/standings.ts's StandingsRow - already sorted by the
 // backend (win% desc, pointsFor desc tiebreak), rank already assigned.
-// Exactly one of faabRemaining/waiverPosition is set, chosen by the
-// season's waiverType above.
+// At most one of faabRemaining/waiverPosition is set, chosen by the
+// season's waiverType above - except a league that uses InfiniFaab, which
+// always gets faabRemaining from InfiniFaab's ledger (the Dashboard's
+// number).
 export interface StandingsRow {
   teamId: string;
   name: string;
