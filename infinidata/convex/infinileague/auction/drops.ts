@@ -3,7 +3,7 @@ import { internalAction, internalMutation, internalQuery } from "../../_generate
 import type { MutationCtx } from "../../_generated/server";
 import { internal } from "../../_generated/api";
 import type { Doc, Id } from "../../_generated/dataModel";
-import { scheduleCycleClose } from "../../lib/auctionClose";
+import { scheduleCycleClose, scheduleWaiverSettingsCheck } from "../../lib/auctionClose";
 import { dailyRunAfterDays } from "../../lib/timezone";
 import { fetchCurrentNflWeek } from "../../sleeper/state";
 import { fetchSleeperDrops } from "../../sleeper/transactions";
@@ -90,6 +90,7 @@ export async function getOrCreateDailyCycle(
   });
   const jobId = await scheduleCycleClose(ctx, cycleId, runAt);
   await ctx.db.patch(cycleId, { closeJobId: jobId });
+  await scheduleWaiverSettingsCheck(ctx, seasonId);
   return cycleId;
 }
 

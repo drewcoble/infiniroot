@@ -85,7 +85,9 @@ function Dashboard() {
 // infiniyoffs' dashboards. A league whose weekly auction isn't enabled yet
 // isn't navigable at all (the /league/$leagueId shell itself blocks entry -
 // see route.tsx), so its card is the one place that action lives: owners
-// get an inline Enable button, non-owners an "Off" pill. Only owners get the
+// get an inline Enable button, non-owners an "Off" pill. An owner's card
+// also shows a "Check settings" pill while the league's platform waiver
+// settings need a change (story 86). Only owners get the
 // remove button - deleteLeague is owner-only, and an invited member removing
 // it would wipe it for the whole league anyway.
 function LeagueCard({ season, onRemove }: { season: LinkedSeason; onRemove: () => void }) {
@@ -132,6 +134,17 @@ function LeagueCard({ season, onRemove }: { season: LinkedSeason; onRemove: () =
         wrap="nowrap"
         style={{ gridArea: "points", gridRowEnd: "span 2", justifySelf: "end" }}
       >
+        {season.isOwner && season.auctionEnabled && season.settingsNeedChange > 0 && (
+          // The league's waiver settings on its platform drifted from
+          // InfiniFaab's recommendations (story 86) - Settings lists them.
+          <span
+            className={glass.pill}
+            style={pillStyle("yellow")}
+            title="Some of this league's waiver settings need a change. See Settings."
+          >
+            Check settings
+          </span>
+        )}
         {!season.auctionEnabled &&
           (season.isOwner ? (
             <Button

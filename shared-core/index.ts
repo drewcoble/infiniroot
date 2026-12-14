@@ -28,3 +28,4 @@ export * from "./useTieStatus";
 export * from "./useUpdateAuctionSettings";
 export * from "./useWaiverEligiblePlayers";
 export * from "./useWaiverOrder";
+export * from "./useWaiverSettingsCheck";

@@ -18,6 +18,9 @@ export interface LinkedSeason {
   auctionEnabled: boolean;
   // The league's image on its provider (Sleeper/Yahoo); absent = initials.
   logoUrl?: string;
+  // Owners only (0 for everyone else): how many of the league's platform
+  // waiver settings drifted from InfiniFaab's recommendations (story 86).
+  settingsNeedChange: number;
 }
 
 // Every season across every league the signed-in user can run an auction

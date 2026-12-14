@@ -72,3 +72,22 @@ export async function scheduleCycleClose(
     { cycleId },
   );
 }
+
+// Re-checks the league's waiver settings against InfiniFaab's
+// recommendations when a run opens (story 86 - infinileague/auction/
+// settingsCheck.ts's refreshWaiverSettings). Opening is a mutation and
+// can't wait on the platform, so the read runs right after it, and is
+// skipped when a roster sync just read the settings. Every place that
+// opens a run calls this.
+export async function scheduleWaiverSettingsCheck(
+  ctx: MutationCtx,
+  seasonId: Id<"seasons">,
+): Promise<void> {
+  const season = await ctx.db.get(seasonId);
+  if (!season || !isPlatformLinked(season)) return;
+  await ctx.scheduler.runAfter(
+    0,
+    internal.infinileague.auction.settingsCheck.refreshWaiverSettings,
+    { seasonId },
+  );
+}

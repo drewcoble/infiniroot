@@ -9,7 +9,11 @@ import { getOrCreateDailyCycle } from "./drops";
 import { createEligibilityChecker } from "./eligibility";
 import { loadWaiverPositions, rankBids, rerankOpenAuctions } from "./ranking";
 import { auctionOrder, moveToBottom, seedWaiverOrderIfUnset } from "./waiverOrder";
-import { rostersConfirmedForClose, scheduleCycleClose } from "../../lib/auctionClose";
+import {
+  rostersConfirmedForClose,
+  scheduleCycleClose,
+  scheduleWaiverSettingsCheck,
+} from "../../lib/auctionClose";
 
 // How late ensureAuctionCycles lets a cycle's own close job be before it
 // closes the cycle itself. The job syncs the platform first
@@ -345,6 +349,7 @@ export const ensureAuctionCycles = internalMutation({
       });
       const jobId = await scheduleCycleClose(ctx, cycleId, closesAt);
       await ctx.db.patch(cycleId, { closeJobId: jobId });
+      await scheduleWaiverSettingsCheck(ctx, settings.seasonId);
     }
   },
 });
@@ -418,6 +423,7 @@ export async function openDedicatedCycleHandler(
   }
   const jobId = await scheduleCycleClose(ctx, cycleId, closesAt);
   await ctx.db.patch(cycleId, { closeJobId: jobId });
+  await scheduleWaiverSettingsCheck(ctx, args.seasonId);
   return cycleId;
 }
 
@@ -462,6 +468,7 @@ export const openAuctionCycleNow = mutation({
     });
     const jobId = await scheduleCycleClose(ctx, cycleId, closesAt);
     await ctx.db.patch(cycleId, { closeJobId: jobId });
+    await scheduleWaiverSettingsCheck(ctx, args.seasonId);
     return cycleId;
   },
 });
