@@ -1438,6 +1438,10 @@ export default defineSchema({
     // its results are "rosters not confirmed". Absent means confirmed, or
     // a league with no platform to confirm against.
     rostersUnconfirmed: v.optional(v.boolean()),
+    // Story 89: the earliest resolvedFinishBy among this run's wins - when
+    // the commissioner's first move on the platform is due. Set by
+    // closeCycle; absent with no wins or no platform timing rules.
+    finishBy: v.optional(v.number()),
   })
     .index("by_season_status", ["seasonId", "status"])
     .index("by_season_type_status", ["seasonId", "type", "status"]),
@@ -1513,6 +1517,11 @@ export default defineSchema({
     fpid: v.number(),
     cycleId: v.id("faAuctionCycles"),
     carriedOver: v.optional(v.boolean()),
+    // When the platform shows the player dropped (drops.ts) - the start of
+    // the player's waiver period there, for the run's finish-by time
+    // (story 89). Absent on carried-over wins, manual runs and rows from
+    // before it existed.
+    droppedAt: v.optional(v.number()),
   })
     .index("by_season_fpid", ["seasonId", "fpid"])
     .index("by_cycle", ["cycleId"])
@@ -1632,6 +1641,15 @@ export default defineSchema({
     // resolvedFailure says why. The player moves to the next run.
     resolvedFailedTeamId: v.optional(v.id("seasonTeams")),
     resolvedFailure: v.optional(v.literal("noDrop")),
+    // Story 89, set by closeCycle on a platform with timing rules (Yahoo,
+    // convex/lib/platformTiming.ts). resolvedFinishBy: when the
+    // commissioner has to finish applying this win on the platform - the
+    // player clears waivers there then (winners only, absent when unknown).
+    // resolvedClearedEarly: the platform's waiver list no longer had the
+    // player at close, so the player cleared waivers there before
+    // InfiniFaab's run ended.
+    resolvedFinishBy: v.optional(v.number()),
+    resolvedClearedEarly: v.optional(v.boolean()),
   })
     .index("by_cycle_fpid", ["cycleId", "fpid"]),
 

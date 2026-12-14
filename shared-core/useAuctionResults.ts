@@ -12,6 +12,11 @@ export interface AuctionResultRow {
   price: number | null;
   howWon: "onlyBid" | "outbid" | "tieBidFirst" | "tieWaiver" | null;
   waiverPosition: number | null;
+  // The player cleared waivers on the platform before the run closed
+  // (story 89, Yahoo only).
+  clearedEarly: boolean;
+  // Commissioner only: when this win has to be applied on the platform.
+  finishBy: number | null;
 }
 
 // Every closed auction cycle's results for a season, flat (one row per

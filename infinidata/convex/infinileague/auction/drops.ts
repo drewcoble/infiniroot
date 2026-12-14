@@ -214,6 +214,7 @@ export const processDrops = internalMutation({
             seasonId: args.seasonId,
             fpid: drop.fpid,
             cycleId: weeklyCycle._id,
+            droppedAt: drop.droppedAt,
           });
         }
         await log(drop, "pinnedToWeekly", weeklyCycle?._id);
@@ -225,6 +226,7 @@ export const processDrops = internalMutation({
         seasonId: args.seasonId,
         fpid: drop.fpid,
         cycleId,
+        droppedAt: drop.droppedAt,
       });
       await log(drop, "dailyRun", cycleId);
     }
