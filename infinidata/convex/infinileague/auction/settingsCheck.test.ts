@@ -190,6 +190,25 @@ describe("reading the platforms' settings", () => {
     });
   });
 
+  it("reads Yahoo's last week and last day for the default season stop (story 279)", () => {
+    const raw = {
+      fantasy_content: {
+        league: [
+          { league_key: "461.l.1", end_week: "17", end_date: "2026-12-28" },
+          { settings: [{ uses_faab: "1" }] },
+        ],
+      },
+    };
+    expect(mapYahooWaiverReadings(raw)).toEqual({
+      usesFaab: true,
+      seasonEndWeek: 17,
+      seasonEndDate: "2026-12-28",
+    });
+    expect(
+      mapYahooWaiverReadings({ league: { end_week: "x", end_date: "Dec 28" } }),
+    ).toEqual({});
+  });
+
   it("leaves out what Yahoo didn't send", () => {
     expect(mapYahooWaiverReadings({ settings: { uses_faab: 0 } })).toEqual({ usesFaab: false });
   });

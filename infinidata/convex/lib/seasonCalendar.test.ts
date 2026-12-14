@@ -7,6 +7,7 @@ import {
   eliminatedTeams,
   endOfEasternDay,
   nflWeekEndsAt,
+  platformSeasonEndsAt,
   suggestedOpening,
   teamMayBid,
   type PlayoffPicture,
@@ -123,5 +124,32 @@ describe("eliminatedTeams", () => {
 
   it("is nobody when the bracket has no teams yet", () => {
     expect(eliminatedTeams(picture("playoffs", [[game(null, null)]]), teams)).toEqual([]);
+  });
+});
+
+describe("platformSeasonEndsAt (story 279's default stop)", () => {
+  // The 2026 season's week 17 ends Tuesday Jan 5 2027, 3 AM ET (08:00 UTC),
+  // after its Monday Jan 4 game.
+  const week17Ends = Date.UTC(2027, 0, 5, 8);
+
+  it("ends with the platform's last week, playoffs included", () => {
+    expect(nflWeekEndsAt(2026, 17)).toBe(week17Ends);
+    expect(platformSeasonEndsAt(2026, 17, undefined)).toBe(week17Ends);
+  });
+
+  it("takes the later of the last week and the day after the last day", () => {
+    // Yahoo's last day is that week's Monday: the same end.
+    expect(platformSeasonEndsAt(2026, 17, "2027-01-04")).toBe(week17Ends);
+    expect(platformSeasonEndsAt(2026, undefined, "2027-01-04")).toBe(week17Ends);
+    // A last day after week 17 wins.
+    expect(platformSeasonEndsAt(2026, 17, "2027-01-11")).toBe(Date.UTC(2027, 0, 12, 8));
+    // A last week after the last day wins.
+    expect(platformSeasonEndsAt(2026, 18, "2027-01-04")).toBe(nflWeekEndsAt(2026, 18));
+  });
+
+  it("is no stop when the platform didn't say, or said something unreadable", () => {
+    expect(platformSeasonEndsAt(2026, undefined, undefined)).toBeUndefined();
+    expect(platformSeasonEndsAt(2026, 0, "not a date")).toBeUndefined();
+    expect(platformSeasonEndsAt(2026, 25, "2026-02-30")).toBeUndefined();
   });
 });

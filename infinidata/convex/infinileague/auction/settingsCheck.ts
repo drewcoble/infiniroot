@@ -10,6 +10,7 @@ import type { Doc } from "../../_generated/dataModel";
 import { requireSeasonParticipant } from "../../lib/access";
 import { readFaabMode } from "../../lib/faabLedger";
 import { syncedCleanlyWithin } from "../../lib/auctionClose";
+import { applyPlatformSeasonEnd } from "./calendar";
 import {
   checkSeasonWaiverSettings,
   countNeedsChange,
@@ -103,6 +104,7 @@ export const recordWaiverReadings = internalMutation({
       readings = { ...readings, maxTeamFaabLeft: existing.readings.maxTeamFaabLeft };
     }
     if (!existing) {
+      await applyPlatformSeasonEnd(ctx, args.seasonId, args.provider, readings);
       await ctx.db.insert("faPlatformWaiverSettings", {
         seasonId: args.seasonId,
         provider: args.provider,
@@ -111,6 +113,10 @@ export const recordWaiverReadings = internalMutation({
       });
       return;
     }
+    // The default season stop follows the platform's season end (story
+    // 279). Before the early return below: a commissioner who just went
+    // back to the default is caught up by the next read either way.
+    await applyPlatformSeasonEnd(ctx, args.seasonId, args.provider, readings);
     if (existing.provider === args.provider && sameReadings(existing.readings, readings)) return;
     // replace, not patch: a setting that's no longer readable has to go.
     await ctx.db.replace(existing._id, {

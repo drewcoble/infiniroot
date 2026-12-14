@@ -1402,10 +1402,20 @@ export default defineSchema({
     // When bidding stops: no run that would close after it starts, and
     // open runs are pulled in to close by it. Kind and week say how the
     // commissioner picked it (end of the regular season or the playoffs,
-    // as the last NFL week counted, or a date).
+    // as the last NFL week counted, a date, or "none": doesn't stop).
+    // No kind is the default (story 279): when the league's season ends on
+    // the platform, playoffs included. calendar.ts's
+    // applyPlatformSeasonEnd keeps biddingStopsAt in step with the
+    // platform's end as each sync reads it, and leaves it unset (no stop)
+    // until a read gives one.
     biddingStopsAt: v.optional(v.number()),
     biddingStopKind: v.optional(
-      v.union(v.literal("regularSeason"), v.literal("playoffs"), v.literal("date")),
+      v.union(
+        v.literal("regularSeason"),
+        v.literal("playoffs"),
+        v.literal("date"),
+        v.literal("none"),
+      ),
     ),
     biddingStopWeek: v.optional(v.number()),
     // Commissioner pause: no new runs start; open runs finish as scheduled.

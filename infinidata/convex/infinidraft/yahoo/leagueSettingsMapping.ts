@@ -305,11 +305,21 @@ export function mapYahooWaiverReadings(settingsNode: unknown): WaiverReadings {
   const waiverRule = readYahooString(settingsNode, "waiver_rule");
   const waiverTypeCode = readYahooString(settingsNode, "waiver_type");
   const postDraftPlayers = readYahooString(settingsNode, "post_draft_players");
+  // The league's last week and last day (league metadata, merged into the
+  // settings read) - for the default season stop (story 279).
+  const endWeekRaw = readYahooString(settingsNode, "end_week");
+  const seasonEndWeek =
+    endWeekRaw !== undefined && /^\d+$/.test(endWeekRaw) ? Number(endWeekRaw) : undefined;
+  const endDateRaw = readYahooString(settingsNode, "end_date");
+  const seasonEndDate =
+    endDateRaw !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(endDateRaw) ? endDateRaw : undefined;
   return {
     ...(usesFaab !== undefined ? { usesFaab: mapYahooWaiverType(settingsNode) === "faab" } : {}),
     ...(waiverDays !== undefined ? { waiverDays } : {}),
     ...(waiverRule !== undefined ? { waiverRule } : {}),
     ...(waiverTypeCode !== undefined ? { waiverTypeCode } : {}),
     ...(postDraftPlayers !== undefined ? { postDraftPlayers } : {}),
+    ...(seasonEndWeek !== undefined && seasonEndWeek > 0 ? { seasonEndWeek } : {}),
+    ...(seasonEndDate !== undefined ? { seasonEndDate } : {}),
   };
 }

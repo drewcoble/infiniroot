@@ -14,7 +14,9 @@ import {
 const TIME_ZONE = "America/New_York";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-type StopChoice = "regularSeason" | "playoffs" | "date" | "none";
+// "platform" is the default (story 279): when the league's season ends on
+// the platform, playoffs included.
+type StopChoice = "platform" | "regularSeason" | "playoffs" | "date" | "none";
 
 interface SeasonCalendarCardProps {
   seasonId: Id<"seasons">;
@@ -105,7 +107,7 @@ export function SeasonCalendarCard({ seasonId, isCommissioner, settings }: Seaso
   const [suggestions, setSuggestions] = useState<CalendarSuggestions | null>(null);
   const [openDate, setOpenDate] = useState("");
   const [openTime, setOpenTime] = useState("09:00");
-  const [stopChoice, setStopChoice] = useState<StopChoice>("none");
+  const [stopChoice, setStopChoice] = useState<StopChoice>("platform");
   const [stopDate, setStopDate] = useState("");
   const [eliminatedCanBid, setEliminatedCanBid] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -125,7 +127,7 @@ export function SeasonCalendarCard({ seasonId, isCommissioner, settings }: Seaso
     } else {
       setOpenDate("");
     }
-    setStopChoice(savedStopsAt === undefined ? "none" : (savedStopKind ?? "date"));
+    setStopChoice(savedStopKind ?? "platform");
     setStopDate(
       savedStopKind === "date" && savedStopsAt !== undefined ? easternParts(savedStopsAt).date : "",
     );
@@ -171,12 +173,32 @@ export function SeasonCalendarCard({ seasonId, isCommissioner, settings }: Seaso
       ? settings.biddingStopWeek
       : (suggestions?.lastWeek ?? 17);
 
+  const followsPlatform = settings.biddingStopKind === undefined;
+  // The default's label names the week when it's known: Yahoo's last week
+  // as read just now, or the saved stop.
+  let platformDetail = "";
+  if (suggestions?.source === "yahoo") platformDetail = ` (week ${suggestions.lastWeek})`;
+  else if (followsPlatform && stopsAt !== undefined) platformDetail = ` (${formatWhen(stopsAt)})`;
   const stopOptions = [
+    {
+      value: "platform",
+      label: `When the league's season ends, playoffs included${platformDetail}`,
+    },
     { value: "regularSeason", label: `End of the regular season (week ${regularWeek})` },
-    { value: "playoffs", label: `End of the playoffs (week ${lastWeek})` },
+    // Kept for leagues that saved it before story 279; the default above
+    // follows the platform's last week instead.
+    ...(settings.biddingStopKind === "playoffs"
+      ? [{ value: "playoffs", label: `End of the playoffs (week ${lastWeek})` }]
+      : []),
     { value: "date", label: "On a date I choose" },
     { value: "none", label: "Doesn't stop" },
   ];
+
+  // What managers see for the stop.
+  let stopsLabel: string;
+  if (stopsAt !== undefined) stopsLabel = formatWhen(stopsAt);
+  else if (followsPlatform) stopsLabel = "when the league's season ends, playoffs included";
+  else stopsLabel = "doesn't stop";
 
   // Warn when the first run after the opening would close within a day.
   let shortFirstRun: number | null = null;
@@ -191,8 +213,9 @@ export function SeasonCalendarCard({ seasonId, isCommissioner, settings }: Seaso
   async function handleSave() {
     setError(null);
     setSaved(false);
-    let stop: SeasonCalendarStop = { kind: "none" };
-    if (stopChoice === "regularSeason") stop = { kind: "regularSeason", week: regularWeek };
+    let stop: SeasonCalendarStop = { kind: "platform" };
+    if (stopChoice === "none") stop = { kind: "none" };
+    else if (stopChoice === "regularSeason") stop = { kind: "regularSeason", week: regularWeek };
     else if (stopChoice === "playoffs") stop = { kind: "playoffs", week: lastWeek };
     else if (stopChoice === "date") {
       if (!stopDate) {
@@ -237,7 +260,7 @@ export function SeasonCalendarCard({ seasonId, isCommissioner, settings }: Seaso
             <Text size="sm">
               Opens: {opensAt !== undefined ? formatWhen(opensAt) : "as soon as the auction is on"}
             </Text>
-            <Text size="sm">Stops: {stopsAt !== undefined ? formatWhen(stopsAt) : "doesn't stop"}</Text>
+            <Text size="sm">Stops: {stopsLabel}</Text>
             <Text size="sm">
               {settings.eliminatedTeamsCanBid === false
                 ? "Teams out of the playoffs can't bid."
@@ -299,6 +322,17 @@ export function SeasonCalendarCard({ seasonId, isCommissioner, settings }: Seaso
                 value={stopDate}
                 onChange={(e) => setStopDate(e.currentTarget.value)}
               />
+            )}
+            {stopChoice === "regularSeason" && (
+              <Text size="xs" c="dimmed">
+                Managers won&apos;t be able to bid on waiver players during the fantasy playoffs.
+              </Text>
+            )}
+            {stopChoice === "platform" && followsPlatform && stopsAt === undefined && (
+              <Text size="xs" c="dimmed">
+                InfiniFaab hasn&apos;t read the season&apos;s end from the platform yet. Until it
+                does, bidding doesn&apos;t stop.
+              </Text>
             )}
             <Text size="xs" c="dimmed">
               No run starts if it would close after the stop. A run that&apos;s open when the stop
