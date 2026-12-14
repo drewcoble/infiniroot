@@ -25,8 +25,12 @@ export interface FaabLedgerRow {
   playerName: string | null;
   cycleType: CycleType | null;
   note: string | null;
-  // Mirrored leagues: whether the platform's spent shows this award yet.
+  // Mirrored leagues: whether the platform's spent shows this award yet -
+  // or, for a voided win, its refund.
   platformStatus: "pending" | "settled" | null;
+  // Story 97: an award the commissioner voided (its "awardVoid" entry
+  // gives the price back).
+  voided: boolean;
   // A FAAB trade (faabTrades.ts): the other team in it - traded to when the
   // amount is negative, from when it's positive.
   counterpartyTeamName: string | null;
@@ -68,6 +72,11 @@ export const getFaabLedger = query({
 
     const mode = await readFaabMode(ctx, args.seasonId);
     const entries = await listTeamLedger(ctx, args.seasonId, teamId);
+    const voidedIds = new Set(
+      entries.flatMap((entry) =>
+        entry.kind === "awardVoid" && entry.reversesEntryId ? [entry.reversesEntryId] : [],
+      ),
+    );
     const fpids = [
       ...new Set(entries.flatMap((entry) => (entry.fpid !== undefined ? [entry.fpid] : []))),
     ];
@@ -116,7 +125,9 @@ export const getFaabLedger = query({
               : null,
           cycleType: entry.cycleType ?? null,
           note: entry.note ?? null,
-          platformStatus: entry.platformStatus ?? null,
+          platformStatus:
+            entry.platformStatus === "voided" ? null : (entry.platformStatus ?? null),
+          voided: voidedIds.has(entry._id),
           counterpartyTeamName:
             entry.counterpartyTeamId !== undefined
               ? (teamNameById.get(entry.counterpartyTeamId) ?? "Removed team")
@@ -130,13 +141,16 @@ export const getFaabLedger = query({
 // Commissioner-only: adds or takes away FAAB from one team's InfiniFaab
 // balance, with a note the team sees in its ledger. Can't take a team below
 // $0 remaining. Checked against the ledger number only - never against the
-// team's open bids, which would hint at its maxes.
+// team's open bids, which would hint at its maxes. Recorded as a correction
+// (story 97, corrections.ts) - in that run's history when made from a run
+// on the Results tab (cycleId).
 export const adjustFaab = mutation({
   args: {
     seasonId: v.id("seasons"),
     teamId: v.id("seasonTeams"),
     amount: v.number(),
     note: v.string(),
+    cycleId: v.optional(v.id("faAuctionCycles")),
   },
   handler: async (ctx, args): Promise<void> => {
     const { season } = await requireSeasonOwner(ctx, args.seasonId);
@@ -158,6 +172,12 @@ export const adjustFaab = mutation({
     if (!team || team.seasonId !== args.seasonId) {
       throw new Error("Team not found.");
     }
+    if (args.cycleId !== undefined) {
+      const cycle = await ctx.db.get(args.cycleId);
+      if (!cycle || cycle.seasonId !== args.seasonId) {
+        throw new Error("Run not found.");
+      }
+    }
 
     const remaining = computeRemainingFaab({
       mode: await readFaabMode(ctx, args.seasonId),
@@ -169,14 +189,27 @@ export const adjustFaab = mutation({
       throw new Error(`${team.name} has $${remaining} left - it can't go below $0.`);
     }
 
-    await ctx.db.insert("faAuctionLedger", {
+    const now = Date.now();
+    const ledgerEntryId = await ctx.db.insert("faAuctionLedger", {
       seasonId: args.seasonId,
       teamId: args.teamId,
       kind: "adjustment",
       amount: args.amount,
-      createdAt: Date.now(),
+      createdAt: now,
       note,
       createdByUserId: userId,
+      ...(args.cycleId !== undefined ? { cycleId: args.cycleId } : {}),
+    });
+    await ctx.db.insert("faAuctionCorrections", {
+      seasonId: args.seasonId,
+      ...(args.cycleId !== undefined ? { cycleId: args.cycleId } : {}),
+      kind: "faabAdjustment",
+      teamId: args.teamId,
+      amount: args.amount,
+      note,
+      ledgerEntryId,
+      createdByUserId: userId,
+      createdAt: now,
     });
   },
 });

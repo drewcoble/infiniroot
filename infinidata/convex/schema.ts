@@ -9,6 +9,11 @@ import { draftTypeValidator } from "./draftType";
 import { leagueTypeValidator } from "./leagueType";
 import { leagueShapeFieldsValidator } from "./lib/leagueShape";
 import { waiverProviderValidator, waiverReadingsValidator } from "./lib/waiverSettingsCheck";
+import {
+  alertChannelValidator,
+  alertKindValidator,
+  alertLinkValidator,
+} from "./lib/alertKinds";
 
 // Shared by seasons/drafts below.
 const rosterSlotsValidator = v.object({
@@ -1697,6 +1702,13 @@ export default defineSchema({
     // InfiniFaab's run ended.
     resolvedFinishBy: v.optional(v.number()),
     resolvedClearedEarly: v.optional(v.boolean()),
+    // Story 97: the commissioner voided this win after close
+    // (corrections.ts). resolvedWinnerTeamId is cleared, so nothing treats
+    // the player as won any more; resolvedVoidedTeamId keeps the team that
+    // had won, and resolvedPrice stays for the record. No one gets the
+    // player - never the runner-up - and he moves to the next run.
+    resolvedVoidedTeamId: v.optional(v.id("seasonTeams")),
+    resolvedVoidedAt: v.optional(v.number()),
   })
     .index("by_cycle_fpid", ["cycleId", "fpid"]),
 
@@ -1727,12 +1739,26 @@ export default defineSchema({
   // - "adjustment": a commissioner change to the balance, with a note.
   // - "trade": FAAB traded between teams - reserved for the trades story,
   //   nothing writes it yet. The math already counts it.
+  // - "awardVoid" (story 97): the commissioner voided a win. +price, for
+  //   the same team, fpid and run as the award it reverses
+  //   (reversesEntryId), so the win costs nothing. Voiding an award still
+  //   pending on the platform marks that award "voided" (it never reaches
+  //   the platform now) and the void itself never counts while mirrored.
+  //   Voiding an award the platform already charged makes the void
+  //   "pending": it counts while mirrored until a sync shows the platform's
+  //   spent come down by its amount (the commissioner refunds it there),
+  //   then "settled".
   // by_season_team serves a team's balance and history (oldest first, by
   // _creationTime) and, by its seasonId prefix, the whole league's.
   faAuctionLedger: defineTable({
     seasonId: v.id("seasons"),
     teamId: v.id("seasonTeams"),
-    kind: v.union(v.literal("award"), v.literal("adjustment"), v.literal("trade")),
+    kind: v.union(
+      v.literal("award"),
+      v.literal("adjustment"),
+      v.literal("trade"),
+      v.literal("awardVoid"),
+    ),
     amount: v.number(),
     createdAt: v.number(),
     fpid: v.optional(v.number()),
@@ -1745,10 +1771,14 @@ export default defineSchema({
         v.literal("manual"),
       ),
     ),
-    platformStatus: v.optional(v.union(v.literal("pending"), v.literal("settled"))),
+    platformStatus: v.optional(
+      v.union(v.literal("pending"), v.literal("settled"), v.literal("voided")),
+    ),
     settledAt: v.optional(v.number()),
     note: v.optional(v.string()),
     createdByUserId: v.optional(v.id("users")),
+    // "awardVoid" only: the award it reverses.
+    reversesEntryId: v.optional(v.id("faAuctionLedger")),
     // kind "trade": the trade this side belongs to and the other team in it.
     tradeId: v.optional(v.id("faAuctionFaabTrades")),
     counterpartyTeamId: v.optional(v.id("seasonTeams")),
@@ -1758,6 +1788,33 @@ export default defineSchema({
     // just the last few days' awards, not the whole season.
     .index("by_season_team_created", ["seasonId", "teamId", "createdAt"]),
 
+  // Story 97: every commissioner correction to results, for each run's
+  // history (who and when) and the commissioner report (stories 94/95).
+  // Written only by corrections.ts and ledger.ts's adjustFaab, never
+  // edited. cycleId is the run it belongs to - a void's run, or the run an
+  // adjustment was made from on the Results tab (absent for an adjustment
+  // made from the ledger). Holds prices paid and FAAB amounts only - never
+  // a max bid or a drop list.
+  // - "voidAward": teamId lost its win on fpid at `amount` (the price);
+  //   movedToCycleId / movedToRunDate: the run the player went into
+  //   (absent when he was already in an open run, or there was none).
+  // - "faabAdjustment": `amount` added to (or taken from) teamId's FAAB.
+  faAuctionCorrections: defineTable({
+    seasonId: v.id("seasons"),
+    cycleId: v.optional(v.id("faAuctionCycles")),
+    kind: v.union(v.literal("voidAward"), v.literal("faabAdjustment")),
+    teamId: v.id("seasonTeams"),
+    fpid: v.optional(v.number()),
+    amount: v.number(),
+    note: v.string(),
+    // The ledger entry it wrote - absent only for a void of a win from
+    // before the ledger existed, which had no award to reverse.
+    ledgerEntryId: v.optional(v.id("faAuctionLedger")),
+    movedToCycleId: v.optional(v.id("faAuctionCycles")),
+    movedToRunDate: v.optional(v.string()),
+    createdByUserId: v.id("users"),
+    createdAt: v.number(),
+  }).index("by_season_cycle", ["seasonId", "cycleId"]),
   // FAAB one team traded to another, recorded by the commissioner
   // (infinileague/auction/faabTrades.ts's recordFaabTrade) - one row per
   // trade, for the commissioner report. Each side also gets a "trade"
@@ -1878,6 +1935,46 @@ export default defineSchema({
     transactionId: v.string(),
     processedAt: v.number(),
   }).index("by_season_transaction", ["seasonId", "transactionId"]),
+
+  // One InfiniFaab alert for one user (story 106, convex/infinileague/
+  // auction/alerts.ts): outbid, an invalid bid, a run closing soon, run
+  // results, and the commissioner's run report, moves not done on the
+  // platform and waiver dates to extend. Written by scheduled jobs, never
+  // inside a bid's own transaction. title/body are written once, in the
+  // league's time zone, so the same text can go out by email later
+  // (channel). key de-duplicates: the same event never alerts a user twice
+  // (an unread outbid alert on a player is updated instead). readAt absent =
+  // unread. Deleted after ALERT_RETENTION_MS (purgeOldAlerts).
+  faAlerts: defineTable({
+    userId: v.id("users"),
+    seasonId: v.id("seasons"),
+    kind: alertKindValidator,
+    channel: alertChannelValidator,
+    title: v.string(),
+    body: v.string(),
+    // Shown as a banner while the app is open (outbid, invalid bid).
+    urgent: v.boolean(),
+    link: alertLinkValidator,
+    key: v.string(),
+    createdAt: v.number(),
+    readAt: v.optional(v.number()),
+  })
+    // Unread count and the banner: unread only, newest first.
+    .index("by_user_read_created", ["userId", "readAt", "createdAt"])
+    // The alerts list: newest first.
+    .index("by_user_created", ["userId", "createdAt"])
+    .index("by_user_key_read", ["userId", "key", "readAt"])
+    // Retention.
+    .index("by_created", ["createdAt"]),
+
+  // One row per user who turned an alert kind off (story 106) - no row
+  // means every kind is on. Per channel, so email (story 117) gets its own
+  // choices.
+  faAlertPrefs: defineTable({
+    userId: v.id("users"),
+    off: v.array(v.object({ kind: alertKindValidator, channel: alertChannelValidator })),
+    updatedAt: v.number(),
+  }).index("by_user", ["userId"]),
 
   // One row per (season, NFL week) a power-rankings computation has been
   // run for - just the resulting rank order, not the points themselves

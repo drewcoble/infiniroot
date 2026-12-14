@@ -1,6 +1,7 @@
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { internal } from "../_generated/api";
+import { scheduleClosingSoonAlert } from "./alerts";
 
 /**
  * How an InfiniFaab cycle close is scheduled and whether its rosters count
@@ -72,6 +73,8 @@ export async function scheduleCycleClose(
   cycleId: Id<"faAuctionCycles">,
   at: number,
 ): Promise<Id<"_scheduled_functions">> {
+  // The run's closing-soon alerts (story 106), an hour before.
+  await scheduleClosingSoonAlert(ctx, cycleId, at);
   return await ctx.scheduler.runAt(
     at,
     internal.infinileague.auction.platformSync.closeCycleWithSync,

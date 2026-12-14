@@ -34,7 +34,10 @@ async function linkSeason(a: Auction, link: { yahoo?: boolean; sleeper?: boolean
 
 // Sleeper's league API as the sync reads it: team C (roster 3) now has
 // player 1. Anything else is a 404.
-function stubSleeper(rosters: Record<string, string[]>) {
+function stubSleeper(
+  rosters: Record<string, string[]>,
+  leagueSettings: Record<string, unknown> = { waiver_type: 2 },
+) {
   const json = (body: unknown) =>
     new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
   const fetchMock = vi.fn(async (input: string | URL | Request) => {
@@ -50,7 +53,7 @@ function stubSleeper(rosters: Record<string, string[]>) {
       );
     }
     if (url.endsWith("/league/L1/users")) return json([]);
-    if (url.endsWith("/league/L1")) return json({ settings: { waiver_type: 2 } });
+    if (url.endsWith("/league/L1")) return json({ settings: leagueSettings });
     return new Response("not found", { status: 404, statusText: "Not Found" });
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -275,6 +278,49 @@ describe("scheduled sync", () => {
     expect(healed?.failingSince).toBeUndefined();
     expect(healed?.lastError).toBeUndefined();
     expect(healed?.lastSyncedAt).toEqual(about(Date.now()));
+  });
+
+  // Story 208: the settings check's write is on the side - it can't fail
+  // the roster sync (and so the close's "rosters confirmed").
+  it("records the roster sync as ok when the waiver settings write fails", async () => {
+    const a = await setupAuction({ weeklyMinutes: null, settings: { enabled: true } });
+    await linkSeason(a, { sleeper: true });
+    // Two settings rows for one season make the write's unique() read throw.
+    await a.t.run(async (ctx) => {
+      for (let i = 0; i < 2; i += 1) {
+        await ctx.db.insert("faPlatformWaiverSettings", {
+          seasonId: a.seasonId,
+          provider: "sleeper",
+          readings: { usesFaab: false },
+          readAt: 1,
+        });
+      }
+    });
+    stubSleeper({ "1": ["7"], "2": [], "3": [] });
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await a.t.action(internal.infinileague.auction.platformSync.syncAuctionSeason, {
+      seasonId: a.seasonId,
+      reason: "scheduled",
+    });
+
+    const row = await syncRow(a);
+    expect(row?.lastSyncedAt).toEqual(about(Date.now()));
+    expect(row?.failingSince).toBeUndefined();
+    expect(row?.lastError).toBeUndefined();
+    const rostered = await a.t.run(async (ctx) =>
+      ctx.db
+        .query("rosterPlayers")
+        .withIndex("by_team", (q) => q.eq("teamId", a.teams.A!))
+        .collect(),
+    );
+    expect(rostered.map((r) => r.fpid)).toEqual([7]);
+    const jobs = await a.t.run(async (ctx) => ctx.db.query("faAuctionJobHealth").collect());
+    const rosterJob = jobs.find((job) => job.job === "rosterSync");
+    expect(rosterJob?.lastSuccessAt).toEqual(about(Date.now()));
+    expect(rosterJob?.failingSince).toBeUndefined();
+    expect(errors).toHaveBeenCalledWith(expect.stringContaining("waiver settings write failed"));
+    errors.mockRestore();
   });
 
   it("a Yahoo reconnect syncs the owner's auction leagues", async () => {

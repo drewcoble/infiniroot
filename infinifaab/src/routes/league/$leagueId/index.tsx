@@ -1,6 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { useState } from "react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import type { GenericId as Id } from "convex/values";
-import { Center, Loader, Stack, Text } from "@mantine/core";
+import { Anchor, Center, Loader, Stack, Text } from "@mantine/core";
 import glass from "@shared/glass/GlassMatchupCard.module.css";
 import { pillStyle, rankPillStyle } from "@shared/glass/pills";
 import { useAuctionDashboard } from "@shared-core/useAuctionDashboard";
@@ -8,9 +9,20 @@ import { useMyParticipation } from "@shared-core/useMyParticipation";
 import { FaabLedgerCard } from "../../../components/FaabLedgerCard";
 import { PlatformSyncNotice } from "../../../components/PlatformSyncNotice";
 import { AuctionJobsNotice } from "../../../components/AuctionJobsNotice";
+import { HowInfiniFaabWorksModal, WelcomeCard } from "../../../components/HowInfiniFaabWorks";
+
+// ?welcome=1 is set by the invite page (routes/join/$token.tsx) on a
+// manager's first join, so the Dashboard opens with the how-it-works card.
+interface DashboardSearch {
+  welcome?: boolean;
+}
 
 export const Route = createFileRoute("/league/$leagueId/")({
   component: DashboardTab,
+  validateSearch: (search: Record<string, unknown>): DashboardSearch =>
+    search.welcome === true || search.welcome === 1 || search.welcome === "1"
+      ? { welcome: true }
+      : {},
 });
 
 // FAAB standings as glass team rows: rank chip, team name | FAAB left, and
@@ -23,8 +35,20 @@ function DashboardTab() {
   const { leagueId } = Route.useParams();
   const seasonId = leagueId as Id<"seasons">;
 
+  const { welcome } = Route.useSearch();
+  const navigate = useNavigate();
+  const [howOpen, setHowOpen] = useState(false);
+
   const rows = useAuctionDashboard(seasonId);
   const participation = useMyParticipation(seasonId);
+
+  const dismissWelcome = () =>
+    void navigate({
+      to: "/league/$leagueId",
+      params: { leagueId },
+      search: {},
+      replace: true,
+    });
 
   if (rows === undefined || participation === undefined) {
     return (
@@ -44,6 +68,7 @@ function DashboardTab() {
 
   return (
     <Stack gap="lg">
+      {welcome && <WelcomeCard seasonId={seasonId} onDismiss={dismissWelcome} />}
       {participation.isCommissioner && <PlatformSyncNotice seasonId={seasonId} />}
       {participation.isCommissioner && <AuctionJobsNotice seasonId={seasonId} />}
       <Stack gap={8}>
@@ -79,6 +104,20 @@ function DashboardTab() {
         seasonId={seasonId}
         isCommissioner={participation.isCommissioner}
         teams={participation.teams}
+      />
+      <Anchor
+        component="button"
+        type="button"
+        size="sm"
+        onClick={() => setHowOpen(true)}
+        style={{ alignSelf: "center" }}
+      >
+        How InfiniFaab works
+      </Anchor>
+      <HowInfiniFaabWorksModal
+        seasonId={seasonId}
+        opened={howOpen}
+        onClose={() => setHowOpen(false)}
       />
     </Stack>
   );

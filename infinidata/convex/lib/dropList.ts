@@ -1,5 +1,6 @@
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
+import { scheduleInvalidBidAlert } from "./alerts";
 
 /**
  * The ordered drop list and the roster limit on bids (Shortcut #93).
@@ -103,7 +104,10 @@ export async function loadDropContext(
       .query("faAuctionState")
       .withIndex("by_cycle_fpid", (q) => q.eq("cycleId", cycleId).eq("fpid", fpid))
       .unique();
-    if (result?.resolvedOpenSpot) pendingOpenSpots++;
+    // A win the commissioner voided (story 97) no longer holds a spot.
+    if (result?.resolvedOpenSpot && result.resolvedWinnerTeamId === entry.teamId) {
+      pendingOpenSpots++;
+    }
   }
 
   return {
@@ -236,6 +240,8 @@ export async function revalidateTeamDrops(
     const short = shortIds.has(bid._id);
     if (short && bid.shortDropAt === undefined) {
       await ctx.db.patch(bid._id, { shortDropAt: now });
+      // The invalid-bid alert (story 106), right away.
+      await scheduleInvalidBidAlert(ctx, bid._id);
     } else if (!short && bid.shortDropAt !== undefined) {
       await ctx.db.patch(bid._id, { shortDropAt: undefined });
     }

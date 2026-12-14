@@ -4,6 +4,7 @@ import type { GenericId as Id } from "convex/values";
 import {
   Alert,
   Anchor,
+  Badge,
   Button,
   Card,
   Center,
@@ -17,7 +18,7 @@ import {
   Text,
   Title,
 } from "@mantine/core";
-import { Check, Copy } from "lucide-react";
+import { Check, Copy, Share2 } from "lucide-react";
 import { EditableNumberStepper } from "@shared/NumberStepper";
 import { getErrorMessage } from "@shared/errors";
 import { FaabTradesSettingCard } from "../../../components/FaabTradesSettingCard";
@@ -433,6 +434,12 @@ function SettingsTab() {
               Send each team's real owner their own link - anyone who redeems it
               can bid for that team.
             </Text>
+            {invites !== undefined && invites.length > 0 && (
+              <Text size="sm">
+                {invites.filter((row) => row.members.length > 0).length} of {invites.length}{" "}
+                teams joined
+              </Text>
+            )}
             {invites === undefined ? (
               <Center py="md">
                 <Loader size="sm" />
@@ -475,6 +482,10 @@ interface InviteRowProps {
 function InviteRow({ row, onGenerate, onRevoke, onRemoveMember }: InviteRowProps) {
   const joinUrl = row.token ? `${window.location.origin}/join/${row.token}` : null;
   const [copied, setCopied] = useState(false);
+  // Phones get the system share sheet, to resend the link by text or any
+  // app (story 109); desktop browsers without it keep Copy link.
+  const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
+  const joined = row.members.length > 0;
 
   const handleCopy = async () => {
     if (!joinUrl) return;
@@ -485,15 +496,48 @@ function InviteRow({ row, onGenerate, onRevoke, onRemoveMember }: InviteRowProps
     }
   };
 
+  const handleShare = async () => {
+    if (!joinUrl) return;
+    try {
+      await navigator.share({
+        title: "InfiniFaab invite",
+        text: `Join ${row.teamName} on InfiniFaab`,
+        url: joinUrl,
+      });
+    } catch {
+      // Closed the share sheet - nothing to do.
+    }
+  };
+
   return (
     <Card padding="xs" radius="md">
       <Stack gap={6}>
-        <Group justify="space-between" wrap="nowrap">
-          <Text size="sm" fw={500} truncate>
-            {row.teamName}
-          </Text>
+        {/* Wraps on a phone, so the buttons drop under the team name. */}
+        <Group justify="space-between" wrap="wrap" gap={6}>
+          <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
+            <Text size="sm" fw={500} truncate>
+              {row.teamName}
+            </Text>
+            <Badge
+              size="sm"
+              variant="light"
+              color={joined ? "green" : joinUrl ? "yellow" : "gray"}
+            >
+              {joined ? "Joined" : joinUrl ? "Not joined" : "No link"}
+            </Badge>
+          </Group>
           {joinUrl ? (
             <Group gap={6} wrap="nowrap">
+              {canShare && (
+                <Button
+                  size="xs"
+                  variant="light"
+                  leftSection={<Share2 size={14} />}
+                  onClick={() => void handleShare()}
+                >
+                  Share
+                </Button>
+              )}
               <Button
                 size="xs"
                 variant="light"
@@ -527,7 +571,7 @@ function InviteRow({ row, onGenerate, onRevoke, onRemoveMember }: InviteRowProps
             {row.members.map((member) => (
               <Group key={member.userId} justify="space-between" wrap="nowrap">
                 <Text size="xs" c="dimmed" truncate>
-                  {member.name ?? "Unnamed user"}
+                  {member.name ?? "Unnamed user"} - joined {formatJoinedDate(member.joinedAt)}
                 </Text>
                 <Button
                   size="compact-xs"
@@ -544,4 +588,9 @@ function InviteRow({ row, onGenerate, onRevoke, onRemoveMember }: InviteRowProps
       </Stack>
     </Card>
   );
+}
+
+// "Dec 14" - when a manager joined from their link.
+function formatJoinedDate(at: number): string {
+  return new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }

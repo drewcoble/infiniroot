@@ -7,7 +7,7 @@ export interface TeamInviteRow {
   teamId: string;
   teamName: string;
   token: string | null;
-  members: Array<{ userId: string; name: string | null }>;
+  members: Array<{ userId: string; name: string | null; joinedAt: number }>;
 }
 
 // Commissioner-only board of which teams have been invited/joined -

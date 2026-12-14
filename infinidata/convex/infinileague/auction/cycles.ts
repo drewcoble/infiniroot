@@ -5,6 +5,7 @@ import {
   mutation,
   query,
   MutationCtx,
+  QueryCtx,
 } from "../../_generated/server";
 import { internal } from "../../_generated/api";
 import type { Doc, Id } from "../../_generated/dataModel";
@@ -29,7 +30,9 @@ import {
   scheduleWaiverSettingsCheck,
 } from "../../lib/auctionClose";
 import { errorMessage, recordJobResult, type JobResult } from "./jobHealth";
+import { scheduleRunClosedAlerts } from "../../lib/alerts";
 import { moveFinishBy, nextYahooWeeklyRun, timingPlatformFor } from "../../lib/platformTiming";
+import { listVisibleCorrections, type CorrectionRow } from "../../lib/auctionCorrections";
 import { canStartRun } from "../../lib/seasonCalendar";
 
 // How late ensureAuctionCycles lets a cycle's own close job be before it
@@ -38,20 +41,25 @@ import { canStartRun } from "../../lib/seasonCalendar";
 // past closesAt; closing it inline sooner would skip that sync.
 const MISSED_CLOSE_GRACE_MS = 10 * 60 * 1000;
 
-// Where wins that failed at close send their players: the next day's run,
+// The run a player whose win fell through goes into: the next day's run,
 // or the open weekly run when that day is the weekly run's own day (there's
-// no daily run then). Locked there with carriedOver, so a waiver sync can
-// take each back out if the platform turns him into a free agent. Null when
-// there's nowhere to put them (no settings row, or no open weekly run).
-// Every failed win in one close goes to the same run, so the run is found
-// once, not once per player.
-async function carryFailedWins(
-  ctx: MutationCtx,
+// no daily run then). Used for wins that failed at close and for wins the
+// commissioner voided (story 97 - corrections.ts). Reads only, so the
+// void's review step can show it: `cycleId` is the run when it's already
+// open (the weekly run, or that day's daily run), and null for a daily run
+// not created yet. Null overall when there's nowhere to put him (no
+// settings row, no open weekly run, or bidding paused or stopped for the
+// season - story 120).
+export async function planNextRun(
+  ctx: QueryCtx,
   seasonId: Id<"seasons">,
-  fpids: number[],
   now: number,
-): Promise<{ cycleId: Id<"faAuctionCycles">; runDate: string } | null> {
-  if (fpids.length === 0) return null;
+): Promise<{
+  type: "daily" | "weekly";
+  runDate: string;
+  runAt: number;
+  cycleId: Id<"faAuctionCycles"> | null;
+} | null> {
   const settings = await ctx.db
     .query("faAuctionSettings")
     .withIndex("by_season", (q) => q.eq("seasonId", seasonId))
@@ -64,7 +72,6 @@ async function carryFailedWins(
     settings.closeMinute,
     settings.timeZone,
   );
-  let cycleId: Id<"faAuctionCycles">;
   if (run.weekday === settings.closeWeekday) {
     // The open weekly run already passed the calendar's checks when it
     // started (story 120).
@@ -75,17 +82,61 @@ async function carryFailedWins(
       )
       .first();
     if (!weekly) return null;
-    cycleId = weekly._id;
-  } else {
-    // Story 120: no new daily run while paused, or one closing after the
-    // stop - the player goes back to the pool instead.
-    if (!canStartRun(settings, now, run.runAt)) return null;
-    cycleId = await getOrCreateDailyCycle(ctx, seasonId, run.runDate, run.runAt);
+    return { type: "weekly", runDate: run.runDate, runAt: weekly.closesAt, cycleId: weekly._id };
   }
+  // Story 120: no daily run while paused, or one closing after the stop -
+  // the player goes back to the pool instead.
+  if (!canStartRun(settings, now, run.runAt)) return null;
+  const openDaily = await ctx.db
+    .query("faAuctionCycles")
+    .withIndex("by_season_type_status", (q) =>
+      q.eq("seasonId", seasonId).eq("type", "daily").eq("status", "open"),
+    )
+    .collect();
+  const existing = openDaily.find((cycle) => cycle.runDate === run.runDate);
+  return {
+    type: "daily",
+    runDate: run.runDate,
+    runAt: existing?.closesAt ?? run.runAt,
+    cycleId: existing?._id ?? null,
+  };
+}
+
+// planNextRun's run, creating that day's daily run when it isn't open yet.
+export async function nextRunForMovedPlayers(
+  ctx: MutationCtx,
+  seasonId: Id<"seasons">,
+  now: number,
+): Promise<{ cycleId: Id<"faAuctionCycles">; runDate: string } | null> {
+  const plan = await planNextRun(ctx, seasonId, now);
+  if (!plan) return null;
+  const cycleId =
+    plan.cycleId ?? (await getOrCreateDailyCycle(ctx, seasonId, plan.runDate, plan.runAt));
+  return { cycleId, runDate: plan.runDate };
+}
+
+// Where wins that failed at close send their players (nextRunForMovedPlayers),
+// locked there with carriedOver, so a waiver sync can take each back out if
+// the platform turns him into a free agent. Every failed win in one close
+// goes to the same run, so the run is found once, not once per player.
+async function carryFailedWins(
+  ctx: MutationCtx,
+  seasonId: Id<"seasons">,
+  fpids: number[],
+  now: number,
+): Promise<{ cycleId: Id<"faAuctionCycles">; runDate: string } | null> {
+  if (fpids.length === 0) return null;
+  const target = await nextRunForMovedPlayers(ctx, seasonId, now);
+  if (!target) return null;
   for (const fpid of fpids) {
-    await ctx.db.insert("faAuctionFpidCycles", { seasonId, fpid, cycleId, carriedOver: true });
+    await ctx.db.insert("faAuctionFpidCycles", {
+      seasonId,
+      fpid,
+      cycleId: target.cycleId,
+      carriedOver: true,
+    });
   }
-  return { cycleId, runDate: run.runDate };
+  return target;
 }
 
 // Freezes resolved*  on every faAuctionState row in the cycle, writes each
@@ -363,6 +414,10 @@ export async function closeCycleHandler(
   // Story 112: this league's closes are working (a failure is recorded by
   // the action that ran the close - this transaction keeps nothing then).
   await recordJobResult(ctx, { seasonId: season._id, job: "close", ok: true, cycleId }, now);
+
+  // Story 106: results for every team that bid and the commissioner's
+  // alerts, written by their own job after this close commits.
+  await scheduleRunClosedAlerts(ctx, cycleId);
 }
 
 // What platformSync.ts's closeCycleWithSync runs once the platform sync
@@ -737,6 +792,11 @@ export interface AuctionResultRow {
   // Commissioner only (null for everyone else): when this win has to be
   // applied on the platform - the player clears waivers there then.
   finishBy: number | null;
+  // Story 97: the commissioner voided this win - the team that had won it
+  // (price keeps what it was) and when. No one gets the player; the run's
+  // history (listRunReports' corrections) says who, why and where he went.
+  voidedTeamName: string | null;
+  voidedAt: number | null;
 }
 
 // Resolved cycles' results, newest cycle first - infinifaab's Results tab.
@@ -769,7 +829,7 @@ export const listResults = query({
             ? await ctx.db.get(state.resolvedWinnerTeamId)
             : null;
         const dropPlayer =
-          state.resolvedDropFpid !== undefined
+          state.resolvedDropFpid !== undefined && state.resolvedVoidedTeamId === undefined
             ? await ctx.db
                 .query("players")
                 .withIndex("by_fpid", (q) => q.eq("fpid", state.resolvedDropFpid!))
@@ -779,6 +839,11 @@ export const listResults = query({
           state.resolvedFailedTeamId !== undefined
             ? await ctx.db.get(state.resolvedFailedTeamId)
             : null;
+        const voidedTeam =
+          state.resolvedVoidedTeamId !== undefined
+            ? await ctx.db.get(state.resolvedVoidedTeamId)
+            : null;
+        const voided = state.resolvedVoidedTeamId !== undefined;
         rows.push({
           cycleId: cycle._id,
           closesAt: cycle.closesAt,
@@ -798,14 +863,16 @@ export const listResults = query({
                     : "outbid",
           waiverPosition: state.resolvedWaiverPosition ?? null,
           dropPlayerName:
-            state.resolvedDropFpid !== undefined
+            state.resolvedDropFpid !== undefined && !voided
               ? (dropPlayer?.name ?? `Player #${state.resolvedDropFpid}`)
               : null,
-          usedOpenSpot: state.resolvedOpenSpot ?? false,
+          usedOpenSpot: !voided && (state.resolvedOpenSpot ?? false),
           failedTeamName: failedTeam?.name ?? null,
           failure: state.resolvedFailure ?? null,
           clearedEarly: state.resolvedClearedEarly ?? false,
-          finishBy: isCommissioner ? (state.resolvedFinishBy ?? null) : null,
+          finishBy: isCommissioner && !voided ? (state.resolvedFinishBy ?? null) : null,
+          voidedTeamName: voided ? (voidedTeam?.name ?? "Removed team") : null,
+          voidedAt: state.resolvedVoidedAt ?? null,
         });
       }
     }
@@ -830,6 +897,10 @@ export interface AuctionRunReport {
   // first win has to be applied on the platform. Doesn't by itself put a
   // run in this list - the commissioner report (stories 94/95) reads it.
   finishBy: number | null;
+  // Story 97: the commissioner's corrections to this run, oldest first -
+  // who made each and when. Managers see voids and their own teams'
+  // adjustments (lib/auctionCorrections.ts).
+  corrections: CorrectionRow[];
 }
 
 // Each closed run's waiver order change, warnings and "rosters not
@@ -839,7 +910,8 @@ export interface AuctionRunReport {
 export const listRunReports = query({
   args: { seasonId: v.id("seasons") },
   handler: async (ctx, args): Promise<AuctionRunReport[]> => {
-    const { isCommissioner } = await requireSeasonParticipant(ctx, args.seasonId);
+    const viewer = await requireSeasonParticipant(ctx, args.seasonId);
+    const { isCommissioner } = viewer;
     const closedCycles = await ctx.db
       .query("faAuctionCycles")
       .withIndex("by_season_status", (q) =>
@@ -853,6 +925,13 @@ export const listRunReports = query({
     const nameById = new Map(teams.map((t) => [t._id, t.name]));
     const names = (ids: Id<"seasonTeams">[] | undefined) =>
       ids ? ids.map((id) => nameById.get(id) ?? "Removed team") : null;
+    const correctionsByCycle = new Map<string, CorrectionRow[]>();
+    for (const row of await listVisibleCorrections(ctx, args.seasonId, viewer, teams)) {
+      if (row.cycleId === null) continue;
+      const list = correctionsByCycle.get(row.cycleId) ?? [];
+      list.push(row);
+      correctionsByCycle.set(row.cycleId, list);
+    }
 
     return closedCycles
       .map((cycle) => ({
@@ -863,12 +942,14 @@ export const listRunReports = query({
         warnings: isCommissioner ? (cycle.warnings ?? []) : [],
         rostersConfirmed: cycle.rostersUnconfirmed !== true,
         finishBy: isCommissioner ? (cycle.finishBy ?? null) : null,
+        corrections: correctionsByCycle.get(cycle._id) ?? [],
       }))
       .filter(
         (report) =>
           report.waiverOrderAfter !== null ||
           report.warnings.length > 0 ||
-          !report.rostersConfirmed,
+          !report.rostersConfirmed ||
+          report.corrections.length > 0,
       )
       .sort((a, b) => b.closesAt - a.closesAt);
   },

@@ -6,7 +6,9 @@ import { useAuctionResults, type AuctionResultRow } from "@shared-core/useAuctio
 import { useAuctionRunReports } from "@shared-core/useAuctionRunReports";
 import { useMoveChecks, usePlatformClaims, type MoveCheckRow } from "@shared-core/useMoveChecks";
 import { useMyAuctionSeasons } from "@shared-core/useMyAuctionSeasons";
+import { useMyParticipation } from "@shared-core/useMyParticipation";
 import { PlatformClaimsAlert, RunMoveChecks } from "../../../components/PlatformMoveAlerts";
+import { RunCorrections } from "../../../components/RunCorrections";
 import { seasonPlace } from "../../../lib/leagueSeasons";
 
 export const Route = createFileRoute("/league/$leagueId/results")({
@@ -41,6 +43,9 @@ function ResultsTab() {
   // Last season's results, once the league has started a new one (story
   // 114) - from the season list the header already loads.
   const previous = seasonPlace(useMyAuctionSeasons(), leagueId).previous;
+  // Who can correct results (story 97): one small query, shared with the
+  // other tabs.
+  const participation = useMyParticipation(seasonId);
 
   if (results === undefined || reports === undefined) {
     return (
@@ -113,7 +118,9 @@ function ResultsTab() {
                   <Text span inherit truncate>
                     {row.winnerTeamName
                       ? [row.winnerTeamName, howWonLabel(row)].filter(Boolean).join(" · ")
-                      : "No winner - cleared waivers before close"}
+                      : row.voidedTeamName
+                        ? `No winner - the commissioner voided ${row.voidedTeamName}'s win`
+                        : "No winner - cleared waivers before close"}
                   </Text>
                 </div>
               </div>
@@ -134,6 +141,14 @@ function ResultsTab() {
               seasonId={seasonId}
               rows={rows}
               checks={checksByCycle.get(cycleId) ?? []}
+            />
+            <RunCorrections
+              seasonId={seasonId}
+              cycleId={cycleId}
+              rows={rows}
+              corrections={report?.corrections ?? []}
+              isCommissioner={participation?.isCommissioner ?? false}
+              teams={participation?.teams ?? []}
             />
             {report?.warnings.map((warning) => (
               <Alert key={warning} color="yellow" variant="light">
