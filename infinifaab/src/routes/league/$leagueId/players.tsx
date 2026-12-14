@@ -287,9 +287,10 @@ function PlayersTab() {
           <Stack gap="sm">
             <Title order={5}>Start a bid cycle for specific players</Title>
             <Text size="sm" c="dimmed">
-              Hand-pick one or more free agents (not currently on a roster or
-              in another open bid cycle) and run a dedicated auction for them,
-              independent of the weekly schedule.
+              Hand-pick one or more players who aren't on a roster or in
+              another open bid cycle (on Yahoo, players on Yahoo's waiver
+              list) and run a dedicated auction for them, independent of the
+              weekly schedule.
             </Text>
             <MultiSelect
               placeholder="Search players..."

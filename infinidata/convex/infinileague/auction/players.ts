@@ -3,7 +3,7 @@ import { query, QueryCtx } from "../../_generated/server";
 import { POSITIONS } from "../../positions";
 import type { Id } from "../../_generated/dataModel";
 import { requireSeasonOwner, requireSeasonParticipant } from "../../lib/access";
-import { getEligibleFpidSet, type CycleType } from "./eligibility";
+import { getEligibleFpidSet, getManualCycleCandidateFpids, type CycleType } from "./eligibility";
 import { loadSeasonRosVorRows } from "../../lib/leagueShape";
 import { loadPlatformPositions } from "../../lib/platformPosition";
 
@@ -151,35 +151,16 @@ export interface ManualCycleCandidateRow extends PlayerDisplayInfo {
 }
 
 // Commissioner-only (mechanism 3's player picker, cycles.ts's
-// startManualAuctionCycle): every unrostered, not-already-locked Sleeper
-// player - deliberately WIDER than getWaiverEligiblePlayers above, which
-// hides anyone whose current-week game hasn't kicked off yet (rule 1's
-// "hide until eligible" rule only governs the regular weekly board, not
-// what a commissioner may hand-pick into a dedicated cycle).
+// startManualAuctionCycle): every player the commissioner may hand-pick,
+// by eligibility.ts's getManualCycleCandidateFpids - on Sleeper every
+// unrostered, not-already-locked player (wider than the weekly board's
+// kickoff gate), on Yahoo the players on Yahoo's waiver list (story 90).
 export const listManualCycleCandidates = query({
   args: { seasonId: v.id("seasons") },
   handler: async (ctx, args): Promise<ManualCycleCandidateRow[]> => {
     const { season } = await requireSeasonOwner(ctx, args.seasonId);
-    if (season.sleeperLeagueId === undefined) return [];
-
-    const [allPlayers, rosteredRows, lockRows] = await Promise.all([
-      ctx.db.query("players").collect(),
-      ctx.db
-        .query("rosterPlayers")
-        .withIndex("by_season", (q) => q.eq("seasonId", args.seasonId))
-        .collect(),
-      ctx.db
-        .query("faAuctionFpidCycles")
-        .withIndex("by_season_fpid", (q) => q.eq("seasonId", args.seasonId))
-        .collect(),
-    ]);
-    const unavailable = new Set([
-      ...rosteredRows.map((r) => r.fpid),
-      ...lockRows.map((r) => r.fpid),
-    ]);
-    const candidateFpids = new Set(
-      allPlayers.map((p) => p.fpid).filter((fpid) => !unavailable.has(fpid)),
-    );
+    const candidateFpids = await getManualCycleCandidateFpids(ctx, season);
+    if (candidateFpids.size === 0) return [];
 
     const displayByFpid = await getPlayerDisplayInfoByFpid(ctx, args.seasonId, candidateFpids);
     const rows: ManualCycleCandidateRow[] = [...displayByFpid.entries()].map(([fpid, info]) => ({

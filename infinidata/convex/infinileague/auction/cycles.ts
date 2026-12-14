@@ -14,7 +14,12 @@ import { createMoveCheck, supportsMoveChecks } from "../../lib/moveChecks";
 import { dailyRunAfterDays, nextWeeklyOccurrence } from "../../lib/timezone";
 import { createDropResolver, revalidateTeamsDrops } from "../../lib/dropList";
 import { getOrCreateDailyCycle } from "./drops";
-import { createEligibilityChecker } from "./eligibility";
+import {
+  createEligibilityChecker,
+  findManualPickProblems,
+  manualCyclePlatform,
+  type ManualPickProblem,
+} from "./eligibility";
 import { loadWaiverPositions, rankBids, rerankOpenAuctions } from "./ranking";
 import { auctionOrder, moveToBottom, seedWaiverOrderIfUnset } from "./waiverOrder";
 import {
@@ -643,14 +648,14 @@ export const closeAuctionCycleNow = mutation({
   },
 });
 
-// Commissioner-only (mechanism 3): hand-pick one or more currently-
-// unrostered, not-already-locked players and start a dedicated bid cycle
-// for them, for a custom duration - bid parameters (minIncrement/
-// startingBid/tieBreakMode) reuse the season's existing faAuctionSettings,
+// Commissioner-only (mechanism 3): hand-pick one or more players and start
+// a dedicated bid cycle for them, for a custom duration - bid parameters
+// (minIncrement/startingBid) reuse the season's existing faAuctionSettings,
 // same as any other cycle (see bids.ts's placeBid, which doesn't
-// distinguish cycle type when reading those). Sleeper-only: Yahoo's own
-// status=W poll is the sole eligibility signal there, with no concept of a
-// commissioner-started dedicated window.
+// distinguish cycle type when reading those). Who may be picked is
+// eligibility.ts's rule (story 90): on Sleeper any unrostered, unlocked
+// player; on Yahoo only players on Yahoo's waiver list. ESPN isn't
+// supported yet.
 export const startManualAuctionCycle = mutation({
   args: {
     seasonId: v.id("seasons"),
@@ -659,32 +664,48 @@ export const startManualAuctionCycle = mutation({
   },
   handler: async (ctx, args): Promise<Id<"faAuctionCycles">> => {
     const { season } = await requireSeasonOwner(ctx, args.seasonId);
-    if (season.sleeperLeagueId === undefined) {
-      throw new Error("Manual bid cycles are only available for Sleeper-linked seasons.");
+    const platform = manualCyclePlatform(season);
+    if (platform === null) {
+      throw new Error("Manual bid cycles are only available for Sleeper and Yahoo leagues.");
     }
-    if (args.fpids.length === 0) {
+    const fpids = [...new Set(args.fpids)];
+    if (fpids.length === 0) {
       throw new Error("Select at least one player.");
     }
     if (!Number.isFinite(args.durationMinutes) || args.durationMinutes <= 0) {
       throw new Error("Duration must be a positive number of minutes.");
     }
 
-    const rosteredRows = await ctx.db
-      .query("rosterPlayers")
-      .withIndex("by_season", (q) => q.eq("seasonId", args.seasonId))
-      .collect();
-    const rosteredFpids = new Set(rosteredRows.map((r) => r.fpid));
-    const rosteredSelected = args.fpids.filter((fpid) => rosteredFpids.has(fpid));
-    if (rosteredSelected.length > 0) {
-      throw new Error(
-        `These players are currently rostered, not free agents: ${rosteredSelected.join(", ")}.`,
-      );
+    const problems = await findManualPickProblems(ctx, season, platform, fpids);
+    if (problems.size > 0) {
+      const namesWith = async (problem: ManualPickProblem) => {
+        const names: string[] = [];
+        for (const [fpid, p] of problems) {
+          if (p !== problem) continue;
+          const player = await ctx.db
+            .query("players")
+            .withIndex("by_fpid", (q) => q.eq("fpid", fpid))
+            .first();
+          names.push(player?.name ?? `Player #${fpid}`);
+        }
+        return names;
+      };
+      const lines: string[] = [];
+      const rostered = await namesWith("rostered");
+      if (rostered.length > 0) lines.push(`On a roster: ${rostered.join(", ")}.`);
+      const locked = await namesWith("locked");
+      if (locked.length > 0) lines.push(`Already in another open bid cycle: ${locked.join(", ")}.`);
+      const notOnWaivers = await namesWith("notOnWaivers");
+      if (notOnWaivers.length > 0) {
+        lines.push(`Not on Yahoo's waiver list: ${notOnWaivers.join(", ")}.`);
+      }
+      throw new Error(`These players can't go in a bid cycle. ${lines.join(" ")}`);
     }
 
     return await openDedicatedCycleHandler(ctx, {
       seasonId: args.seasonId,
       type: "manual",
-      fpids: args.fpids,
+      fpids,
       durationMs: args.durationMinutes * 60 * 1000,
     });
   },
