@@ -37,6 +37,7 @@ async function linkSeason(a: Auction, link: { yahoo?: boolean; sleeper?: boolean
 function stubSleeper(
   rosters: Record<string, string[]>,
   leagueSettings: Record<string, unknown> = { waiver_type: 2 },
+  rosterSettings: Record<string, unknown> = { waiver_budget_used: 0 },
 ) {
   const json = (body: unknown) =>
     new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
@@ -48,7 +49,7 @@ function stubSleeper(
           roster_id: Number(rosterId),
           owner_id: null,
           players,
-          settings: { waiver_budget_used: 0 },
+          settings: rosterSettings,
         })),
       );
     }
@@ -321,6 +322,47 @@ describe("scheduled sync", () => {
     expect(rosterJob?.failingSince).toBeUndefined();
     expect(errors).toHaveBeenCalledWith(expect.stringContaining("waiver settings write failed"));
     errors.mockRestore();
+  });
+
+  // Story 236: a waiver field Sleeper sends as null is left out instead of
+  // failing the season's waiver settings write, and with it the whole sync.
+  it("syncs Sleeper rosters when the league's waiver budget is null", async () => {
+    const a = await setupAuction({ weeklyMinutes: null, settings: { enabled: true } });
+    await linkSeason(a, { sleeper: true });
+    const before = await a.t.run(async (ctx) => (await ctx.db.get(a.seasonId))?.faabBudget);
+    stubSleeper(
+      { "1": ["7"], "2": [], "3": [] },
+      {
+        waiver_type: 2,
+        waiver_budget: null,
+        waiver_day_of_week: null,
+        waiver_clear_days: null,
+        daily_waivers: null,
+        daily_waivers_hour: null,
+      },
+      { waiver_budget_used: null, waiver_position: null },
+    );
+
+    await a.t.action(internal.infinileague.auction.platformSync.syncAuctionSeason, {
+      seasonId: a.seasonId,
+      reason: "scheduled",
+    });
+
+    const row = await syncRow(a);
+    expect(row?.lastSyncedAt).toEqual(about(Date.now()));
+    expect(row?.failingSince).toBeUndefined();
+    expect(row?.lastError).toBeUndefined();
+    const rostered = await a.t.run(async (ctx) =>
+      ctx.db
+        .query("rosterPlayers")
+        .withIndex("by_team", (q) => q.eq("teamId", a.teams.A!))
+        .collect(),
+    );
+    expect(rostered.map((r) => r.fpid)).toEqual([7]);
+    // The season keeps the budget it had rather than taking the null.
+    const season = await a.t.run(async (ctx) => ctx.db.get(a.seasonId));
+    expect(season?.faabBudget).toEqual(before);
+    expect(season?.waiverType).toBe("faab");
   });
 
   it("a Yahoo reconnect syncs the owner's auction leagues", async () => {

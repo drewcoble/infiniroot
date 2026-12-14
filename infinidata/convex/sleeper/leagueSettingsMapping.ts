@@ -149,6 +149,42 @@ export function mapSleeperWaiverReadings(
   };
 }
 
-function isFiniteNumber(value: unknown): value is number {
+// The season's own waiver fields the roster sync writes every time
+// (rosterSync.ts's updateSeasonWaiverSettings). Same rule as the readings
+// above: a field Sleeper sends as null, or as anything but a number, is
+// left out, so the season keeps what it had instead of the mutation's
+// validator failing the whole roster sync (story 236).
+export function mapSleeperSeasonWaiverFields(
+  settings:
+    | {
+        waiver_budget?: number | null;
+        waiver_day_of_week?: number | null;
+        waiver_clear_days?: number | null;
+        daily_waivers?: number | null;
+        daily_waivers_hour?: number | null;
+      }
+    | undefined,
+): {
+  faabBudget?: number;
+  waiverDayOfWeek?: number;
+  waiverClearDays?: number;
+  dailyWaivers?: boolean;
+  dailyWaiversHour?: number;
+} {
+  const budget = settings?.waiver_budget;
+  const dayOfWeek = settings?.waiver_day_of_week;
+  const clearDays = settings?.waiver_clear_days;
+  const daily = settings?.daily_waivers;
+  const dailyHour = settings?.daily_waivers_hour;
+  return {
+    ...(isFiniteNumber(budget) ? { faabBudget: budget } : {}),
+    ...(isFiniteNumber(dayOfWeek) ? { waiverDayOfWeek: dayOfWeek } : {}),
+    ...(isFiniteNumber(clearDays) ? { waiverClearDays: clearDays } : {}),
+    ...(isFiniteNumber(daily) ? { dailyWaivers: daily === 1 } : {}),
+    ...(isFiniteNumber(dailyHour) ? { dailyWaiversHour: dailyHour } : {}),
+  };
+}
+
+export function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
