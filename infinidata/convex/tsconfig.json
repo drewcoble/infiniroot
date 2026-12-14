@@ -7,10 +7,14 @@
     /* These settings are not required by Convex and can be modified. */
     "allowJs": true,
     "strict": true,
-    /* Matches tsconfig.base.json, which the apps (InfiniFaab etc.) use when
+    /* Match tsconfig.base.json, which the apps (InfiniFaab etc.) use when
      * they build shared files from this folder (convex/lib and friends).
-     * Without it, code can pass this typecheck and still break their build. */
+     * Without them, code can pass this typecheck and still break their build. */
     "exactOptionalPropertyTypes": true,
+    "noUncheckedIndexedAccess": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
     "moduleResolution": "Bundler",
     "jsx": "react-jsx",
     "skipLibCheck": true,

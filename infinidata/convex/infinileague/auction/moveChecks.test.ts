@@ -351,7 +351,7 @@ describe("move checks (story 96)", () => {
     // A roster sync shows the $13 on Yahoo: the award settles.
     await a.t.mutation(internal.rosterSync.replaceRosterForTeam, {
       seasonId: a.seasonId,
-      teamId: a.teams.A,
+      teamId: a.teamId("A"),
       fpids: [1],
       reserveFpids: [],
       faabSpent: 13,

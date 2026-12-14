@@ -11,7 +11,7 @@ async function setup() {
   const r = await setupAuction({ weeklyMinutes: null });
   const token = await r.owner.mutation(api.infinileague.auction.invites.createTeamInvite, {
     seasonId: r.seasonId,
-    teamId: r.teams.A,
+    teamId: r.teamId("A"),
   });
   async function newUser() {
     const userId = await r.t.run(async (ctx) => ctx.db.insert("users", {}));
@@ -39,7 +39,7 @@ describe("getInvitePreview", () => {
     // A new link replaces the old one, which stops working.
     const newToken = await r.owner.mutation(api.infinileague.auction.invites.createTeamInvite, {
       seasonId: r.seasonId,
-      teamId: r.teams.A,
+      teamId: r.teamId("A"),
     });
     const replaced = await r.t.query(api.infinileague.auction.invites.getInvitePreview, {
       token: r.token,
@@ -48,7 +48,7 @@ describe("getInvitePreview", () => {
 
     await r.owner.mutation(api.infinileague.auction.invites.revokeTeamInvite, {
       seasonId: r.seasonId,
-      teamId: r.teams.A,
+      teamId: r.teamId("A"),
     });
     const revoked = await r.t.query(api.infinileague.auction.invites.getInvitePreview, {
       token: newToken,
@@ -58,7 +58,7 @@ describe("getInvitePreview", () => {
 
   it("reads a link whose team is gone as not valid", async () => {
     const r = await setup();
-    await r.t.run(async (ctx) => ctx.db.delete(r.teams.A));
+    await r.t.run(async (ctx) => ctx.db.delete(r.teamId("A")));
     const preview = await r.t.query(api.infinileague.auction.invites.getInvitePreview, {
       token: r.token,
     });
@@ -111,7 +111,7 @@ describe("redeemTeamInvite", () => {
     const r = await setup();
     await r.owner.mutation(api.infinileague.auction.invites.revokeTeamInvite, {
       seasonId: r.seasonId,
-      teamId: r.teams.A,
+      teamId: r.teamId("A"),
     });
     const user = await r.newUser();
     await expect(

@@ -17,6 +17,12 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+function defFpid(team: string): number {
+  const fpid = DEF_TEAM_FPIDS[team];
+  if (fpid === undefined) throw new Error(`No DEF fpid for ${team}`);
+  return fpid;
+}
+
 type Row = { fpid: number; name: string; position: Doc<"players">["position"]; team: string | null };
 
 // Inserted in this order - creation order decides which of two same-key
@@ -62,8 +68,8 @@ const CASES: Array<{ player: { name: string; position: string; teamAbbr?: string
   { player: { name: "Jose Ramirez", position: "RB", teamAbbr: "KC" }, fpid: 13 },
   // A Yahoo position outside ours.
   { player: { name: "Josh Allen", position: "QB,WR" } },
-  { player: { name: "49ers", position: "DEF", teamAbbr: "SF" }, fpid: DEF_TEAM_FPIDS.SF },
-  { player: { name: "Jaguars", position: "DEF", teamAbbr: "Jac" }, fpid: DEF_TEAM_FPIDS.JAX },
+  { player: { name: "49ers", position: "DEF", teamAbbr: "SF" }, fpid: defFpid("SF") },
+  { player: { name: "Jaguars", position: "DEF", teamAbbr: "Jac" }, fpid: defFpid("JAX") },
   { player: { name: "Some Defense", position: "DEF" } },
   { player: { name: "Nobody Known", position: "WR", teamAbbr: "Dal" } },
 ];
