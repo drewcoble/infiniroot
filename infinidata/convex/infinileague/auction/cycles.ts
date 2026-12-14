@@ -31,7 +31,6 @@ import {
 import { errorMessage, recordJobResult, type JobResult } from "./jobHealth";
 import { moveFinishBy, nextYahooWeeklyRun, timingPlatformFor } from "../../lib/platformTiming";
 import { canStartRun } from "../../lib/seasonCalendar";
-import { capOpenCyclesToStop } from "./calendar";
 
 // How late ensureAuctionCycles lets a cycle's own close job be before it
 // closes the cycle itself. The job syncs the platform first
@@ -408,9 +407,11 @@ export const ensureSeasonCycles = internalMutation({
       )
       .collect();
 
-    // Story 120: an open run that would close after the stop closes at it
-    // (a stop set or moved earlier since the run started).
-    await capOpenCyclesToStop(ctx, settings, openCycles, now);
+    // Story 120: no capping to the stop here. Runs the calendar starts
+    // already close by it (canStartRun below), and a stop the commissioner
+    // saves pulls open runs in once, then (calendar.ts). Capping on every
+    // tick would cut short commissioner-started runs and anti-snipe
+    // extensions.
 
     let weeklyStillOpen = false;
     for (const cycle of openCycles) {

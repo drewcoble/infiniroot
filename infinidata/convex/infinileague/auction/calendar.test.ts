@@ -159,6 +159,48 @@ describe("stopping", () => {
     await expect(a.bid("C", 2, 5)).rejects.toThrow();
   });
 
+  it("the backstop leaves a commissioner-started run after the stop alone", async () => {
+    const a = await setupAuction({ settings: { enabled: true }, weeklyMinutes: null });
+    await a.owner.mutation(api.infinileague.auction.calendar.updateSeasonCalendar, {
+      seasonId: a.seasonId,
+      opens: null,
+      stop: { kind: "date", date: "2026-10-04" },
+      eliminatedTeamsCanBid: true,
+    });
+    await a.advance(DAY);
+    const cycleId = await a.owner.mutation(api.infinileague.auction.cycles.openAuctionCycleNow, {
+      seasonId: a.seasonId,
+      durationMinutes: 120,
+    });
+    const closesAt = (await a.cycle(cycleId)).closesAt;
+    expect(closesAt).toBeGreaterThanOrEqual(Date.now() + 119 * MINUTE);
+    await a.advance(15 * MINUTE);
+    await ensure(a);
+    expect((await a.cycle(cycleId)).closesAt).toBe(closesAt);
+    expect((await a.cycle(cycleId)).status).toBe("open");
+  });
+
+  it("the backstop doesn't pull an anti-snipe extension back to the stop", async () => {
+    const a = await setupAuction({ settings: { enabled: true }, weeklyMinutes: 60 });
+    const closesAt = (await a.cycle(a.weeklyCycleId)).closesAt;
+    await a.t.run(async (ctx) => {
+      const row = await ctx.db
+        .query("faAuctionSettings")
+        .withIndex("by_season", (q) => q.eq("seasonId", a.seasonId))
+        .unique();
+      await ctx.db.patch(row!._id, { biddingStopsAt: closesAt + MINUTE });
+    });
+    await a.bid("A", 1, 10);
+    await a.advance(closesAt - Date.now() - 2 * MINUTE);
+    await a.bid("B", 1, 15);
+    const extended = (await a.cycle(a.weeklyCycleId)).closesAt;
+    expect(extended).toBeGreaterThan(closesAt + MINUTE);
+    await a.advance(2 * MINUTE);
+    await ensure(a);
+    expect((await a.cycle(a.weeklyCycleId)).closesAt).toBe(extended);
+    expect((await a.cycle(a.weeklyCycleId)).status).toBe("open");
+  });
+
   it("sends a failed win back to the pool when no run can take it before the stop", async () => {
     const a = await setupAuction({ settings: { enabled: true } });
     // B's listed drop is traded away before close, so B's win fails.
