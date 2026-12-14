@@ -128,40 +128,40 @@ async function setupRollover() {
     });
     const keys = { A: "449.l.100.t.1", B: "449.l.100.t.2", C: "449.l.100.t.3" } as const;
     for (const [name, key] of Object.entries(keys)) {
-      await ctx.db.patch(a.teams[name], { yahooTeamKey: key });
+      await ctx.db.patch(a.teamId(name), { yahooTeamKey: key });
     }
     const memberB = await ctx.db.insert("users", {});
     const memberC = await ctx.db.insert("users", {});
     await ctx.db.insert("leagueTeamMembers", {
       seasonId,
-      teamId: a.teams.B,
+      teamId: a.teamId("B"),
       userId: memberB,
       joinedAt: 1,
     });
     await ctx.db.insert("leagueTeamMembers", {
       seasonId,
-      teamId: a.teams.C,
+      teamId: a.teamId("C"),
       userId: memberC,
       joinedAt: 1,
     });
     // A's link was never redeemed; C's too.
     await ctx.db.insert("leagueTeamInvites", {
       seasonId,
-      teamId: a.teams.A,
+      teamId: a.teamId("A"),
       token: "token-a",
       createdByUserId: memberB,
       createdAt: 1,
     });
     await ctx.db.insert("leagueTeamInvites", {
       seasonId,
-      teamId: a.teams.C,
+      teamId: a.teamId("C"),
       token: "token-c",
       createdByUserId: memberB,
       createdAt: 1,
     });
     await ctx.db.insert("faAuctionLedger", {
       seasonId,
-      teamId: a.teams.B,
+      teamId: a.teamId("B"),
       kind: "award",
       amount: 17,
       fpid: 1,
@@ -177,8 +177,8 @@ async function setupRollover() {
     leagueType: "redraft" as const,
     waiverType: "faab" as const,
     teams: [
-      { yahooTeamKey: "461.l.200.t.1", name: "B 2027", isSelf: false, carriedFromTeamId: a.teams.B },
-      { yahooTeamKey: "461.l.200.t.2", name: "A 2027", isSelf: true, carriedFromTeamId: a.teams.A },
+      { yahooTeamKey: "461.l.200.t.1", name: "B 2027", isSelf: false, carriedFromTeamId: a.teamId("B") },
+      { yahooTeamKey: "461.l.200.t.2", name: "A 2027", isSelf: true, carriedFromTeamId: a.teamId("A") },
       { yahooTeamKey: "461.l.200.t.3", name: "D 2027", isSelf: false },
     ],
   };
@@ -248,7 +248,7 @@ describe("applySeasonRollover", () => {
     const oldLedger = await r.t.run(async (ctx) =>
       ctx.db
         .query("faAuctionLedger")
-        .withIndex("by_season_team", (q) => q.eq("seasonId", r.seasonId).eq("teamId", r.teams.B))
+        .withIndex("by_season_team", (q) => q.eq("seasonId", r.seasonId).eq("teamId", r.teamId("B")))
         .collect(),
     );
     expect(oldLedger.map((row) => row.amount)).toEqual([17]);
@@ -259,7 +259,7 @@ describe("applySeasonRollover", () => {
         .collect(),
     );
     expect(oldCycles).toHaveLength(1);
-    expect(oldCycles[0].status).toBe("open");
+    expect(oldCycles[0]?.status).toBe("open");
   });
 
   it("carries claims and invite links only for teams run by the same people", async () => {
@@ -405,6 +405,8 @@ describe("applySeasonRollover", () => {
 
   it("refuses a carried team from another season, and needs exactly one owner's team", async () => {
     const r = await setupRollover();
+    const [carriedB, carriedA] = r.rolloverArgs.teams;
+    if (!carriedB || !carriedA) throw new Error("setupRollover carries two teams");
     // A team from some other season of the league.
     const otherTeamId = await r.t.run(async (ctx) => {
       const source = (await ctx.db.get(r.seasonId))!;
@@ -445,10 +447,7 @@ describe("applySeasonRollover", () => {
     await expect(
       r.t.mutation(internal.infinileague.auction.rollover.applySeasonRollover, {
         ...r.rolloverArgs,
-        teams: [
-          r.rolloverArgs.teams[0],
-          { ...r.rolloverArgs.teams[1], carriedFromTeamId: r.rolloverArgs.teams[0].carriedFromTeamId! },
-        ],
+        teams: [carriedB, { ...carriedA, carriedFromTeamId: r.teamId("B") }],
       }),
     ).rejects.toThrow("doesn't belong to last season");
   });

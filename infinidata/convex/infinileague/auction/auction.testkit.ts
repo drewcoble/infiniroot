@@ -433,6 +433,7 @@ export async function setupAuction(opts: AuctionSetup = {}) {
     owner,
     seasonId,
     teams,
+    teamId,
     weeklyCycleId: weeklyCycleId as Id<"faAuctionCycles">,
     bid,
     applyWaiver,
