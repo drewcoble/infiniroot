@@ -31,6 +31,7 @@ import {
 } from "./lib/access";
 import { insertSeasonTeams } from "./lib/seasonTeams";
 import { deleteTeamRosterData } from "./rosterSync";
+import { seasonSettingsNeedChange } from "./lib/waiverSettingsCheck";
 import {
   countFreeLeagueGrantsForYear,
   FREE_LEAGUES_PER_YEAR,
@@ -257,13 +258,19 @@ async function seasonWithLeagueName(
 // SeasonWithLeagueName's own comment, which says listMyAuctionSeasons leaves
 // it unset) lets the card decide whether to show a real "Enable" control or
 // a read-only "ask your commissioner" message.
+// settingsNeedChange (owners only, 0 for anyone else) is how many of the
+// league's platform waiver settings drifted from InfiniFaab's
+// recommendations (story 86's settings check) - the card's warning. One
+// more indexed read, for an owner's league with the auction on.
 export interface SeasonWithAuctionInfo extends SeasonWithLeagueName {
   isOwner: boolean;
   auctionEnabled: boolean;
+  settingsNeedChange: number;
 }
 
 async function withAuctionInfo(
   ctx: QueryCtx,
+  season: Doc<"seasons">,
   base: SeasonWithLeagueName,
   isOwner: boolean,
 ): Promise<SeasonWithAuctionInfo> {
@@ -271,7 +278,12 @@ async function withAuctionInfo(
     .query("faAuctionSettings")
     .withIndex("by_season", (q) => q.eq("seasonId", base._id))
     .unique();
-  return { ...base, isOwner, auctionEnabled: settings?.enabled ?? false };
+  return {
+    ...base,
+    isOwner,
+    auctionEnabled: settings?.enabled ?? false,
+    settingsNeedChange: isOwner ? await seasonSettingsNeedChange(ctx, season, settings) : 0,
+  };
 }
 
 // infinifaab's dashboard/league-switcher query - same provider-linked
@@ -312,7 +324,7 @@ export const listMyAuctionSeasons = query({
         }
         seenSeasonIds.add(season._id);
         result.push(
-          await withAuctionInfo(ctx, await seasonWithLeagueName(ctx, season, league), true),
+          await withAuctionInfo(ctx, season, await seasonWithLeagueName(ctx, season, league), true),
         );
       }
     }
@@ -329,7 +341,7 @@ export const listMyAuctionSeasons = query({
       const league = await ctx.db.get(season.leagueId);
       if (!league) continue;
       result.push(
-        await withAuctionInfo(ctx, await seasonWithLeagueName(ctx, season, league), false),
+        await withAuctionInfo(ctx, season, await seasonWithLeagueName(ctx, season, league), false),
       );
     }
 

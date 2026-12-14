@@ -11,7 +11,7 @@ import { seedWaiverOrderIfUnset } from "./waiverOrder";
 // updateAuctionSettings below), so there's no client-facing path that could
 // ever write a different value here, not just a UI that happens to hide the
 // control.
-const AUCTION_TIME_ZONE = "America/New_York";
+export const AUCTION_TIME_ZONE = "America/New_York";
 
 // Sensible defaults for a season that's never configured the auction
 // before - Tuesday 10pm Eastern, bidding from $0 in $1 steps, 5-minute

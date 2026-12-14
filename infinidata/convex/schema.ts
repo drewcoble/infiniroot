@@ -8,6 +8,7 @@ import { liveGameValidator } from "./lib/liveGames";
 import { draftTypeValidator } from "./draftType";
 import { leagueTypeValidator } from "./leagueType";
 import { leagueShapeFieldsValidator } from "./lib/leagueShape";
+import { waiverProviderValidator, waiverReadingsValidator } from "./lib/waiverSettingsCheck";
 
 // Shared by seasons/drafts below.
 const rosterSlotsValidator = v.object({
@@ -1438,6 +1439,10 @@ export default defineSchema({
     // its results are "rosters not confirmed". Absent means confirmed, or
     // a league with no platform to confirm against.
     rostersUnconfirmed: v.optional(v.boolean()),
+    // Story 89: the earliest resolvedFinishBy among this run's wins - when
+    // the commissioner's first move on the platform is due. Set by
+    // closeCycle; absent with no wins or no platform timing rules.
+    finishBy: v.optional(v.number()),
   })
     .index("by_season_status", ["seasonId", "status"])
     .index("by_season_type_status", ["seasonId", "type", "status"]),
@@ -1458,6 +1463,19 @@ export default defineSchema({
     lastError: v.optional(v.string()),
   }).index("by_season", ["seasonId"]),
 
+  // One row per auction season: the league's waiver settings as last read
+  // from its platform (story 86's settings check - lib/
+  // waiverSettingsCheck.ts compares them to the recommendations on every
+  // read). Written by InfiniFaab's platform sync and the settings-only read
+  // when a run opens (infinileague/auction/settingsCheck.ts), and only when
+  // a value changed - readAt is when they were first read as they are now,
+  // not the last sync (faAuctionPlatformSync has that).
+  faPlatformWaiverSettings: defineTable({
+    seasonId: v.id("seasons"),
+    provider: waiverProviderValidator,
+    readings: waiverReadingsValidator,
+    readAt: v.number(),
+  }).index("by_season", ["seasonId"]),
   // One row per (auction season, scheduled job): how each of InfiniFaab's
   // background jobs last went for that league (story 112, convex/
   // infinileague/auction/jobHealth.ts). Jobs: "rosterSync" (platformSync.ts,
@@ -1513,6 +1531,11 @@ export default defineSchema({
     fpid: v.number(),
     cycleId: v.id("faAuctionCycles"),
     carriedOver: v.optional(v.boolean()),
+    // When the platform shows the player dropped (drops.ts) - the start of
+    // the player's waiver period there, for the run's finish-by time
+    // (story 89). Absent on carried-over wins, manual runs and rows from
+    // before it existed.
+    droppedAt: v.optional(v.number()),
   })
     .index("by_season_fpid", ["seasonId", "fpid"])
     .index("by_cycle", ["cycleId"])
@@ -1632,6 +1655,15 @@ export default defineSchema({
     // resolvedFailure says why. The player moves to the next run.
     resolvedFailedTeamId: v.optional(v.id("seasonTeams")),
     resolvedFailure: v.optional(v.literal("noDrop")),
+    // Story 89, set by closeCycle on a platform with timing rules (Yahoo,
+    // convex/lib/platformTiming.ts). resolvedFinishBy: when the
+    // commissioner has to finish applying this win on the platform - the
+    // player clears waivers there then (winners only, absent when unknown).
+    // resolvedClearedEarly: the platform's waiver list no longer had the
+    // player at close, so the player cleared waivers there before
+    // InfiniFaab's run ended.
+    resolvedFinishBy: v.optional(v.number()),
+    resolvedClearedEarly: v.optional(v.boolean()),
   })
     .index("by_cycle_fpid", ["cycleId", "fpid"]),
 
@@ -1709,6 +1741,92 @@ export default defineSchema({
     createdAt: v.number(),
     dismissedAt: v.optional(v.number()),
   }).index("by_season_dismissed", ["seasonId", "dismissedAt"]),
+
+  // One row per InfiniFaab win on a platform InfiniFaab can check moves on
+  // (Yahoo for now): did the commissioner's move land on the platform the
+  // way the result says (convex/infinileague/auction/moveChecks.ts, story
+  // 96)? Written by closeCycle for each win, then updated by the 20-minute
+  // transactions poll (drops.ts) and by the synced rosters, which back up a
+  // transaction the poll missed. "waiting" until the add (and the drop, or
+  // the open spot) shows on the platform - and, while the league mirrors
+  // FAAB, until the award settles on the platform's FAAB - then "done";
+  // "closed" when the commissioner handled it by hand.
+  // addedAt / dropDoneAt: when the platform showed the add and the drop.
+  // problems: what the commissioner needs to fix, newest state. otherTeam,
+  // clearedWaivers, late and faabNotCharged are re-checked on every poll
+  // while waiting; wrongDrop and priceDiffers stay once seen.
+  // deadlineAt: when a move not done yet is flagged late.
+  faAuctionMoveChecks: defineTable({
+    seasonId: v.id("seasons"),
+    cycleId: v.id("faAuctionCycles"),
+    fpid: v.number(),
+    teamId: v.id("seasonTeams"),
+    price: v.number(),
+    dropFpid: v.optional(v.number()),
+    openSpot: v.optional(v.boolean()),
+    ledgerEntryId: v.optional(v.id("faAuctionLedger")),
+    closedAt: v.number(),
+    deadlineAt: v.number(),
+    status: v.union(v.literal("waiting"), v.literal("done"), v.literal("closed")),
+    addedAt: v.optional(v.number()),
+    addTransactionId: v.optional(v.string()),
+    dropDoneAt: v.optional(v.number()),
+    doneAt: v.optional(v.number()),
+    problems: v.array(
+      v.object({
+        kind: v.union(
+          v.literal("otherTeam"),
+          v.literal("wrongDrop"),
+          v.literal("priceDiffers"),
+          v.literal("faabNotCharged"),
+          v.literal("clearedWaivers"),
+          v.literal("late"),
+        ),
+        at: v.number(),
+        // otherTeam: the team that has him, or its platform name when it
+        // isn't one of the league's teams; viaWaiverClaim when he got there
+        // on a platform waiver claim.
+        teamId: v.optional(v.id("seasonTeams")),
+        platformTeamName: v.optional(v.string()),
+        viaWaiverClaim: v.optional(v.boolean()),
+        // wrongDrop: the player the move dropped instead.
+        fpid: v.optional(v.number()),
+        // priceDiffers: what the platform charged.
+        platformPrice: v.optional(v.number()),
+      }),
+    ),
+  })
+    .index("by_season_status", ["seasonId", "status"])
+    .index("by_season_fpid", ["seasonId", "fpid"])
+    .index("by_cycle", ["cycleId"]),
+
+  // A waiver claim made on the platform that no InfiniFaab result explains
+  // (story 96) - the league rule is "no platform claims", so the
+  // commissioner reverses it. Free agent adds never land here. Shown to the
+  // commissioner until dismissed.
+  faAuctionPlatformClaims: defineTable({
+    seasonId: v.id("seasons"),
+    transactionId: v.string(),
+    fpid: v.number(),
+    // The claiming team, or its platform name when it isn't mapped.
+    teamId: v.optional(v.id("seasonTeams")),
+    platformTeamName: v.optional(v.string()),
+    claimedAt: v.number(),
+    faabBid: v.optional(v.number()),
+    createdAt: v.number(),
+    dismissedAt: v.optional(v.number()),
+  })
+    .index("by_season_dismissed", ["seasonId", "dismissedAt"])
+    .index("by_season_transaction_fpid", ["seasonId", "transactionId", "fpid"]),
+
+  // Which platform transactions the move check has already read (story
+  // 96), so the 20-minute poll only matches players and checks moves for
+  // new ones. Provider-prefixed ids ("yahoo:...").
+  faAuctionProcessedMoves: defineTable({
+    seasonId: v.id("seasons"),
+    transactionId: v.string(),
+    processedAt: v.number(),
+  }).index("by_season_transaction", ["seasonId", "transactionId"]),
 
   // One row per (season, NFL week) a power-rankings computation has been
   // run for - just the resulting rank order, not the points themselves
