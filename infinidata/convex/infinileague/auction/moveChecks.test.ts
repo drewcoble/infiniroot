@@ -265,7 +265,7 @@ describe("move checks (story 96)", () => {
         seasonId: a.seasonId,
         transactionIds: [claim.transactionId, "yahoo:new"],
       }),
-    ).toEqual(["yahoo:new"]);
+    ).toEqual({ fresh: ["yahoo:new"], retry: [], gone: [] });
     expect(await a.claims()).toHaveLength(1);
   });
 

@@ -43,6 +43,7 @@ const transactionValidator = v.object({
   transactionId: v.string(),
   at: v.number(),
   faabBid: v.optional(v.number()),
+  unmatchedPlayers: v.optional(v.literal(true)),
   moves: v.array(
     v.object({
       fpid: v.number(),
@@ -60,6 +61,9 @@ export type IncomingTransaction = {
   transactionId: string;
   at: number;
   faabBid?: number;
+  // Some of its players didn't match an fpid (story 201): logged with
+  // faAuctionProcessedMoves.unmatchedPlayers so the poll matches them again.
+  unmatchedPlayers?: true;
   moves: Array<{
     fpid: number;
     kind: "add" | "drop";
@@ -69,13 +73,32 @@ export type IncomingTransaction = {
   }>;
 };
 
-// The transactions in `transactionIds` the move check hasn't read yet - one
-// indexed read each. The poll matches players only for these.
+// How many logged transactions with unmatched players one poll looks at
+// (story 201). Yahoo's feed is the 50 newest transactions, and a flag is
+// cleared once its transaction leaves the feed, so this is headroom.
+export const UNMATCHED_RETRY_SCAN = 100;
+
+export interface UnprocessedTransactions {
+  // In the feed and not read yet - the poll matches their players.
+  fresh: string[];
+  // Read before with players that didn't match, and still in the feed -
+  // the poll matches their players again (story 201).
+  retry: string[];
+  // Read before with players that didn't match, and gone from the feed -
+  // nothing left to retry, so their flag can be cleared.
+  gone: string[];
+}
+
+// Which of `transactionIds` (the feed the poll just read) the move check
+// hasn't read yet - one indexed read each - plus the logged ones whose
+// players didn't all match (one indexed, bounded read). The poll matches
+// players only for fresh and retry.
 export const listUnprocessedTransactions = internalQuery({
   args: { seasonId: v.id("seasons"), transactionIds: v.array(v.string()) },
-  handler: async (ctx, args): Promise<string[]> => {
+  handler: async (ctx, args): Promise<UnprocessedTransactions> => {
+    const inFeed = new Set(args.transactionIds);
     const fresh: string[] = [];
-    for (const transactionId of new Set(args.transactionIds)) {
+    for (const transactionId of inFeed) {
       const seen = await ctx.db
         .query("faAuctionProcessedMoves")
         .withIndex("by_season_transaction", (q) =>
@@ -84,7 +107,18 @@ export const listUnprocessedTransactions = internalQuery({
         .first();
       if (!seen) fresh.push(transactionId);
     }
-    return fresh;
+    const flagged = await ctx.db
+      .query("faAuctionProcessedMoves")
+      .withIndex("by_season_unmatched", (q) =>
+        q.eq("seasonId", args.seasonId).eq("unmatchedPlayers", true),
+      )
+      .take(UNMATCHED_RETRY_SCAN);
+    const retry: string[] = [];
+    const gone: string[] = [];
+    for (const row of flagged) {
+      (inFeed.has(row.transactionId) ? retry : gone).push(row.transactionId);
+    }
+    return { fresh, retry, gone };
   },
 });
 
@@ -198,6 +232,11 @@ export const processPlatformMoves = internalMutation({
     seasonId: v.id("seasons"),
     provider: providerValidator,
     transactions: v.array(transactionValidator),
+    // Logged transactions whose players now all match, or that left the
+    // feed (story 201): their unmatchedPlayers flag is cleared. Runs after
+    // drops.ts's processDrops, so a drop that matched on this poll is
+    // already in its run before its transaction stops being retried.
+    resolvedUnmatched: v.optional(v.array(v.string())),
   },
   handler: async (ctx, args): Promise<{ transactions: number; checks: number }> => {
     const settings = await ctx.db
@@ -206,6 +245,16 @@ export const processPlatformMoves = internalMutation({
       .unique();
     if (!settings?.enabled) return { transactions: 0, checks: 0 };
     const now = Date.now();
+
+    for (const transactionId of new Set(args.resolvedUnmatched ?? [])) {
+      const row = await ctx.db
+        .query("faAuctionProcessedMoves")
+        .withIndex("by_season_transaction", (q) =>
+          q.eq("seasonId", args.seasonId).eq("transactionId", transactionId),
+        )
+        .first();
+      if (row?.unmatchedPlayers) await ctx.db.patch(row._id, { unmatchedPlayers: undefined });
+    }
 
     const waitingRows = await ctx.db
       .query("faAuctionMoveChecks")
@@ -305,6 +354,7 @@ export const processPlatformMoves = internalMutation({
           seasonId: args.seasonId,
           transactionId: incoming.transactionId,
           processedAt: now,
+          ...(incoming.unmatchedPlayers ? { unmatchedPlayers: true as const } : {}),
         });
       }
     }

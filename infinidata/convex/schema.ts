@@ -1938,7 +1938,15 @@ export default defineSchema({
     seasonId: v.id("seasons"),
     transactionId: v.string(),
     processedAt: v.number(),
-  }).index("by_season_transaction", ["seasonId", "transactionId"]),
+    // Story 201: some of the transaction's players didn't match an fpid
+    // when it was read. Each poll matches its players again while Yahoo
+    // still lists it, so a drop that matches later still starts its drop
+    // auction (drops.ts) and the unmatched-players alert stays current.
+    // Cleared once they all match or it leaves Yahoo's feed.
+    unmatchedPlayers: v.optional(v.literal(true)),
+  })
+    .index("by_season_transaction", ["seasonId", "transactionId"])
+    .index("by_season_unmatched", ["seasonId", "unmatchedPlayers"]),
 
   // One InfiniFaab alert for one user (story 106, convex/infinileague/
   // auction/alerts.ts): outbid, an invalid bid, a run closing soon, run
