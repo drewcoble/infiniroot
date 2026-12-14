@@ -13,6 +13,7 @@ import { groupSeasonsByLeague } from "@shared/leagueGroups";
 import { RemoveLeagueModal } from "@shared/RemoveLeagueModal";
 import { useMyAuctionSeasons, type LinkedSeason } from "@shared-core/useMyAuctionSeasons";
 import { useSetAuctionEnabled } from "@shared-core/useSetAuctionEnabled";
+import { seasonPlace } from "../lib/leagueSeasons";
 import type { GenericId as Id } from "convex/values";
 
 export const Route = createFileRoute("/")({
@@ -65,10 +66,11 @@ function Dashboard() {
               </Link>
             </Group>
             <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="sm">
-              {leagueGroups.map(({ latest }) => (
+              {leagueGroups.map(({ latest, seasons }) => (
                 <LeagueCard
                   key={latest.leagueId}
                   season={latest}
+                  previous={seasonPlace(seasons, latest._id).previous}
                   onRemove={() => setRemovingSeason(latest)}
                 />
               ))}
@@ -90,7 +92,18 @@ function Dashboard() {
 // settings need a change (story 86). Only owners get the
 // remove button - deleteLeague is owner-only, and an invited member removing
 // it would wipe it for the whole league anyway.
-function LeagueCard({ season, onRemove }: { season: LinkedSeason; onRemove: () => void }) {
+// A league that just started a new season (story 114) keeps a link to last
+// season's results while the new auction is off - the card itself isn't a
+// link then. Once it's on, the Results tab links back instead.
+function LeagueCard({
+  season,
+  previous,
+  onRemove,
+}: {
+  season: LinkedSeason;
+  previous: LinkedSeason | undefined;
+  onRemove: () => void;
+}) {
   const setAuctionEnabled = useSetAuctionEnabled();
   const [enabling, setEnabling] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -144,6 +157,16 @@ function LeagueCard({ season, onRemove }: { season: LinkedSeason; onRemove: () =
           >
             Check settings
           </span>
+        )}
+        {!season.auctionEnabled && previous && (
+          <Link
+            to="/league/$leagueId/results"
+            params={{ leagueId: previous._id }}
+            className={glass.pill}
+            style={{ ...pillStyle("gray"), textDecoration: "none" }}
+          >
+            {previous.year} results
+          </Link>
         )}
         {!season.auctionEnabled &&
           (season.isOwner ? (

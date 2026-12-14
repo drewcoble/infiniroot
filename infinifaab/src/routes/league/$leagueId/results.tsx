@@ -1,11 +1,13 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import type { GenericId as Id } from "convex/values";
-import { Alert, Center, Loader, Stack, Text } from "@mantine/core";
+import { Alert, Anchor, Center, Loader, Stack, Text } from "@mantine/core";
 import glass from "@shared/glass/GlassMatchupCard.module.css";
 import { useAuctionResults, type AuctionResultRow } from "@shared-core/useAuctionResults";
 import { useAuctionRunReports } from "@shared-core/useAuctionRunReports";
 import { useMoveChecks, usePlatformClaims, type MoveCheckRow } from "@shared-core/useMoveChecks";
+import { useMyAuctionSeasons } from "@shared-core/useMyAuctionSeasons";
 import { PlatformClaimsAlert, RunMoveChecks } from "../../../components/PlatformMoveAlerts";
+import { seasonPlace } from "../../../lib/leagueSeasons";
 
 export const Route = createFileRoute("/league/$leagueId/results")({
   component: ResultsTab,
@@ -36,6 +38,9 @@ function ResultsTab() {
   // tab while loading.
   const moveChecks = useMoveChecks(seasonId) ?? [];
   const claims = usePlatformClaims(seasonId) ?? [];
+  // Last season's results, once the league has started a new one (story
+  // 114) - from the season list the header already loads.
+  const previous = seasonPlace(useMyAuctionSeasons(), leagueId).previous;
 
   if (results === undefined || reports === undefined) {
     return (
@@ -45,12 +50,23 @@ function ResultsTab() {
     );
   }
 
-  const claimsAlert = <PlatformClaimsAlert seasonId={seasonId} claims={claims} />;
+  const topNotes = (
+    <>
+      <PlatformClaimsAlert seasonId={seasonId} claims={claims} />
+      {previous && (
+        <Link to="/league/$leagueId/results" params={{ leagueId: previous._id }}>
+          <Anchor component="span" size="sm">
+            See {previous.year} results
+          </Anchor>
+        </Link>
+      )}
+    </>
+  );
 
   if (results.length === 0) {
     return (
       <Stack gap="lg">
-        {claimsAlert}
+        {topNotes}
         <Stack gap="xs" py="xl" align="center">
           <Text c="dimmed">No auctions have closed yet.</Text>
         </Stack>
@@ -74,7 +90,7 @@ function ResultsTab() {
 
   return (
     <Stack gap="lg">
-      {claimsAlert}
+      {topNotes}
       {[...cycles.entries()].map(([cycleId, { closesAt, rows }]) => {
         const report = reportByCycle.get(cycleId);
         return (
