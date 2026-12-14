@@ -67,6 +67,7 @@ import type * as infinidraft_yahoo_oauth from "../infinidraft/yahoo/oauth.js";
 import type * as infinidraft_yahoo_transactions from "../infinidraft/yahoo/transactions.js";
 import type * as infinidraft_yahoo_waivers from "../infinidraft/yahoo/waivers.js";
 import type * as infinileague_auction_bids from "../infinileague/auction/bids.js";
+import type * as infinileague_auction_calendar from "../infinileague/auction/calendar.js";
 import type * as infinileague_auction_cycleScope from "../infinileague/auction/cycleScope.js";
 import type * as infinileague_auction_corrections from "../infinileague/auction/corrections.js";
 import type * as infinileague_auction_cycles from "../infinileague/auction/cycles.js";
@@ -154,6 +155,7 @@ import type * as lib_playoffRules_serpentine from "../lib/playoffRules/serpentin
 import type * as lib_playoffRules_validate from "../lib/playoffRules/validate.js";
 import type * as lib_rosterSlots from "../lib/rosterSlots.js";
 import type * as lib_sameJson from "../lib/sameJson.js";
+import type * as lib_seasonCalendar from "../lib/seasonCalendar.js";
 import type * as lib_seasonRollover from "../lib/seasonRollover.js";
 import type * as lib_seasonTeams from "../lib/seasonTeams.js";
 import type * as lib_statsEqual from "../lib/statsEqual.js";
@@ -266,6 +268,7 @@ declare const fullApi: ApiFromModules<{
   "infinidraft/yahoo/transactions": typeof infinidraft_yahoo_transactions;
   "infinidraft/yahoo/waivers": typeof infinidraft_yahoo_waivers;
   "infinileague/auction/bids": typeof infinileague_auction_bids;
+  "infinileague/auction/calendar": typeof infinileague_auction_calendar;
   "infinileague/auction/cycleScope": typeof infinileague_auction_cycleScope;
   "infinileague/auction/corrections": typeof infinileague_auction_corrections;
   "infinileague/auction/cycles": typeof infinileague_auction_cycles;
@@ -353,6 +356,7 @@ declare const fullApi: ApiFromModules<{
   "lib/playoffRules/validate": typeof lib_playoffRules_validate;
   "lib/rosterSlots": typeof lib_rosterSlots;
   "lib/sameJson": typeof lib_sameJson;
+  "lib/seasonCalendar": typeof lib_seasonCalendar;
   "lib/seasonRollover": typeof lib_seasonRollover;
   "lib/seasonTeams": typeof lib_seasonTeams;
   "lib/statsEqual": typeof lib_statsEqual;

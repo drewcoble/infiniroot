@@ -190,7 +190,7 @@ function voidReviewLines(preview: VoidAwardPreview): string[] {
       break;
     case "none":
       lines.push(
-        `There's no open run to put ${player} in, so ${player} goes back to the player pool.`,
+        `There's no run to put ${player} in right now (bidding may be paused or over), so ${player} goes back to the player pool.`,
       );
       break;
   }

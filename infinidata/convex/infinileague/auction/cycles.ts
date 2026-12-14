@@ -32,6 +32,7 @@ import {
 import { errorMessage, recordJobResult, type JobResult } from "./jobHealth";
 import { moveFinishBy, nextYahooWeeklyRun, timingPlatformFor } from "../../lib/platformTiming";
 import { listVisibleCorrections, type CorrectionRow } from "../../lib/auctionCorrections";
+import { canStartRun } from "../../lib/seasonCalendar";
 
 // How late ensureAuctionCycles lets a cycle's own close job be before it
 // closes the cycle itself. The job syncs the platform first
@@ -46,7 +47,8 @@ const MISSED_CLOSE_GRACE_MS = 10 * 60 * 1000;
 // void's review step can show it: `cycleId` is the run when it's already
 // open (the weekly run, or that day's daily run), and null for a daily run
 // not created yet. Null overall when there's nowhere to put him (no
-// settings row, or no open weekly run).
+// settings row, no open weekly run, or bidding paused or stopped for the
+// season - story 120).
 export async function planNextRun(
   ctx: QueryCtx,
   seasonId: Id<"seasons">,
@@ -70,6 +72,8 @@ export async function planNextRun(
     settings.timeZone,
   );
   if (run.weekday === settings.closeWeekday) {
+    // The open weekly run already passed the calendar's checks when it
+    // started (story 120).
     const weekly = await ctx.db
       .query("faAuctionCycles")
       .withIndex("by_season_type_status", (q) =>
@@ -79,6 +83,9 @@ export async function planNextRun(
     if (!weekly) return null;
     return { type: "weekly", runDate: run.runDate, runAt: weekly.closesAt, cycleId: weekly._id };
   }
+  // Story 120: no daily run while paused, or one closing after the stop -
+  // the player goes back to the pool instead.
+  if (!canStartRun(settings, now, run.runAt)) return null;
   const openDaily = await ctx.db
     .query("faAuctionCycles")
     .withIndex("by_season_type_status", (q) =>
@@ -450,6 +457,12 @@ export const ensureSeasonCycles = internalMutation({
       )
       .collect();
 
+    // Story 120: no capping to the stop here. Runs the calendar starts
+    // already close by it (canStartRun below), and a stop the commissioner
+    // saves pulls open runs in once, then (calendar.ts). Capping on every
+    // tick would cut short commissioner-started runs and anti-snipe
+    // extensions.
+
     let weeklyStillOpen = false;
     for (const cycle of openCycles) {
       if (cycle.closesAt > now) {
@@ -466,14 +479,17 @@ export const ensureSeasonCycles = internalMutation({
       await closeCycleHandler(ctx, cycle._id);
     }
 
-    if (!weeklyStillOpen) {
-      const closesAt = nextWeeklyOccurrence(
-        now,
-        settings.closeWeekday,
-        settings.closeHour,
-        settings.closeMinute,
-        settings.timeZone,
-      );
+    // Story 120: a new weekly run only while bidding is open (after the
+    // opening, not paused, before the stop) and only if it closes by the
+    // stop - never one that runs past it.
+    const closesAt = nextWeeklyOccurrence(
+      now,
+      settings.closeWeekday,
+      settings.closeHour,
+      settings.closeMinute,
+      settings.timeZone,
+    );
+    if (!weeklyStillOpen && canStartRun(settings, now, closesAt)) {
       const cycleId = await ctx.db.insert("faAuctionCycles", {
         seasonId: settings.seasonId,
         type: "weekly",

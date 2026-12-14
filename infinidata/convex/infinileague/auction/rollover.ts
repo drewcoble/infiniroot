@@ -447,6 +447,11 @@ async function carryAuctionSettings(
     antiSnipeMinutes: old.antiSnipeMinutes,
     ...(old.dropDelayDays !== undefined ? { dropDelayDays: old.dropDelayDays } : {}),
     ...(old.faabMode !== undefined ? { faabMode: old.faabMode } : {}),
+    // Story 120: the eliminated-teams rule carries; the season calendar's
+    // dates, the pause and last season's out teams don't.
+    ...(old.eliminatedTeamsCanBid !== undefined
+      ? { eliminatedTeamsCanBid: old.eliminatedTeamsCanBid }
+      : {}),
   });
   if (old.enabled) await ctx.db.patch(old._id, { enabled: false });
 }

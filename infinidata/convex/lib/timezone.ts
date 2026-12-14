@@ -46,7 +46,7 @@ function requirePart(parts: Record<string, string>, type: string): string {
 // iterative) because the offset can only shift by whole hours across a DST
 // boundary, and this guess/correct pair never straddles one in practice for
 // a single wall-clock instant.
-function zonedTimeToUtc(
+export function zonedTimeToUtc(
   year: number,
   month: number,
   day: number,
