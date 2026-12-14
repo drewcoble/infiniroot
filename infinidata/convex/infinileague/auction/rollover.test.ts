@@ -447,7 +447,7 @@ describe("applySeasonRollover", () => {
         ...r.rolloverArgs,
         teams: [
           r.rolloverArgs.teams[0],
-          { ...r.rolloverArgs.teams[1], carriedFromTeamId: r.rolloverArgs.teams[0].carriedFromTeamId },
+          { ...r.rolloverArgs.teams[1], carriedFromTeamId: r.rolloverArgs.teams[0].carriedFromTeamId! },
         ],
       }),
     ).rejects.toThrow("doesn't belong to last season");

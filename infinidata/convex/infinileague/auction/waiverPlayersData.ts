@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import { internalMutation } from "../../_generated/server";
 import type { MutationCtx } from "../../_generated/server";
 import type { Id } from "../../_generated/dataModel";
+import { scheduleInvalidBidCleared } from "../../lib/alerts";
 import { revalidateTeamsDrops } from "../../lib/dropList";
 
 // A player carried into a run after his win failed at close (cycles.ts's
@@ -40,7 +41,11 @@ async function dropCarriedPlayersOffWaivers(
         .withIndex("by_fpid", (q) => q.eq("fpid", lock.fpid))
         .first(),
     ]);
-    for (const bid of bids) await ctx.db.delete(bid._id);
+    for (const bid of bids) {
+      await ctx.db.delete(bid._id);
+      // A flagged bid's invalid-bid alert reads as cleared (story 242).
+      await scheduleInvalidBidCleared(ctx, bid, "removed");
+    }
     if (state) await ctx.db.delete(state._id);
     await ctx.db.delete(lock._id);
     if (cycle) {

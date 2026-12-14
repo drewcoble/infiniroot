@@ -96,7 +96,9 @@ describe("applyAdd / applyDrop", () => {
       { fpid: 1, kind: "add", teamId: A },
       { fpid: 4, kind: "drop", teamId: A },
     ]);
-    const next = applyAdd(draft({ dropFpid: undefined, openSpot: true }), move, move.moves[0]!);
+    const openSpotWin = draft({ openSpot: true });
+    delete openSpotWin.dropFpid;
+    const next = applyAdd(openSpotWin, move, move.moves[0]!);
     expect(next.problems).toMatchObject([{ kind: "wrongDrop", fpid: 4 }]);
   });
 

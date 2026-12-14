@@ -14,7 +14,8 @@ import { dailyRunAfterDays } from "./timezone";
  * and no reads of other users' data, and two bids on different players
  * never conflict over an alert row. Each job re-reads the facts when it
  * runs: an outbid team that took the lead back, or a short-a-drop flag that
- * cleared, alerts no one.
+ * cleared, alerts no one. A flag that clears after its alert went out marks
+ * that alert read (story 242).
  */
 
 export const CLOSING_SOON_MS = 60 * 60 * 1000;
@@ -209,6 +210,32 @@ export async function scheduleInvalidBidAlert(
 ): Promise<void> {
   await ctx.scheduler.runAfter(0, internal.infinileague.auction.alerts.notifyInvalidBid, {
     bidId,
+  });
+}
+
+// Why a flagged bid's short-a-drop flag went away: the team has a drop for
+// it again, it no longer leads (only leading bids need one), or the bid
+// itself is gone (a canceled $0 bid, a player who cleared waivers).
+export type InvalidBidClearedReason = "fixed" | "notLeading" | "removed";
+
+// A bid's short-a-drop flag just cleared, or a flagged bid was removed
+// (dropList.ts's revalidateTeamDrops, bids.ts's cancelBid,
+// waiverPlayersData.ts): its invalid-bid alerts are marked read and say so
+// (story 242). Everything the job needs rides along, since the bid may be
+// gone by then. Only flagged bids schedule this.
+export async function scheduleInvalidBidCleared(
+  ctx: MutationCtx,
+  bid: Doc<"faAuctionBids">,
+  reason: InvalidBidClearedReason,
+): Promise<void> {
+  if (bid.shortDropAt === undefined) return;
+  await ctx.scheduler.runAfter(0, internal.infinileague.auction.alerts.clearInvalidBidAlerts, {
+    bidId: bid._id,
+    seasonId: bid.seasonId,
+    teamId: bid.teamId,
+    fpid: bid.fpid,
+    shortDropAt: bid.shortDropAt,
+    reason,
   });
 }
 

@@ -16,6 +16,7 @@ import {
   cycleLabel,
   deliverAlert,
   formatAlertTime,
+  type InvalidBidClearedReason,
   nextRunDay,
   playerName,
   readAuctionSettings,
@@ -146,6 +147,79 @@ export const notifyInvalidBid = internalMutation({
     await sendInvalidBidAlert(ctx, bid, false, Date.now());
   },
 });
+
+// A flagged bid's flag went away (lib/alerts.ts's scheduleInvalidBidCleared,
+// story 242): its invalid-bid alert and reminder, for each of the team's
+// managers, are marked read and say why, so a fixed bid no longer sits
+// unread in the bell or the banner. Keyed by the flag that cleared - a bid
+// flagged again since gets its own new alert, which this leaves alone.
+// Touches only the team's own managers' alerts, and the text names only the
+// team's own bid.
+export const clearInvalidBidAlerts = internalMutation({
+  args: {
+    bidId: v.id("faAuctionBids"),
+    seasonId: v.id("seasons"),
+    teamId: v.id("seasonTeams"),
+    fpid: v.number(),
+    shortDropAt: v.number(),
+    reason: v.union(v.literal("fixed"), v.literal("notLeading"), v.literal("removed")),
+  },
+  handler: async (ctx, args): Promise<void> => {
+    // Still flagged by the same flag (not expected): nothing cleared.
+    const bid = await ctx.db.get(args.bidId);
+    if (bid && bid.shortDropAt === args.shortDropAt) return;
+    const team = await ctx.db.get(args.teamId);
+    if (!team) return;
+    const { league } = await loadSeasonContext(ctx, args.seasonId);
+    const recipients = await teamRecipients(ctx, team, league);
+    const keys = [
+      `invalid:${args.bidId}:${args.shortDropAt}`,
+      `invalidReminder:${args.bidId}:${args.shortDropAt}`,
+    ];
+    let name: string | null = null;
+    const now = Date.now();
+    for (const userId of recipients) {
+      for (const key of keys) {
+        const rows = await ctx.db
+          .query("faAlerts")
+          .withIndex("by_user_key_read", (q) => q.eq("userId", userId).eq("key", key))
+          .take(10);
+        for (const alert of rows) {
+          name ??= await playerName(ctx, args.fpid);
+          await ctx.db.patch(alert._id, {
+            ...invalidBidClearedText(name, args.reason),
+            readAt: alert.readAt ?? now,
+          });
+        }
+      }
+    }
+  },
+});
+
+function invalidBidClearedText(
+  name: string,
+  reason: InvalidBidClearedReason,
+): { title: string; body: string } {
+  switch (reason) {
+    case "fixed":
+      return {
+        title: `Fixed: your bid on ${name}`,
+        body: `Your team has a drop for your bid on ${name} now, so the bid is valid again.`,
+      };
+    case "notLeading":
+      return {
+        title: `No longer invalid: your bid on ${name}`,
+        body:
+          `You're not winning ${name} right now, so this bid doesn't need a drop. ` +
+          "If you take the lead again, it will need one.",
+      };
+    case "removed":
+      return {
+        title: `No longer invalid: your bid on ${name}`,
+        body: `Your bid on ${name} isn't open anymore, so it doesn't need a drop.`,
+      };
+  }
+}
 
 // An hour before a run closes: every team with a bid in it, once per run,
 // plus a second invalid-bid alert for each bid still flagged. A job left

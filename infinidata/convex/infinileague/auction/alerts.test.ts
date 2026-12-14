@@ -218,6 +218,120 @@ describe("invalid bid alerts", () => {
   });
 });
 
+describe("clearing the invalid-bid alert (story 242)", () => {
+  async function flagged(maxBid = 10) {
+    const ctx = await setup(maxBid === 0 ? { settings: { startingBid: 0 } } : {});
+    const { a } = ctx;
+    await a.fillRoster("A", [901]);
+    await a.setDropList("A", [901]);
+    await a.bid("A", 1, maxBid);
+    // 901 traded away on the platform: no drop left for the leading bid.
+    await a.fillRoster("A", [903]);
+    expect(await a.shortDrop("A", 1)).toBe(true);
+    await flush(a);
+    return ctx;
+  }
+
+  async function invalidAlerts(client: Client) {
+    return (await alerts(client)).filter((x) => x.kind === "invalidBid");
+  }
+
+  it("a fixed bid's alert is marked read and says it's fixed", async () => {
+    const { a, managers } = await flagged();
+    expect((await summary(managers.A))?.urgent.map((x) => x.kind)).toEqual(["invalidBid"]);
+
+    await a.setDropList("A", [903]);
+    expect(await a.shortDrop("A", 1)).toBe(false);
+    await flush(a);
+
+    const [alert] = await invalidAlerts(managers.A);
+    expect(alert).toMatchObject({
+      read: true,
+      title: "Fixed: your bid on Puka Nacua",
+      body: "Your team has a drop for your bid on Puka Nacua now, so the bid is valid again.",
+    });
+    // Off the banner and out of the unread count, for every manager of A.
+    expect(await summary(managers.A)).toMatchObject({ unreadCount: 0, urgent: [] });
+    expect(await summary(a.owner)).toMatchObject({ unreadCount: 0, urgent: [] });
+    // Other teams never had it and still don't.
+    expect(await alerts(managers.B)).toEqual([]);
+    expect(await alerts(managers.C)).toEqual([]);
+    // No reminder at close for a fixed bid.
+    await a.advance(23 * HOUR);
+    expect((await invalidAlerts(managers.A)).map((x) => x.title)).toEqual([
+      "Fixed: your bid on Puka Nacua",
+    ]);
+  });
+
+  it("a fixed reminder is cleared too", async () => {
+    const { a, managers } = await flagged();
+    await a.advance(23 * HOUR);
+    expect(await invalidAlerts(managers.A)).toHaveLength(2);
+    await a.setDropList("A", [903]);
+    await flush(a);
+    const list = await invalidAlerts(managers.A);
+    expect(list.map((x) => [x.title, x.read])).toEqual([
+      ["Fixed: your bid on Puka Nacua", true],
+      ["Fixed: your bid on Puka Nacua", true],
+    ]);
+  });
+
+  it("a bid that loses the lead says it no longer needs a drop, without the new max", async () => {
+    const { a, managers } = await flagged();
+    await a.bid("B", 1, 40);
+    expect(await a.shortDrop("A", 1)).toBe(false);
+    await flush(a);
+    const [alert] = await invalidAlerts(managers.A);
+    expect(alert).toMatchObject({
+      read: true,
+      title: "No longer invalid: your bid on Puka Nacua",
+    });
+    expect(alert!.body).not.toContain("40");
+    // The outbid alert still tells them they lost the lead.
+    expect((await summary(managers.A))?.urgent.map((x) => x.kind)).toEqual(["outbid"]);
+  });
+
+  it("a canceled $0 bid's alert reads as cleared", async () => {
+    const { a, managers } = await flagged(0);
+    expect(await invalidAlerts(managers.A)).toHaveLength(1);
+    await a.cancel("A", 1);
+    await flush(a);
+    const [alert] = await invalidAlerts(managers.A);
+    expect(alert).toMatchObject({
+      read: true,
+      title: "No longer invalid: your bid on Puka Nacua",
+      body: "Your bid on Puka Nacua isn't open anymore, so it doesn't need a drop.",
+    });
+  });
+
+  it("a bid flagged again after a fix gets a new unread alert", async () => {
+    const { a, managers } = await flagged();
+    await a.setDropList("A", [903]);
+    await flush(a);
+    // 903 is gone too: flagged again.
+    await a.fillRoster("A", [904]);
+    expect(await a.shortDrop("A", 1)).toBe(true);
+    await flush(a);
+    const list = await invalidAlerts(managers.A);
+    expect(list.map((x) => [x.title, x.read])).toEqual([
+      ["Your bid on Puka Nacua is invalid", false],
+      ["Fixed: your bid on Puka Nacua", true],
+    ]);
+  });
+
+  it("an alert already read keeps its read time and still says it's fixed", async () => {
+    const { a, managers } = await flagged();
+    const [before] = await invalidAlerts(managers.A);
+    await managers.A.mutation(api.infinileague.auction.alerts.markAlertRead, {
+      alertId: before!._id,
+    });
+    await a.setDropList("A", [903]);
+    await flush(a);
+    const [after] = await invalidAlerts(managers.A);
+    expect(after).toMatchObject({ read: true, title: "Fixed: your bid on Puka Nacua" });
+  });
+});
+
 describe("closing soon", () => {
   it("an hour before close, every team with a bid in the run, once", async () => {
     const { a, managers } = await setup();

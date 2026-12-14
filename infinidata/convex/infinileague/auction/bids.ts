@@ -5,7 +5,7 @@ import { getAuthUserId } from "@convex-dev/auth/server";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { requireSeasonParticipant, requireTeamAccess } from "../../lib/access";
 import { scheduleCycleClose } from "../../lib/auctionClose";
-import { scheduleOutbidAlert } from "../../lib/alerts";
+import { scheduleInvalidBidCleared, scheduleOutbidAlert } from "../../lib/alerts";
 import { leagueRemainingFaab, readFaabMode, teamRemainingFaab } from "../../lib/faabLedger";
 import type { CycleType } from "./eligibility";
 import { listOpenCyclesForSeason, resolveOpenCycleForFpid } from "./cycleScope";
@@ -537,6 +537,8 @@ export const cancelBid = mutation({
     }
 
     await ctx.db.delete(found.bid._id);
+    // A flagged $0 bid taken back: its invalid-bid alert reads as cleared.
+    await scheduleInvalidBidCleared(ctx, found.bid, "removed");
     const ranked = await recomputeAuctionState(
       ctx,
       found.cycle,
