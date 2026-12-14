@@ -133,6 +133,16 @@ crons.interval(
   {},
 )
 
+// Story 120: leagues that keep teams out of the playoffs from bidding
+// re-read their bracket (convex/infinileague/auction/calendar.ts). Only
+// those leagues are read, and Yahoo's bracket is cached for an hour.
+crons.interval(
+  'refresh auction playoff eliminations',
+  { hours: 2 },
+  internal.infinileague.auction.calendar.refreshPlayoffEliminations,
+  {},
+)
+
 // InfiniFaab's alerts are kept 60 days (convex/infinileague/auction/
 // alerts.ts's purgeOldAlerts deletes older ones a batch at a time).
 crons.daily(

@@ -20,10 +20,14 @@ import { describeUnmatchedPlayers, extractRosterPlayers, yahooPositionRows } fro
  * instead of silently dropping off the board.
  */
 export const WAIVER_PAGE_SIZE = 25;
-// 40 pages = 1000 waiver players, far beyond any real pool. Hitting it means
-// something's wrong (Yahoo ignoring `start`), so the sync fails rather than
-// replacing the pool with a truncated one.
-export const WAIVER_MAX_PAGES = 40;
+// 120 pages = 3,000 waiver players. Right after the draft every undrafted
+// player is on Yahoo waivers (story 120) - well over 1,000 in a normal
+// league, so the old 40-page cap failed the first post-draft sync. Hitting
+// this one means something's wrong (Yahoo ignoring `start`), so the sync
+// fails rather than replacing the pool with a truncated one. The walk
+// stops at the first short page, so a normal in-season pool still costs a
+// few pages.
+export const WAIVER_MAX_PAGES = 120;
 const POSITION_WRITE_CHUNK = 200;
 
 export function waiverPagePath(yahooLeagueKey: string, start: number): string {
