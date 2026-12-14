@@ -173,16 +173,16 @@ export function mapEspnWaiverType(
 
 // What InfiniFaab's waiver settings check reads from an ESPN league
 // (lib/waiverSettingsCheck.ts, story 86): FAAB on and the budget, the same
-// acquisition settings the roster sync reads.
+// acquisition settings the roster sync reads. A value of the wrong type
+// (ESPN sending null, say) is left out, so it reads as "confirm by hand"
+// rather than failing the readings validator (story 208).
 export function mapEspnWaiverReadings(
   acquisitionSettings: EspnLeagueSettings["acquisitionSettings"],
 ): WaiverReadings {
+  const usesFaab: unknown = acquisitionSettings?.isUsingAcquisitionBudget;
+  const budget: unknown = acquisitionSettings?.acquisitionBudget;
   return {
-    ...(acquisitionSettings?.isUsingAcquisitionBudget !== undefined
-      ? { usesFaab: acquisitionSettings.isUsingAcquisitionBudget }
-      : {}),
-    ...(acquisitionSettings?.acquisitionBudget !== undefined
-      ? { faabBudget: acquisitionSettings.acquisitionBudget }
-      : {}),
+    ...(typeof usesFaab === "boolean" ? { usesFaab } : {}),
+    ...(typeof budget === "number" && Number.isFinite(budget) ? { faabBudget: budget } : {}),
   };
 }

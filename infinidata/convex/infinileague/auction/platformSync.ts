@@ -170,19 +170,29 @@ export const recordSyncResult = internalMutation({
 // re-check reads it (eligibility.ts). The scheduled run leaves that to the
 // waiver cron, which already runs more often (convex/crons.ts).
 // Each sync also stores the league's waiver settings as read, for the
-// settings check (settingsCheck.ts, story 86).
+// settings check (settingsCheck.ts, story 86). That write is a nice-to-have
+// on the side: if it fails, it's logged and the last readings stay in
+// place, so it can never turn a good roster sync into a failed one (which
+// would mark the next close "rosters not confirmed" - story 208).
 async function runPlatformSync(
   ctx: ActionCtx,
   season: Doc<"seasons">,
   league: Doc<"leagues">,
   includeWaivers: boolean,
 ): Promise<void> {
-  const record = (provider: WaiverProvider, readings: WaiverReadings) =>
-    ctx.runMutation(internal.infinileague.auction.settingsCheck.recordWaiverReadings, {
-      seasonId: season._id,
-      provider,
-      readings,
-    });
+  const record = async (provider: WaiverProvider, readings: WaiverReadings): Promise<void> => {
+    try {
+      await ctx.runMutation(internal.infinileague.auction.settingsCheck.recordWaiverReadings, {
+        seasonId: season._id,
+        provider,
+        readings,
+      });
+    } catch (error) {
+      console.error(
+        `InfiniFaab waiver settings write failed for season ${season._id}: ${errorMessage(error)}`,
+      );
+    }
+  };
   if (season.yahooLeagueKey) {
     const { waiverReadings } = await runYahooRosterSync(ctx, season, league);
     await record("yahoo", waiverReadings);

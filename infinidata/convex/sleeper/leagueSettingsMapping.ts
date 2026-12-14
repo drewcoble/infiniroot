@@ -135,12 +135,20 @@ export function mapTeScoring(
 // What InfiniFaab's waiver settings check reads from a Sleeper league
 // (lib/waiverSettingsCheck.ts, story 86): FAAB on (waiver_type 2, the same
 // test sleeper/league.ts's mapWaiverType makes) and the budget. Both are
-// confirmed live fields.
+// confirmed live fields. A value that isn't a number (Sleeper sending null,
+// say) is left out, so it reads as "confirm by hand" rather than failing
+// the readings validator (story 208).
 export function mapSleeperWaiverReadings(
-  settings: { waiver_type?: number; waiver_budget?: number } | undefined,
+  settings: { waiver_type?: number | null; waiver_budget?: number | null } | undefined,
 ): WaiverReadings {
+  const waiverType = settings?.waiver_type;
+  const waiverBudget = settings?.waiver_budget;
   return {
-    ...(settings?.waiver_type !== undefined ? { usesFaab: settings.waiver_type === 2 } : {}),
-    ...(settings?.waiver_budget !== undefined ? { faabBudget: settings.waiver_budget } : {}),
+    ...(isFiniteNumber(waiverType) ? { usesFaab: waiverType === 2 } : {}),
+    ...(isFiniteNumber(waiverBudget) ? { faabBudget: waiverBudget } : {}),
   };
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
 }
