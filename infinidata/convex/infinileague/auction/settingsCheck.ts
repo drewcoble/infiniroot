@@ -128,8 +128,9 @@ export const recordWaiverReadings = internalMutation({
   },
 });
 
-// Settings only, no rosters: one platform call.
-async function readPlatformWaiverSettings(
+// Settings only, no rosters: one platform call. Also the setup flow's
+// re-check (setup.ts's recheckPlatformSettings).
+export async function readPlatformWaiverSettings(
   ctx: ActionCtx,
   season: Doc<"seasons">,
   league: Doc<"leagues">,

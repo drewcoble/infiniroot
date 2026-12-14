@@ -269,13 +269,16 @@ async function seasonWithLeagueName(
 // season and so can't tell from their own list. hasAuctionSettings: the
 // season ever had InfiniFaab set up (a faAuctionSettings row, already read
 // here) - unlike a past season imported only as draft history, it has
-// results worth linking to.
+// results worth linking to. setupStep (owners only, null for anyone else
+// and once the auction is on): the commissioner setup step to pick up on
+// (story 88, infinileague/auction/setup.ts), null before setup started.
 export interface SeasonWithAuctionInfo extends SeasonWithLeagueName {
   isOwner: boolean;
   auctionEnabled: boolean;
   settingsNeedChange: number;
   hasNewerSeason: boolean;
   hasAuctionSettings: boolean;
+  setupStep: number | null;
 }
 
 async function withAuctionInfo(
@@ -301,6 +304,7 @@ async function withAuctionInfo(
     settingsNeedChange: isOwner ? await seasonSettingsNeedChange(ctx, season, settings) : 0,
     hasNewerSeason: newerSeason !== null,
     hasAuctionSettings: settings !== null,
+    setupStep: isOwner && !settings?.enabled ? (settings?.setup?.step ?? null) : null,
   };
 }
 

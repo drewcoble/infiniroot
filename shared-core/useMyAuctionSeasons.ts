@@ -27,6 +27,9 @@ export interface LinkedSeason {
   // InfiniFaab was ever set up for this season, so it can have results (a
   // past season imported only as draft history has none).
   hasAuctionSettings?: boolean;
+  // Owners only, while the auction is off: the commissioner setup step to
+  // pick up on (story 88); null before setup started.
+  setupStep?: number | null;
 }
 
 // Every season across every league the signed-in user can run an auction

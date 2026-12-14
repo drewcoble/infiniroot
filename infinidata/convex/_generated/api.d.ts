@@ -88,6 +88,7 @@ import type * as infinileague_auction_rollover from "../infinileague/auction/rol
 import type * as infinileague_auction_scheduleTiming from "../infinileague/auction/scheduleTiming.js";
 import type * as infinileague_auction_settings from "../infinileague/auction/settings.js";
 import type * as infinileague_auction_settingsCheck from "../infinileague/auction/settingsCheck.js";
+import type * as infinileague_auction_setup from "../infinileague/auction/setup.js";
 import type * as infinileague_auction_waiverOrder from "../infinileague/auction/waiverOrder.js";
 import type * as infinileague_auction_waiverPlayersData from "../infinileague/auction/waiverPlayersData.js";
 import type * as infinileague_auction_waiverSync from "../infinileague/auction/waiverSync.js";
@@ -292,6 +293,7 @@ declare const fullApi: ApiFromModules<{
   "infinileague/auction/scheduleTiming": typeof infinileague_auction_scheduleTiming;
   "infinileague/auction/settings": typeof infinileague_auction_settings;
   "infinileague/auction/settingsCheck": typeof infinileague_auction_settingsCheck;
+  "infinileague/auction/setup": typeof infinileague_auction_setup;
   "infinileague/auction/waiverOrder": typeof infinileague_auction_waiverOrder;
   "infinileague/auction/waiverPlayersData": typeof infinileague_auction_waiverPlayersData;
   "infinileague/auction/waiverSync": typeof infinileague_auction_waiverSync;
