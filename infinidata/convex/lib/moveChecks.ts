@@ -240,7 +240,9 @@ export function recheckSeenMove(
   const applied = applyAdd(check, txn, add, otherDrops);
   return {
     ...check,
-    addTransactionId: applied.addTransactionId,
+    ...(applied.addTransactionId !== undefined
+      ? { addTransactionId: applied.addTransactionId }
+      : {}),
     problems:
       applied.problems === check.problems
         ? check.problems
