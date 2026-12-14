@@ -1,6 +1,17 @@
 import { useAction, useConvexAuth, useQuery } from "convex/react";
 import type { GenericId as Id } from "convex/values";
 import { api } from "@infinidata/api";
+import type { CycleType } from "./CycleType";
+
+// Mirrors convex/infinileague/auction/jobHealth.ts's FailingJobNotice: one
+// of InfiniFaab's scheduled jobs failing for this league (story 112).
+export interface FailingJobNotice {
+  job: "close" | "dropDetection" | "waiverRefresh" | "cycleBackstop";
+  failingSince: number;
+  // "close" only: which run didn't close, and when it was due.
+  cycleType?: CycleType;
+  closesAt?: number;
+}
 
 // Mirrors convex/infinileague/auction/platformSync.ts's PlatformSyncStatus.
 export interface PlatformSyncStatus {
@@ -12,10 +23,13 @@ export interface PlatformSyncStatus {
   failing: boolean;
   failingSince: number | null;
   needsYahooReconnect: boolean;
+  // Commissioner only (empty for everyone else).
+  failingJobs: FailingJobNotice[];
 }
 
 // InfiniFaab's scheduled platform sync for this league - Settings' last
-// synced time, and the commissioner's Dashboard notice when syncs fail.
+// synced time, and the commissioner's Dashboard notices when syncs or the
+// other scheduled jobs fail.
 export function usePlatformSyncStatus(
   seasonId: Id<"seasons">,
 ): PlatformSyncStatus | undefined {

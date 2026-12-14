@@ -180,7 +180,7 @@ describe("sync before close", () => {
       await ctx.scheduler.cancel(cycle!.closeJobId!);
     });
     vi.advanceTimersByTime(HOUR + 5 * MINUTE);
-    await a.t.mutation(internal.infinileague.auction.cycles.ensureAuctionCycles, {});
+    await a.t.action(internal.infinileague.auction.cycles.ensureAuctionCycles, {});
     expect((await a.cycle(a.weeklyCycleId!)).status).toBe("open");
     const weeklyOpen = await a.t.run(async (ctx) =>
       ctx.db
@@ -191,7 +191,7 @@ describe("sync before close", () => {
     expect(weeklyOpen).toHaveLength(1);
 
     vi.advanceTimersByTime(10 * MINUTE);
-    await a.t.mutation(internal.infinileague.auction.cycles.ensureAuctionCycles, {});
+    await a.t.action(internal.infinileague.auction.cycles.ensureAuctionCycles, {});
     expect((await a.cycle(a.weeklyCycleId!)).status).toBe("closed");
   });
 });
@@ -333,6 +333,7 @@ describe("getPlatformSyncStatus", () => {
       failing: true,
       failingSince: about(Date.now()),
       needsYahooReconnect: true,
+      failingJobs: [],
     });
   });
 
@@ -359,6 +360,7 @@ describe("getPlatformSyncStatus", () => {
       failing: false,
       failingSince: null,
       needsYahooReconnect: false,
+      failingJobs: [],
     });
   });
 });
