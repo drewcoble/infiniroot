@@ -28,9 +28,10 @@ import { mapYahooWaiverType } from "../../infinidraft/yahoo/leagueSettingsMappin
 //   format (roster, scoring, cap, keepers) is copied from last season, the
 //   same as infinidraft's createNextSeason - a later Yahoo draft sync
 //   refreshes it if the league changed.
-// - New seasonTeams from the platform's new teams. A team run by the same
-//   people as last season (same Yahoo manager accounts - see
-//   lib/seasonRollover.ts's matchTeamsByManager) carries its claims
+// - New seasonTeams from the platform's new teams. A team still run by
+//   every person who ran it last season (same Yahoo manager accounts; an
+//   added co-manager is fine - see lib/seasonRollover.ts's
+//   matchTeamsByManager) carries its claims
 //   (leagueTeamMembers) and its open invite link. Any other team starts
 //   unclaimed, and the commissioner invites it as usual.
 // - The FAAB ledger starts fresh on its own: every ledger row is per season,

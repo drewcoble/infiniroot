@@ -31,12 +31,36 @@ describe("matchTeamsByManager", () => {
     });
   });
 
-  it("matches on a co-manager who stayed", () => {
+  it("carries nothing when a co-manager left, since the claims can't be told apart", () => {
     const matches = matchTeamsByManager(
       [{ teamKey: "old", managerIds: [GUID_ANN, GUID_BEN] }],
       [{ teamKey: "new", managerIds: [GUID_BEN] }],
     );
+    expect(matches.size).toBe(0);
+  });
+
+  it("carries a team that added a co-manager", () => {
+    const matches = matchTeamsByManager(
+      [{ teamKey: "old", managerIds: [GUID_ANN] }],
+      [{ teamKey: "new", managerIds: [GUID_ANN, GUID_CAT] }],
+    );
     expect(matches.get("new")).toBe("old");
+  });
+
+  it("carries both co-managers who stayed together", () => {
+    const matches = matchTeamsByManager(
+      [{ teamKey: "old", managerIds: [GUID_ANN, GUID_BEN] }],
+      [{ teamKey: "new", managerIds: [GUID_BEN, GUID_ANN] }],
+    );
+    expect(matches.get("new")).toBe("old");
+  });
+
+  it("carries nothing when an old co-manager is hidden", () => {
+    const matches = matchTeamsByManager(
+      [{ teamKey: "old", managerIds: [GUID_ANN, "--"] }],
+      [{ teamKey: "new", managerIds: [GUID_ANN] }],
+    );
+    expect(matches.size).toBe(0);
   });
 
   it("carries nothing for a new manager, a hidden id or an ambiguous pairing", () => {
