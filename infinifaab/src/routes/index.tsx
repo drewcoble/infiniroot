@@ -8,13 +8,11 @@ import glass from "@shared/glass/GlassMatchupCard.module.css";
 import { pillStyle } from "@shared/glass/pills";
 import { TeamLogo } from "@shared/glass/TeamLogo";
 import { PageContainer } from "@shared/PageContainer";
-import { getErrorMessage } from "@shared/errors";
 import { groupSeasonsByLeague } from "@shared/leagueGroups";
 import { RemoveLeagueModal } from "@shared/RemoveLeagueModal";
 import { useMyAuctionSeasons, type LinkedSeason } from "@shared-core/useMyAuctionSeasons";
-import { useSetAuctionEnabled } from "@shared-core/useSetAuctionEnabled";
 import { seasonPlace } from "../lib/leagueSeasons";
-import type { GenericId as Id } from "convex/values";
+import { SETUP_STEP_COUNT } from "../lib/setup";
 
 export const Route = createFileRoute("/")({
   component: Dashboard,
@@ -87,7 +85,9 @@ function Dashboard() {
 // infiniyoffs' dashboards. A league whose weekly auction isn't enabled yet
 // isn't navigable at all (the /league/$leagueId shell itself blocks entry -
 // see route.tsx), so its card is the one place that action lives: owners
-// get an inline Enable button, non-owners an "Off" pill. An owner's card
+// get Set up / Continue setup (story 88's setup flow, which turns the
+// auction on last) with the step they stopped on, non-owners a "Not on yet"
+// pill. An owner's card
 // also shows a "Check settings" pill while the league's platform waiver
 // settings need a change (story 86). Only owners get the
 // remove button - deleteLeague is owner-only, and an invited member removing
@@ -104,22 +104,6 @@ function LeagueCard({
   previous: LinkedSeason | undefined;
   onRemove: () => void;
 }) {
-  const setAuctionEnabled = useSetAuctionEnabled();
-  const [enabling, setEnabling] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const handleEnable = async () => {
-    setEnabling(true);
-    setError(null);
-    try {
-      await setAuctionEnabled({ seasonId: season._id as Id<"seasons">, enabled: true });
-    } catch (err) {
-      setError(getErrorMessage(err, "Failed to enable the auction."));
-    } finally {
-      setEnabling(false);
-    }
-  };
-
   const content = (
     <>
       <TeamLogo
@@ -132,15 +116,13 @@ function LeagueCard({
         <span className={glass.name}>{season.name}</span>
       </div>
       <div className={`${glass.wideDetail} ${glass.teamCardSecondary}`}>
-        {error ? (
-          <Text span size="xs" c="red" truncate>
-            {error}
-          </Text>
-        ) : season.auctionEnabled || season.isOwner ? (
-          `${season.year} · ${season.teamCount} teams · ${season.scoring}`
-        ) : (
-          "Ask your commissioner to enable the weekly auction."
-        )}
+        {season.auctionEnabled
+          ? `${season.year} · ${season.teamCount} teams · ${season.scoring}`
+          : season.isOwner
+            ? typeof season.setupStep === "number"
+              ? `Setup: step ${season.setupStep} of ${SETUP_STEP_COUNT}`
+              : `${season.year} · ${season.teamCount} teams · ${season.scoring}`
+            : "Your commissioner is still setting this up."}
       </div>
       <Group
         gap={6}
@@ -170,18 +152,20 @@ function LeagueCard({
         )}
         {!season.auctionEnabled &&
           (season.isOwner ? (
+            // Setup (story 88) turns the auction on as its last step.
             <Button
               size="compact-sm"
               variant="light"
               color="green"
-              loading={enabling}
-              onClick={() => void handleEnable()}
+              renderRoot={(props) => (
+                <Link to="/league/$leagueId/setup" params={{ leagueId: season._id }} {...props} />
+              )}
             >
-              Enable
+              {typeof season.setupStep === "number" ? "Continue setup" : "Set up"}
             </Button>
           ) : (
             <span className={glass.pill} style={pillStyle("gray")}>
-              Off
+              Not on yet
             </span>
           ))}
         {season.isOwner && (

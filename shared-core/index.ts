@@ -9,6 +9,7 @@ export * from "./useAuctionSettings";
 export * from "./useBidsBoard";
 export * from "./useCancelBid";
 export * from "./useCloseAuctionCycleNow";
+export * from "./useCommissionerSetup";
 export * from "./useCreateTeamInvite";
 export * from "./useCorrections";
 export * from "./useCurrentUser";

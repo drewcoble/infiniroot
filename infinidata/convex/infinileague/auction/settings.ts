@@ -45,6 +45,7 @@ type AuctionSettingsPayload = Omit<
   | "faabMode"
   | "faabTradesAllowed"
   | "enabledAt"
+  | "setup"
 > & { dropDelayDays: number; faabMode: FaabMode; faabTradesAllowed: boolean };
 
 // Drops the keys whose value is undefined, so the payload only carries the
@@ -171,25 +172,37 @@ export const setAuctionEnabled = mutation({
   args: { seasonId: v.id("seasons"), enabled: v.boolean() },
   handler: async (ctx, args): Promise<void> => {
     await requireSeasonOwner(ctx, args.seasonId);
-    const existing = await ctx.db
-      .query("faAuctionSettings")
-      .withIndex("by_season", (q) => q.eq("seasonId", args.seasonId))
-      .unique();
-    const stamp = turnedOnStamp(existing, args.enabled);
-    await clearJobHealthIfToggled(ctx, args.seasonId, existing, args.enabled);
-    if (existing) {
-      await ctx.db.patch(existing._id, { enabled: args.enabled, ...stamp });
-    } else {
-      await ctx.db.insert("faAuctionSettings", {
-        seasonId: args.seasonId,
-        ...DEFAULT_SETTINGS,
-        enabled: args.enabled,
-        ...stamp,
-      });
-    }
-    if (args.enabled) await seedWaiverOrderIfUnset(ctx, args.seasonId);
+    await writeAuctionEnabled(ctx, args.seasonId, args.enabled);
   },
 });
+
+// setAuctionEnabled's write, for callers that already checked access - the
+// setup flow (setup.ts's finishSetup) turns the auction on through it.
+export async function writeAuctionEnabled(
+  ctx: MutationCtx,
+  seasonId: Id<"seasons">,
+  enabled: boolean,
+  extra: Partial<Doc<"faAuctionSettings">> = {},
+): Promise<void> {
+  const existing = await ctx.db
+    .query("faAuctionSettings")
+    .withIndex("by_season", (q) => q.eq("seasonId", seasonId))
+    .unique();
+  const stamp = turnedOnStamp(existing, enabled);
+  await clearJobHealthIfToggled(ctx, seasonId, existing, enabled);
+  if (existing) {
+    await ctx.db.patch(existing._id, { ...extra, enabled, ...stamp });
+  } else {
+    await ctx.db.insert("faAuctionSettings", {
+      seasonId,
+      ...DEFAULT_SETTINGS,
+      ...extra,
+      enabled,
+      ...stamp,
+    });
+  }
+  if (enabled) await seedWaiverOrderIfUnset(ctx, seasonId);
+}
 
 // The league's FAAB mode (lib/faabLedger.ts): "infinifaab" when InfiniFaab's
 // ledger is the only record of FAAB spent (platform FAAB off), "mirrored"

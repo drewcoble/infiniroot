@@ -16,6 +16,8 @@ export interface TeamInviteRow {
   teamName: string;
   token: string | null;
   members: Array<{ userId: Doc<"users">["_id"]; name: string | null; joinedAt: number }>;
+  // The commissioner's own team - it needs no invite (setup's invite step).
+  isSelf: boolean;
 }
 
 const INVALID_INVITE_MESSAGE =
@@ -101,6 +103,7 @@ export const listTeamInvites = query({
         teamName: team.name,
         token: activeInvite?.token ?? null,
         members,
+        isSelf: team.isSelf === true,
       });
     }
     return result;

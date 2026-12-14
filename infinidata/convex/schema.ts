@@ -1426,6 +1426,20 @@ export default defineSchema({
     // (calendar.ts's refreshPlayoffEliminations) only while this is false.
     eliminatedTeamsCanBid: v.optional(v.boolean()),
     eliminatedTeamIds: v.optional(v.array(v.id("seasonTeams"))),
+    // Story 88, the commissioner setup flow (infinileague/auction/setup.ts).
+    // Kept here so any device picks up where the commissioner stopped.
+    // step: the step to pick up on (2-6; step 1, connecting the league, is
+    // done before setup starts). handChecks: settings InfiniFaab can't read
+    // that the commissioner confirmed by hand, by the settings check's key
+    // (lib/waiverSettingsCheck.ts), with when. completedAt: when setup
+    // turned the auction on.
+    setup: v.optional(
+      v.object({
+        step: v.optional(v.number()),
+        handChecks: v.optional(v.array(v.object({ key: v.string(), at: v.number() }))),
+        completedAt: v.optional(v.number()),
+      }),
+    ),
   }).index("by_season", ["seasonId"]),
 
   // A bidding window scoped by `type`: "weekly" is the always-on recurring

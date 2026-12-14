@@ -1,19 +1,16 @@
-import { useState } from "react";
 import type { GenericId as Id } from "convex/values";
-import { Alert, Box, Button, Center, Stack, Tabs, Text } from "@mantine/core";
+import { Box, Button, Center, Stack, Tabs, Text } from "@mantine/core";
 import { createFileRoute, Link, Navigate, Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import type { LucideIcon } from "lucide-react";
 import { Gavel, LayoutGrid, ListChecks, Settings, UserSearch } from "lucide-react";
 import { AppHeader } from "../../../components/AppHeader";
 import { seasonPlace } from "../../../lib/leagueSeasons";
 import { BottomNav } from "@shared/BottomNav";
-import { getErrorMessage } from "@shared/errors";
 import { useLoadingSplash } from "@shared/LoadingSplash";
 import { PageContainer } from "@shared/PageContainer";
 import { useAuctionSettings } from "@shared-core/useAuctionSettings";
 import { useMyAuctionSeasons } from "@shared-core/useMyAuctionSeasons";
 import { useMyParticipation } from "@shared-core/useMyParticipation";
-import { useSetAuctionEnabled } from "@shared-core/useSetAuctionEnabled";
 
 export const Route = createFileRoute("/league/$leagueId")({
   component: LeagueLayout,
@@ -45,8 +42,9 @@ const BOTTOM_NAV_DIRECT_COUNT = 4;
 // Outlet/tabs - a user landing here (dashboard card, header switcher, a
 // stale bookmark) previously had no way to tell the auction was off short of
 // digging into the Settings tab, which is exactly the confusion this
-// closes. The dashboard card (routes/index.tsx) is the main place an owner
-// enables it, but the button below covers direct-link/switcher entry too.
+// closes. The commissioner turns it on at the end of setup (story 88's
+// /league/$leagueId/setup, which this shell lets through while it's off),
+// so the screen below sends them there.
 function LeagueLayout() {
   const { leagueId } = Route.useParams();
   const seasonId = leagueId as Id<"seasons">;
@@ -59,21 +57,6 @@ function LeagueLayout() {
   // league has started a newer one, story 114) apart from one whose auction
   // just isn't on yet.
   const seasons = useMyAuctionSeasons();
-  const setAuctionEnabled = useSetAuctionEnabled();
-  const [enabling, setEnabling] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const handleEnable = async () => {
-    setEnabling(true);
-    setError(null);
-    try {
-      await setAuctionEnabled({ seasonId, enabled: true });
-    } catch (err) {
-      setError(getErrorMessage(err, "Failed to enable the auction."));
-    } finally {
-      setEnabling(false);
-    }
-  };
 
   const tabs: TabItem[] = [
     {
@@ -137,6 +120,19 @@ function LeagueLayout() {
     return null;
   }
 
+  // The commissioner setup flow (story 88) is its own page: no tabs or
+  // bottom nav, and open while the auction is still off.
+  if (location.pathname.startsWith(`/league/${leagueId}/setup`)) {
+    return (
+      <PageContainer pb={{ base: "calc(24px + env(safe-area-inset-bottom))", sm: "xl" }}>
+        <Stack gap="md">
+          <AppHeader />
+          <Outlet />
+        </Stack>
+      </PageContainer>
+    );
+  }
+
   const place = seasonPlace(seasons, leagueId);
 
   // A past season's auction is over, but its Results stay open, read only.
@@ -166,25 +162,25 @@ function LeagueLayout() {
           <AppHeader />
           <Center py="xl">
             <Stack gap="sm" align="center" maw={420}>
-              <Text fw={600}>This league's weekly auction isn't enabled</Text>
+              <Text fw={600}>
+                {isCommissioner
+                  ? "This league's auction isn't on yet"
+                  : "Your commissioner is still setting this up"}
+              </Text>
               <Text size="sm" c="dimmed" ta="center">
                 {isCommissioner
-                  ? "Enable it below, or from the dashboard card."
-                  : "Ask your commissioner to enable it from the dashboard."}
+                  ? "Finish setup to turn it on."
+                  : "You can bid once they turn the auction on."}
               </Text>
               {isCommissioner && (
                 <Button
                   color="green"
-                  loading={enabling}
-                  onClick={() => void handleEnable()}
+                  onClick={() =>
+                    void navigate({ to: "/league/$leagueId/setup", params: { leagueId } })
+                  }
                 >
-                  Enable weekly auction
+                  Continue setup
                 </Button>
-              )}
-              {error && (
-                <Alert color="red" variant="light">
-                  {error}
-                </Alert>
               )}
               <Button variant="subtle" onClick={() => void navigate({ to: "/" })}>
                 Back to dashboard
