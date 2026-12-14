@@ -16,6 +16,7 @@ import {
 } from "@mantine/core";
 import { getErrorMessage } from "@shared/errors";
 import type { CycleType } from "@shared-core/CycleType";
+import { useAuctionSettings } from "@shared-core/useAuctionSettings";
 import {
   useAdjustFaab,
   useAcceptFaabDrop,
@@ -25,6 +26,7 @@ import {
   useMarkAwardOnPlatform,
   type FaabLedgerRow,
 } from "@shared-core/useFaabLedger";
+import { FaabTradeForm } from "./FaabTradeForm";
 
 const RUN_LABEL: Record<CycleType, string> = {
   weekly: "Weekly run",
@@ -45,7 +47,10 @@ function entryLabel(entry: FaabLedgerRow): string {
     case "adjustment":
       return "Commissioner adjustment";
     case "trade":
-      return "FAAB trade";
+      if (entry.counterpartyTeamName === null) return "FAAB trade";
+      return entry.amount < 0
+        ? `Traded to ${entry.counterpartyTeamName}`
+        : `Traded from ${entry.counterpartyTeamName}`;
   }
 }
 
@@ -58,12 +63,16 @@ interface FaabLedgerCardProps {
 
 // A team's FAAB ledger (convex/infinileague/auction/ledger.ts): your own
 // team's wins, adjustments and trades. The commissioner can open any
-// team's, adjust its balance with a note, and review platform FAAB changes
-// that didn't match InfiniFaab's awards. Prices paid only - never a max.
+// team's, adjust its balance with a note, record FAAB traded between teams
+// (when the league allows it and keeps FAAB in InfiniFaab only), and review
+// platform FAAB changes that didn't match InfiniFaab's awards. Prices paid
+// only - never a max.
 export function FaabLedgerCard({ seasonId, isCommissioner, teams }: FaabLedgerCardProps) {
   const [teamId, setTeamId] = useState<string | null>(null);
   const ledger = useFaabLedger(seasonId, (teamId ?? undefined) as Id<"seasonTeams"> | undefined);
   const mismatches = useFaabMismatches(seasonId);
+  // Already subscribed by the league layout (route.tsx) - no new read.
+  const settings = useAuctionSettings(seasonId);
   const adjustFaab = useAdjustFaab();
   const markAwardOnPlatform = useMarkAwardOnPlatform();
   const dismissMismatch = useDismissFaabMismatch();
@@ -274,6 +283,15 @@ export function FaabLedgerCard({ seasonId, isCommissioner, teams }: FaabLedgerCa
                   Adjust
                 </Button>
               </Group>
+            )}
+            {isCommissioner && ledger.mode === "infinifaab" && settings?.faabTradesAllowed && (
+              <FaabTradeForm
+                // A new team picked above starts the form over from that team.
+                key={ledger.teamId}
+                seasonId={seasonId}
+                teams={teams}
+                fromTeamId={ledger.teamId}
+              />
             )}
           </>
         )}

@@ -15,6 +15,8 @@ export interface AuctionSettings {
   antiSnipeMinutes: number;
   dropDelayDays: number;
   faabMode: FaabMode;
+  // Whether the commissioner can record FAAB traded between teams.
+  faabTradesAllowed: boolean;
 }
 
 // Any season participant can read these (close time and bid steps for the
