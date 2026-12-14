@@ -1385,6 +1385,10 @@ export default defineSchema({
     // Whether the commissioner can record FAAB traded between teams
     // (infinileague/auction/faabTrades.ts). Unset reads as off.
     faabTradesAllowed: v.optional(v.boolean()),
+    // When the commissioner last turned the auction on (settings.ts). Yahoo
+    // waiver claims from before it are history, not claims to undo (story
+    // 210, moveChecks.ts). Unset on leagues turned on before it existed.
+    enabledAt: v.optional(v.number()),
     // Story 120, the season calendar (lib/seasonCalendar.ts). All optional:
     // a league that never set them runs from the moment the auction is on,
     // all season, with every team able to bid - exactly as before.

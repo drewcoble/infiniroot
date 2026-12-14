@@ -43,6 +43,7 @@ type AuctionSettingsPayload = Omit<
   | "tieBreakMode"
   | "faabMode"
   | "faabTradesAllowed"
+  | "enabledAt"
 > & { dropDelayDays: number; faabMode: FaabMode; faabTradesAllowed: boolean };
 
 // Drops the keys whose value is undefined, so the payload only carries the
@@ -51,6 +52,16 @@ function pickDefined<T extends Record<string, unknown>>(fields: T): Partial<T> {
   return Object.fromEntries(
     Object.entries(fields).filter(([, value]) => value !== undefined),
   ) as Partial<T>;
+}
+
+// Stamps enabledAt when the auction goes from off (or no row) to on - each
+// time, so a league turned back on doesn't list claims from while it was
+// off (story 210).
+function turnedOnStamp(
+  existing: Doc<"faAuctionSettings"> | null,
+  enabled: boolean,
+): { enabledAt?: number } {
+  return enabled && !existing?.enabled ? { enabledAt: Date.now() } : {};
 }
 
 // Any participant can read the settings (they need the close time and bid
@@ -120,13 +131,15 @@ export const updateAuctionSettings = mutation({
       .query("faAuctionSettings")
       .withIndex("by_season", (q) => q.eq("seasonId", seasonId))
       .unique();
+    const stamp = turnedOnStamp(existing, args.enabled);
     if (existing) {
-      await ctx.db.patch(existing._id, { ...fields, timeZone: AUCTION_TIME_ZONE });
+      await ctx.db.patch(existing._id, { ...fields, timeZone: AUCTION_TIME_ZONE, ...stamp });
     } else {
       await ctx.db.insert("faAuctionSettings", {
         seasonId,
         ...fields,
         timeZone: AUCTION_TIME_ZONE,
+        ...stamp,
       });
     }
     if (args.enabled) await seedWaiverOrderIfUnset(ctx, seasonId);
@@ -148,13 +161,15 @@ export const setAuctionEnabled = mutation({
       .query("faAuctionSettings")
       .withIndex("by_season", (q) => q.eq("seasonId", args.seasonId))
       .unique();
+    const stamp = turnedOnStamp(existing, args.enabled);
     if (existing) {
-      await ctx.db.patch(existing._id, { enabled: args.enabled });
+      await ctx.db.patch(existing._id, { enabled: args.enabled, ...stamp });
     } else {
       await ctx.db.insert("faAuctionSettings", {
         seasonId: args.seasonId,
         ...DEFAULT_SETTINGS,
         enabled: args.enabled,
+        ...stamp,
       });
     }
     if (args.enabled) await seedWaiverOrderIfUnset(ctx, args.seasonId);

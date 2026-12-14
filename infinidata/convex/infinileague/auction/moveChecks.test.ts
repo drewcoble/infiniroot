@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "../../_generated/api";
 import type { Id } from "../../_generated/dataModel";
 import { FAAB_CHARGE_GRACE_MS, MOVE_LATE_AFTER_MS } from "../../lib/moveChecks";
-import { HOUR, MINUTE, setupAuction } from "./auction.testkit";
+import { HOUR, MINUTE, setupAuction, T0 } from "./auction.testkit";
 import type { IncomingTransaction } from "./moveChecks";
 
 afterEach(() => {
@@ -10,12 +10,12 @@ afterEach(() => {
 });
 
 // A Yahoo-linked auction league (story 96): teams A, B and C are Yahoo
-// teams t.1, t.2 and t.3.
+// teams t.1, t.2 and t.3. Turned on at the start of the test (T0).
 async function setupYahoo(opts: Parameters<typeof setupAuction>[0] = {}) {
   const a = await setupAuction({
     weeklyMinutes: 60,
     ...opts,
-    settings: { enabled: true, ...(opts.settings ?? {}) },
+    settings: { enabled: true, enabledAt: T0, ...(opts.settings ?? {}) },
   });
   await a.t.run(async (ctx) => {
     await ctx.db.patch(a.seasonId, { yahooLeagueKey: "461.l.1" });
@@ -409,6 +409,133 @@ describe("move checks (story 96)", () => {
     // Closed checks aren't re-checked.
     await a.poll();
     expect(await a.check(1)).toMatchObject({ status: "closed", problems: [] });
+  });
+
+  it("doesn't list claims from before the auction was turned on (story 210)", async () => {
+    const a = await setupYahoo();
+    await a.addPlayers({ 7: "Preseason Guy", 8: "Later Guy" });
+    await a.poll([
+      a.txn([{ fpid: 7, kind: "add", team: "B", source: "waivers" }], { at: T0 - 24 * HOUR }),
+      a.txn([{ fpid: 8, kind: "add", team: "C", source: "waivers" }]),
+    ]);
+    expect(await a.claims()).toMatchObject([{ playerName: "Later Guy" }]);
+  });
+
+  it("doesn't list claims from before bidding opens on the season calendar", async () => {
+    const a = await setupYahoo({ settings: { biddingOpensAt: T0 + 24 * HOUR } });
+    await a.poll([a.txn([{ fpid: 7, kind: "add", team: "B", source: "waivers" }])]);
+    expect(await a.claims()).toEqual([]);
+  });
+
+  it("a league turned on before enabledAt existed: the first poll only logs the feed", async () => {
+    const a = await setupYahoo();
+    await a.t.run(async (ctx) => {
+      const settings = await ctx.db
+        .query("faAuctionSettings")
+        .withIndex("by_season", (q) => q.eq("seasonId", a.seasonId))
+        .unique();
+      await ctx.db.patch(settings!._id, { enabledAt: undefined });
+    });
+    const old = a.txn([{ fpid: 7, kind: "add", team: "B", source: "waivers" }]);
+    expect(await a.poll([old])).toMatchObject({ transactions: 1 });
+    expect(await a.claims()).toEqual([]);
+
+    // From the next poll on, a new claim is listed.
+    await a.poll([old, a.txn([{ fpid: 8, kind: "add", team: "C", source: "waivers" }])]);
+    expect(await a.claims()).toHaveLength(1);
+  });
+
+  it("stamps when the auction is turned on, each time it goes from off to on", async () => {
+    const a = await setupYahoo({ settings: { enabled: false, enabledAt: undefined } });
+    const enabledAt = async () =>
+      (
+        await a.t.run(async (ctx) =>
+          ctx.db
+            .query("faAuctionSettings")
+            .withIndex("by_season", (q) => q.eq("seasonId", a.seasonId))
+            .unique(),
+        )
+      )?.enabledAt;
+    const setEnabled = (enabled: boolean) =>
+      a.owner.mutation(api.infinileague.auction.settings.setAuctionEnabled, {
+        seasonId: a.seasonId,
+        enabled,
+      });
+
+    await setEnabled(true);
+    const first = await enabledAt();
+    expect(first).toBeDefined();
+    vi.advanceTimersByTime(HOUR);
+    await setEnabled(true);
+    expect(await enabledAt()).toBe(first);
+    await setEnabled(false);
+    vi.advanceTimersByTime(HOUR);
+    await setEnabled(true);
+    expect(await enabledAt()).toBeGreaterThan(first!);
+  });
+
+  it("a team's two wins with their drops swapped both finish, with no wrong drop", async () => {
+    const a = await setupYahoo();
+    await a.fillRoster("A", [901, 902]);
+    await a.setDropList("A", [901, 902]);
+    await a.bid("A", 1, 20);
+    await a.bid("A", 2, 10);
+    await a.advance(HOUR);
+    const one = await a.check(1);
+    const two = await a.check(2);
+    expect(new Set([one.dropFpid, two.dropFpid])).toEqual(new Set([901, 902]));
+
+    // Each add paired with the other win's drop.
+    await a.poll([
+      a.txn([
+        { fpid: 1, kind: "add", team: "A", source: "waivers" },
+        { fpid: two.dropFpid!, kind: "drop", team: "A" },
+      ]),
+      a.txn([
+        { fpid: 2, kind: "add", team: "A", source: "waivers" },
+        { fpid: one.dropFpid!, kind: "drop", team: "A" },
+      ]),
+    ]);
+    expect(await a.check(1)).toMatchObject({ status: "done", problems: [] });
+    expect(await a.check(2)).toMatchObject({ status: "done", problems: [] });
+  });
+
+  it("still checks price and drop when the roster showed the move first", async () => {
+    const a = await setupYahoo();
+    await a.fillRoster("A", [901, 902]);
+    await a.setDropList("A", [901, 902]);
+    await a.bid("A", 1, 20);
+    await a.bid("B", 1, 12);
+    await a.advance(HOUR);
+    vi.advanceTimersByTime(30 * MINUTE);
+
+    await a.rosterRow(1, "A");
+    await a.rosterRow(901, null);
+    await a.poll();
+    expect(await a.check(1)).toMatchObject({ status: "done", problems: [] });
+
+    // The add arrives in the feed: Yahoo charged $20 and the move also
+    // dropped 902.
+    await a.poll([
+      a.txn(
+        [
+          { fpid: 1, kind: "add", team: "A", source: "waivers" },
+          { fpid: 901, kind: "drop", team: "A" },
+          { fpid: 902, kind: "drop", team: "A" },
+        ],
+        { at: Date.now() - 5 * MINUTE, faabBid: 20 },
+      ),
+    ]);
+    const row = await a.check(1);
+    expect(row).toMatchObject({
+      status: "done",
+      problems: [
+        { kind: "priceDiffers", platformPrice: 20 },
+        { kind: "wrongDrop", fpid: 902 },
+      ],
+    });
+    expect(row.addTransactionId).toBeDefined();
+    expect(await a.claims()).toEqual([]);
   });
 
   it("does nothing while the auction is off", async () => {
