@@ -24,6 +24,7 @@ import { getErrorMessage } from "@shared/errors";
 import { FaabTradesSettingCard } from "../../../components/FaabTradesSettingCard";
 import { HowTiesWork } from "../../../components/HowTiesWork";
 import { formatSyncTime } from "../../../lib/formatSyncTime";
+import { SeasonCalendarCard } from "../../../components/SeasonCalendarCard";
 import { WaiverOrderCard } from "../../../components/WaiverOrderCard";
 import { WaiverSettingsNotice } from "../../../components/WaiverSettingsNotice";
 import { copyToClipboard } from "../../../lib/clipboard";
@@ -414,6 +415,7 @@ function SettingsTab() {
         </Stack>
       </Card>
 
+      <SeasonCalendarCard seasonId={seasonId} isCommissioner={isCommissioner} settings={settings} />
       <WaiverOrderCard seasonId={seasonId} isCommissioner={isCommissioner} />
       <FaabTradesSettingCard
         seasonId={seasonId}

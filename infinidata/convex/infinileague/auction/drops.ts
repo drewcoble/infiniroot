@@ -12,6 +12,7 @@ import { fetchYahooTransactions } from "../../infinidraft/yahoo/transactions";
 import type { IncomingTransaction } from "./moveChecks";
 import { getCurrentWeekKickoffForFpid } from "./eligibility";
 import { errorMessage, type JobResult } from "./jobHealth";
+import { calendarPhase, canStartRun } from "../../lib/seasonCalendar";
 
 /**
  * Daily auction runs for dropped players, on every provider.
@@ -158,6 +159,9 @@ export const processDrops = internalMutation({
     const rosteredFpids = new Set(rosteredRows.map((r) => r.fpid));
     const delayDays = settings.dropDelayDays ?? DEFAULT_DROP_DELAY_DAYS;
     const now = Date.now();
+    // Story 120: before bidding opens, while paused, or after it stops,
+    // drops start no run (logged, so they aren't looked at again).
+    const running = calendarPhase(settings, now) === "open";
 
     const log = async (
       drop: DropCandidate,
@@ -206,6 +210,10 @@ export const processDrops = internalMutation({
         await log(drop, "skippedStale");
         continue;
       }
+      if (!running) {
+        await log(drop, "skippedNotRunning");
+        continue;
+      }
 
       // Per player, not the whole players table - a poll sees a few drops.
       const kickoffAt = await getCurrentWeekKickoffForFpid(ctx, season, drop.fpid);
@@ -225,6 +233,11 @@ export const processDrops = internalMutation({
         continue;
       }
 
+      // A daily run that would close after the stop never starts.
+      if (!canStartRun(settings, now, run.runAt)) {
+        await log(drop, "skippedNotRunning");
+        continue;
+      }
       const cycleId = await getOrCreateDailyCycle(ctx, args.seasonId, run.runDate, run.runAt);
       await ctx.db.insert("faAuctionFpidCycles", {
         seasonId: args.seasonId,

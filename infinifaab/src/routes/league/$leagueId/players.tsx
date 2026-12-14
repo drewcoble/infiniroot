@@ -21,7 +21,10 @@ import { BidModal, type BidModalTarget } from "../../../components/BidModal";
 import { GlassAuctionPlayerRow } from "../../../components/cards/GlassAuctionPlayerRow";
 import { formatCountdown } from "@shared-core/countdown";
 import { useAuctionBoardState } from "@shared-core/useAuctionBoardState";
-import { useAuctionSettings } from "@shared-core/useAuctionSettings";
+import {
+  useAuctionSettings,
+  type AuctionSettingsWithCalendar,
+} from "@shared-core/useAuctionSettings";
 import { useBidsBoard } from "@shared-core/useBidsBoard";
 import { useCloseAuctionCycleNow } from "@shared-core/useCloseAuctionCycleNow";
 import { useManualCycleCandidates } from "@shared-core/useManualCycleCandidates";
@@ -36,6 +39,29 @@ import type { CycleType } from "@shared-core/CycleType";
 export const Route = createFileRoute("/league/$leagueId/players")({
   component: PlayersTab,
 });
+
+// Why no weekly run is open (story 120's season calendar first).
+function calendarNote(settings: AuctionSettingsWithCalendar): string {
+  if (!settings.enabled) return " and the weekly schedule is off.";
+  const now = Date.now();
+  const when = (at: number) =>
+    new Date(at).toLocaleString("en-US", {
+      timeZone: "America/New_York",
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    }) + " ET";
+  if (settings.biddingStopsAt !== undefined && now >= settings.biddingStopsAt) {
+    return ". Bidding has stopped for the season.";
+  }
+  if (settings.biddingOpensAt !== undefined && now < settings.biddingOpensAt) {
+    return `. Bidding opens ${when(settings.biddingOpensAt)}.`;
+  }
+  if (settings.runsPaused) return ". The commissioner has paused new runs.";
+  return " - check back soon.";
+}
 
 // A real league's full waiver pool can be thousands of players (see the
 // Shadynasty's bug writeup - 2,950 eligible for one 10-team league), so
@@ -209,7 +235,7 @@ function PlayersTab() {
         <Stack gap="xs">
           <Alert color="yellow" variant="light">
             No weekly auction window is open right now
-            {!settings.enabled ? " and the weekly schedule is off." : " - check back soon."}
+            {calendarNote(settings)}
           </Alert>
           {isCommissioner && (
             <Group>

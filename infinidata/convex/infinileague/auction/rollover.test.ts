@@ -339,6 +339,35 @@ describe("applySeasonRollover", () => {
     expect(newCycles).toEqual([]);
   });
 
+  it("carries the eliminated-teams rule but not last season's calendar dates (story 120)", async () => {
+    const r = await setupRollover();
+    await r.t.run(async (ctx) => {
+      const row = await ctx.db
+        .query("faAuctionSettings")
+        .withIndex("by_season", (q) => q.eq("seasonId", r.seasonId))
+        .unique();
+      await ctx.db.patch(row!._id, {
+        biddingOpensAt: Date.UTC(2026, 8, 11, 13),
+        biddingStopsAt: Date.UTC(2026, 11, 15, 8),
+        biddingStopKind: "regularSeason",
+        biddingStopWeek: 14,
+        runsPaused: true,
+        eliminatedTeamsCanBid: false,
+        eliminatedTeamIds: [r.teams.A!],
+      });
+    });
+    const newId = await r.t.mutation(
+      internal.infinileague.auction.rollover.applySeasonRollover,
+      r.rolloverArgs,
+    );
+    const { settings } = await newSeasonOf(r.t, newId);
+    expect(settings?.eliminatedTeamsCanBid).toBe(false);
+    expect(settings?.biddingOpensAt).toBeUndefined();
+    expect(settings?.biddingStopsAt).toBeUndefined();
+    expect(settings?.runsPaused).toBeUndefined();
+    expect(settings?.eliminatedTeamIds).toBeUndefined();
+  });
+
   it("shows both seasons on the dashboard, last season marked as past", async () => {
     const r = await setupRollover();
     const newId = await r.t.mutation(
