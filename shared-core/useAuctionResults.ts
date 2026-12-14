@@ -20,6 +20,10 @@ export interface AuctionResultRow {
   clearedEarly: boolean;
   // Commissioner only: when this win has to be applied on the platform.
   finishBy: number | null;
+  // Story 97: the commissioner voided this win - the team that had won it,
+  // and when. No one gets the player.
+  voidedTeamName: string | null;
+  voidedAt: number | null;
 }
 
 // Every closed auction cycle's results for a season, flat (one row per

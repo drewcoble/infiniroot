@@ -43,7 +43,7 @@ function formatAmount(amount: number): string {
 function entryLabel(entry: FaabLedgerRow): string {
   switch (entry.kind) {
     case "award":
-      return entry.playerName ?? "Award";
+      return `${entry.playerName ?? "Award"}${entry.voided ? " (voided)" : ""}`;
     case "adjustment":
       return "Commissioner adjustment";
     case "trade":
@@ -51,6 +51,8 @@ function entryLabel(entry: FaabLedgerRow): string {
       return entry.amount < 0
         ? `Traded to ${entry.counterpartyTeamName}`
         : `Traded from ${entry.counterpartyTeamName}`;
+    case "awardVoid":
+      return `${entry.playerName ?? "Win"} voided`;
   }
 }
 
@@ -80,6 +82,8 @@ export function FaabLedgerCard({ seasonId, isCommissioner, teams }: FaabLedgerCa
 
   const [amount, setAmount] = useState<number | "">("");
   const [note, setNote] = useState("");
+  // Story 97: an adjustment shows what it will do before it saves.
+  const [reviewing, setReviewing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -112,6 +116,7 @@ export function FaabLedgerCard({ seasonId, isCommissioner, teams }: FaabLedgerCa
     if (done) {
       setAmount("");
       setNote("");
+      setReviewing(false);
     }
   };
 
@@ -188,6 +193,7 @@ export function FaabLedgerCard({ seasonId, isCommissioner, teams }: FaabLedgerCa
               setTeamId(value);
               setAmount("");
               setNote("");
+              setReviewing(false);
             }}
             allowDeselect={false}
           />
@@ -223,14 +229,18 @@ export function FaabLedgerCard({ seasonId, isCommissioner, teams }: FaabLedgerCa
                           new Date(entry.createdAt).toLocaleDateString(),
                           entry.cycleType ? RUN_LABEL[entry.cycleType] : null,
                           entry.note,
-                          entry.platformStatus === "pending" ? `Waiting on ${provider}` : null,
+                          entry.platformStatus === "pending"
+                            ? entry.kind === "awardVoid"
+                              ? `Refund waiting on ${provider}`
+                              : `Waiting on ${provider}`
+                            : null,
                         ]
                           .filter(Boolean)
                           .join(" · ")}
                       </Text>
                     </Stack>
                     <Group gap="xs" wrap="nowrap">
-                      {isCommissioner && entry.platformStatus === "pending" && (
+                      {isCommissioner && entry.kind === "award" && entry.platformStatus === "pending" && (
                         <Button
                           size="compact-xs"
                           variant="subtle"
@@ -264,7 +274,10 @@ export function FaabLedgerCard({ seasonId, isCommissioner, teams }: FaabLedgerCa
                   placeholder="-5 or 10"
                   allowDecimal={false}
                   value={amount}
-                  onChange={(value) => setAmount(typeof value === "number" ? value : "")}
+                  onChange={(value) => {
+                    setAmount(typeof value === "number" ? value : "");
+                    setReviewing(false);
+                  }}
                   w={120}
                 />
                 <TextInput
@@ -272,17 +285,42 @@ export function FaabLedgerCard({ seasonId, isCommissioner, teams }: FaabLedgerCa
                   placeholder="Why"
                   value={note}
                   maxLength={200}
-                  onChange={(e) => setNote(e.currentTarget.value)}
+                  onChange={(e) => {
+                    setNote(e.currentTarget.value);
+                    setReviewing(false);
+                  }}
                   style={{ flex: 1, minWidth: 160 }}
                 />
                 <Button
-                  loading={busy}
-                  disabled={amount === "" || amount === 0 || note.trim() === ""}
-                  onClick={() => void handleAdjust()}
+                  disabled={amount === "" || amount === 0 || note.trim() === "" || reviewing}
+                  onClick={() => setReviewing(true)}
                 >
-                  Adjust
+                  Review
                 </Button>
               </Group>
+            )}
+            {isCommissioner && reviewing && amount !== "" && (
+              <Alert variant="light">
+                <Stack gap={6} align="flex-start">
+                  <Text size="sm">
+                    {amount < 0 ? "-" : "+"}${Math.abs(amount)} FAAB for {ledger.teamName}: $
+                    {ledger.remaining} to ${ledger.remaining + amount} left. Note: {note.trim()}
+                  </Text>
+                  <Group gap="xs">
+                    <Button size="xs" loading={busy} onClick={() => void handleAdjust()}>
+                      Adjust
+                    </Button>
+                    <Button
+                      size="xs"
+                      variant="subtle"
+                      disabled={busy}
+                      onClick={() => setReviewing(false)}
+                    >
+                      Back
+                    </Button>
+                  </Group>
+                </Stack>
+              </Alert>
             )}
             {isCommissioner && ledger.mode === "infinifaab" && settings?.faabTradesAllowed && (
               <FaabTradeForm

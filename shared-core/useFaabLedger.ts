@@ -8,13 +8,15 @@ export type FaabMode = "infinifaab" | "mirrored";
 // Mirrors convex/infinileague/auction/ledger.ts's FaabLedgerRow.
 export interface FaabLedgerRow {
   id: string;
-  kind: "award" | "adjustment" | "trade";
+  kind: "award" | "adjustment" | "trade" | "awardVoid";
   amount: number;
   createdAt: number;
   playerName: string | null;
   cycleType: CycleType | null;
   note: string | null;
   platformStatus: "pending" | "settled" | null;
+  // An award the commissioner voided (story 97).
+  voided: boolean;
   // A FAAB trade: the other team - traded to when amount is negative, from
   // when it's positive.
   counterpartyTeamName: string | null;
@@ -72,6 +74,8 @@ export function useAdjustFaab(): (args: {
   teamId: Id<"seasonTeams">;
   amount: number;
   note: string;
+  // The run it's made from on the Results tab, for that run's history.
+  cycleId?: Id<"faAuctionCycles">;
 }) => Promise<null> {
   return useMutation(api.infinileague.auction.ledger.adjustFaab);
 }
