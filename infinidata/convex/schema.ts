@@ -1977,7 +1977,10 @@ export default defineSchema({
     .index("by_user_created", ["userId", "createdAt"])
     .index("by_user_key_read", ["userId", "key", "readAt"])
     // Retention.
-    .index("by_created", ["createdAt"]),
+    .index("by_created", ["createdAt"])
+    // Deleting a league clears its alerts (leagues.ts's purgeSeasonData,
+    // story 264).
+    .index("by_season", ["seasonId"]),
 
   // One row per user who turned an alert kind off (story 106) - no row
   // means every kind is on. Per channel, so email (story 117) gets its own

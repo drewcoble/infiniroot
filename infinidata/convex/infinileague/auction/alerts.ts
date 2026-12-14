@@ -1,6 +1,12 @@
 import { v } from "convex/values";
 import { getAuthUserId } from "@convex-dev/auth/server";
-import { internalMutation, mutation, query, type MutationCtx } from "../../_generated/server";
+import {
+  internalMutation,
+  mutation,
+  query,
+  type MutationCtx,
+  type QueryCtx,
+} from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { internal } from "../../_generated/api";
 import {
@@ -530,6 +536,24 @@ function toItem(alert: Doc<"faAlerts">): AlertItem {
   };
 }
 
+// The seasons among `alerts` that still exist. A deleted league's alerts
+// stay until leagues.ts's purgeSeasonData clears them a batch at a time, a
+// few seconds at most; until then the bell leaves them out, so nothing
+// links to a league that's gone (story 264). One read per league.
+async function liveSeasonIds(
+  ctx: Pick<QueryCtx, "db">,
+  alerts: Doc<"faAlerts">[],
+): Promise<Set<Id<"seasons">>> {
+  const live = new Set<Id<"seasons">>();
+  const checked = new Set<Id<"seasons">>();
+  for (const alert of alerts) {
+    if (checked.has(alert.seasonId)) continue;
+    checked.add(alert.seasonId);
+    if ((await ctx.db.get(alert.seasonId)) !== null) live.add(alert.seasonId);
+  }
+  return live;
+}
+
 export interface AlertSummary {
   // Capped at MAX_UNREAD_READ; `more` means there are at least that many.
   unreadCount: number;
@@ -550,10 +574,12 @@ export const getMyAlertSummary = query({
       .withIndex("by_user_read_created", (q) => q.eq("userId", userId).eq("readAt", undefined))
       .order("desc")
       .take(MAX_UNREAD_READ);
+    const live = await liveSeasonIds(ctx, unread);
+    const shown = unread.filter((a) => live.has(a.seasonId));
     return {
-      unreadCount: unread.length,
+      unreadCount: shown.length,
       more: unread.length === MAX_UNREAD_READ,
-      urgent: unread
+      urgent: shown
         .filter((a) => a.urgent)
         .slice(0, MAX_URGENT_SHOWN)
         .map(toItem),
@@ -577,14 +603,19 @@ export const listMyAlerts = query({
       .withIndex("by_user_created", (q) => q.eq("userId", userId))
       .order("desc")
       .take(limit);
-    const leagueNames = new Map<Id<"seasons">, string | null>();
+    // A season that's gone maps to undefined and its alerts are left out
+    // (see liveSeasonIds above).
+    const leagueNames = new Map<Id<"seasons">, string | null | undefined>();
     for (const alert of alerts) {
       if (leagueNames.has(alert.seasonId)) continue;
       const season = await ctx.db.get(alert.seasonId);
       const league = season ? await ctx.db.get(season.leagueId) : null;
-      leagueNames.set(alert.seasonId, league?.name ?? null);
+      leagueNames.set(alert.seasonId, season ? (league?.name ?? null) : undefined);
     }
-    return alerts.map((a) => ({ ...toItem(a), leagueName: leagueNames.get(a.seasonId) ?? null }));
+    return alerts.flatMap((a) => {
+      const leagueName = leagueNames.get(a.seasonId);
+      return leagueName === undefined ? [] : [{ ...toItem(a), leagueName }];
+    });
   },
 });
 

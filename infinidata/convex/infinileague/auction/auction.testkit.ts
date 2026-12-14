@@ -431,6 +431,8 @@ export async function setupAuction(opts: AuctionSetup = {}) {
   return {
     t,
     owner,
+    // The owner's user id (the league's commissioner).
+    userId: ids.userId,
     seasonId,
     teams,
     teamId,

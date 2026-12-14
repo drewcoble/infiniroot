@@ -137,6 +137,9 @@ export const recordSyncResult = internalMutation({
     error: v.optional(v.string()),
   },
   handler: async (ctx, args): Promise<void> => {
+    // A sync that was running when its league was deleted: writing now
+    // would leave a row behind for a season that's gone (story 264).
+    if ((await ctx.db.get(args.seasonId)) === null) return;
     const now = Date.now();
     const existing = await readPlatformSyncRow(ctx, args.seasonId);
     const error = (args.error ?? "Sync failed.").slice(0, MAX_ERROR_LENGTH);
