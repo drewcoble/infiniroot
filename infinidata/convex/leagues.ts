@@ -30,6 +30,7 @@ import {
   requireDraftNotStarted,
 } from "./lib/access";
 import { insertSeasonTeams } from "./lib/seasonTeams";
+import { deleteTeamRosterData } from "./rosterSync";
 import {
   countFreeLeagueGrantsForYear,
   FREE_LEAGUES_PER_YEAR,
@@ -921,12 +922,7 @@ async function deleteOneSeason(ctx: MutationCtx, seasonId: Id<"seasons">) {
     .withIndex("by_season", (q) => q.eq("seasonId", seasonId))
     .collect();
   for (const team of teams) {
-    for (const row of await ctx.db
-      .query("rosterPlayers")
-      .withIndex("by_team", (q) => q.eq("teamId", team._id))
-      .collect()) {
-      await ctx.db.delete(row._id);
-    }
+    await deleteTeamRosterData(ctx, team._id);
     await ctx.db.delete(team._id);
   }
 
