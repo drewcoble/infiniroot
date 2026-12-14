@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import type { GenericId as Id } from "convex/values";
 import { Center, Loader, Stack, Text } from "@mantine/core";
 import glass from "@shared/glass/GlassMatchupCard.module.css";
@@ -12,8 +12,14 @@ import { useMyParticipation } from "@shared-core/useMyParticipation";
 import { useRookieFpids } from "@shared-core/useRookieFpids";
 import type { CycleType } from "@shared-core/CycleType";
 
+// `player` opens that player's bid sheet - where an outbid or invalid-bid
+// alert takes you (story 106). It's cleared once the sheet opens.
 export const Route = createFileRoute("/league/$leagueId/myBids")({
   component: BidsTab,
+  validateSearch: (search: Record<string, unknown>): { player?: number } => {
+    const player = Number(search.player);
+    return Number.isInteger(player) && player > 0 ? { player } : {};
+  },
 });
 
 const SECTIONS: Array<{ category: BidBoardRow["category"]; title: string }> = [
@@ -44,6 +50,8 @@ const CYCLE_TYPE_LABEL: Record<CycleType, string | null> = {
 function BidsTab() {
   const { leagueId } = Route.useParams();
   const seasonId = leagueId as Id<"seasons">;
+  const { player: alertPlayer } = Route.useSearch();
+  const navigate = useNavigate({ from: Route.fullPath });
 
   const rows = useBidsBoard(seasonId);
   const participation = useMyParticipation(seasonId);
@@ -51,6 +59,18 @@ function BidsTab() {
   const rookieFpidSet = useRookieFpids();
 
   const [bidTarget, setBidTarget] = useState<BidModalTarget | null>(null);
+  // The alert's player whose sheet this already opened.
+  const [openedPlayer, setOpenedPlayer] = useState<number | undefined>(undefined);
+
+  useEffect(() => {
+    if (alertPlayer !== undefined && alertPlayer === openedPlayer) {
+      void navigate({ search: {}, replace: true });
+    }
+  }, [alertPlayer, openedPlayer, navigate]);
+
+  if (alertPlayer === undefined && openedPlayer !== undefined) {
+    setOpenedPlayer(undefined);
+  }
 
   if (rows === undefined || participation === undefined || settings === undefined) {
     return (
@@ -72,6 +92,16 @@ function BidsTab() {
       ...(row.myTie && !row.myTie.leading && row.myTeamId ? { tieTeamId: row.myTeamId } : {}),
     });
   };
+
+  // Arrived from an alert: open that player's sheet once (your own bid's
+  // row first). A player no longer on the board just shows the board.
+  if (alertPlayer !== undefined && alertPlayer !== openedPlayer) {
+    setOpenedPlayer(alertPlayer);
+    const row =
+      rows.find((r) => r.fpid === alertPlayer && r.myTeamId) ??
+      rows.find((r) => r.fpid === alertPlayer);
+    if (row && participation.teams.length > 0) openBidModal(row);
+  }
 
   return (
     <Stack gap="lg">
