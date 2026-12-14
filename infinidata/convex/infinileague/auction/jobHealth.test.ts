@@ -125,7 +125,7 @@ describe("closes", () => {
   });
 
   it("records a close that failed and tells the commissioner which run", async () => {
-    const a = await setupAuction({ weeklyMinutes: 60 });
+    const a = await setupAuction({ weeklyMinutes: 60, settings: { enabled: true } });
     await a.bid("A", 1, 20);
     const closesAt = (await a.cycle(a.weeklyCycleId!)).closesAt;
     closeFailure.on = true;
@@ -176,7 +176,8 @@ describe("closes", () => {
     const cycle = await a.cycle(a.weeklyCycleId!);
     expect(cycle.status).toBe("closed");
     expect(cycle.warnings).toEqual([
-      "This run closed late: its scheduled close didn't finish, so InfiniFaab's backup check closed it.",
+      "This run closed late: its scheduled close ran late or didn't finish, " +
+        "so the run closed after its close time.",
     ]);
   });
 });
@@ -258,7 +259,7 @@ describe("admin view", () => {
   }
 
   it("lists every failing job with its error, longest failing first", async () => {
-    const a = await setupAuction({ weeklyMinutes: null });
+    const a = await setupAuction({ weeklyMinutes: null, settings: { enabled: true } });
     await record(a, "waiverRefresh", false, { error: "Yahoo said 999" });
     vi.advanceTimersByTime(MINUTE);
     await record(a, "cycleBackstop", false, { error: "Boom" });
@@ -272,10 +273,128 @@ describe("admin view", () => {
     ]);
   });
 
+  it("leaves out leagues whose auction is off, and seasons that are gone", async () => {
+    const on = await setupAuction({ weeklyMinutes: null, settings: { enabled: true } });
+    await record(on, "waiverRefresh", false, { error: "Yahoo said 999" });
+    const off = await setupAuction({ weeklyMinutes: null });
+    await record(off, "dropDetection", false, { error: "Sleeper said 500" });
+    const gone = await setupAuction({ weeklyMinutes: null, settings: { enabled: true } });
+    await record(gone, "cycleBackstop", false, { error: "Boom" });
+    // A row left from before deleting a season cleaned these up.
+    await gone.t.run(async (ctx) => {
+      await ctx.db.insert("faAuctionJobHealth", {
+        seasonId: gone.seasonId,
+        job: "close",
+        failingSince: Date.now(),
+        consecutiveFailures: 1,
+        lastError: "Stuck",
+      });
+    });
+    await gone.t.run(async (ctx) => {
+      await ctx.db.delete(gone.seasonId);
+    });
+
+    for (const a of [on, off, gone]) {
+      const admin = await superAdmin(a);
+      const rows = await admin.query(api.infinileague.auction.jobHealth.listFailingAuctionJobs, {});
+      // Each test auction has its own database, so only `on` lists anything.
+      expect(rows.map((row) => row.job)).toEqual(a === on ? ["waiverRefresh"] : []);
+    }
+  });
+
   it("is for super-admins only", async () => {
     const a = await setupAuction({ weeklyMinutes: null });
     await expect(
       a.owner.query(api.infinileague.auction.jobHealth.listFailingAuctionJobs, {}),
     ).rejects.toThrow("Only super-admins");
+  });
+});
+
+describe("a league's auction turned off or deleted (story 196)", () => {
+  async function failingAuction() {
+    const a = await setupAuction({ weeklyMinutes: null, settings: { enabled: true } });
+    await record(a, "cycleBackstop", false, { error: "Boom" });
+    expect(await failingJobs(a)).toHaveLength(1);
+    return a;
+  }
+
+  async function rowCount(a: Auction) {
+    return await a.t.run(
+      async (ctx) =>
+        (
+          await ctx.db
+            .query("faAuctionJobHealth")
+            .withIndex("by_season_job", (q) => q.eq("seasonId", a.seasonId))
+            .collect()
+        ).length,
+    );
+  }
+
+  it("turning the auction off clears its job health and the commissioner's notice", async () => {
+    const a = await failingAuction();
+    await a.owner.mutation(api.infinileague.auction.settings.setAuctionEnabled, {
+      seasonId: a.seasonId,
+      enabled: false,
+    });
+    expect(await rowCount(a)).toBe(0);
+    expect(await failingJobs(a)).toEqual([]);
+  });
+
+  it("turning it off from the Settings form clears it too", async () => {
+    const a = await failingAuction();
+    await a.owner.mutation(api.infinileague.auction.settings.updateAuctionSettings, {
+      seasonId: a.seasonId,
+      enabled: false,
+      closeWeekday: 3,
+      closeHour: 12,
+      closeMinute: 0,
+      minIncrement: 1,
+      startingBid: 1,
+      antiSnipeMinutes: 5,
+      dropDelayDays: 1,
+    });
+    expect(await rowCount(a)).toBe(0);
+  });
+
+  it("saving settings with the auction still on leaves its job health alone", async () => {
+    const a = await failingAuction();
+    await a.owner.mutation(api.infinileague.auction.settings.setAuctionEnabled, {
+      seasonId: a.seasonId,
+      enabled: true,
+    });
+    expect(await rowCount(a)).toBe(1);
+    expect(await failingJobs(a)).toHaveLength(1);
+  });
+
+  it("a failure recorded while the auction is off never shows, and turning it on starts fresh", async () => {
+    const a = await setupAuction({ weeklyMinutes: null });
+    // An in-flight job that finished after the auction was turned off.
+    await record(a, "cycleBackstop", false, { error: "Boom" });
+    expect(await failingJobs(a)).toEqual([]);
+    await a.owner.mutation(api.infinileague.auction.settings.setAuctionEnabled, {
+      seasonId: a.seasonId,
+      enabled: true,
+    });
+    expect(await rowCount(a)).toBe(0);
+    expect(await failingJobs(a)).toEqual([]);
+  });
+
+  it("deleting the league deletes its job health", async () => {
+    const a = await failingAuction();
+    await a.owner.mutation(api.leagues.deleteLeague, { id: a.seasonId });
+    expect(await rowCount(a)).toBe(0);
+  });
+});
+
+describe("one notice for one cause (story 196)", () => {
+  it("hides the backstop's notice while a close's notice is showing", async () => {
+    const a = await setupAuction({ weeklyMinutes: 60, settings: { enabled: true } });
+    await record(a, "close", false, { error: "Stuck", cycleId: a.weeklyCycleId! });
+    await record(a, "cycleBackstop", false, { error: "Stuck" });
+    expect((await failingJobs(a)).map((n) => n.job)).toEqual(["close"]);
+
+    // The close clears; a backstop that still fails shows again.
+    await record(a, "close", true, { cycleId: a.weeklyCycleId! });
+    expect((await failingJobs(a)).map((n) => n.job)).toEqual(["cycleBackstop"]);
   });
 });

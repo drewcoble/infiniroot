@@ -1,9 +1,10 @@
 import { v } from "convex/values";
-import { mutation, query } from "../../_generated/server";
-import type { Doc } from "../../_generated/dataModel";
+import { mutation, query, type MutationCtx } from "../../_generated/server";
+import type { Doc, Id } from "../../_generated/dataModel";
 import { requireSeasonOwner, requireSeasonParticipant } from "../../lib/access";
 import { DEFAULT_FAAB_MODE, type FaabMode } from "../../lib/faabLedger";
 import { BID_RULE_DEFAULTS } from "./ranking";
+import { clearSeasonJobHealth } from "./jobHealth";
 import { seedWaiverOrderIfUnset } from "./waiverOrder";
 
 // The only time zone infinifaab's auction schedule ever runs on - not a
@@ -62,6 +63,18 @@ function turnedOnStamp(
   enabled: boolean,
 ): { enabledAt?: number } {
   return enabled && !existing?.enabled ? { enabledAt: Date.now() } : {};
+}
+
+// Turning the auction off stops its jobs, so a failing one would never
+// clear; turning it back on starts them fresh. Either way the season's job
+// health starts over (story 196, jobHealth.ts).
+async function clearJobHealthIfToggled(
+  ctx: MutationCtx,
+  seasonId: Id<"seasons">,
+  existing: Doc<"faAuctionSettings"> | null,
+  enabled: boolean,
+): Promise<void> {
+  if ((existing?.enabled ?? false) !== enabled) await clearSeasonJobHealth(ctx, seasonId);
 }
 
 // Any participant can read the settings (they need the close time and bid
@@ -132,6 +145,7 @@ export const updateAuctionSettings = mutation({
       .withIndex("by_season", (q) => q.eq("seasonId", seasonId))
       .unique();
     const stamp = turnedOnStamp(existing, args.enabled);
+    await clearJobHealthIfToggled(ctx, seasonId, existing, args.enabled);
     if (existing) {
       await ctx.db.patch(existing._id, { ...fields, timeZone: AUCTION_TIME_ZONE, ...stamp });
     } else {
@@ -162,6 +176,7 @@ export const setAuctionEnabled = mutation({
       .withIndex("by_season", (q) => q.eq("seasonId", args.seasonId))
       .unique();
     const stamp = turnedOnStamp(existing, args.enabled);
+    await clearJobHealthIfToggled(ctx, args.seasonId, existing, args.enabled);
     if (existing) {
       await ctx.db.patch(existing._id, { enabled: args.enabled, ...stamp });
     } else {
