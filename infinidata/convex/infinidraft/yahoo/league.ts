@@ -31,24 +31,34 @@ export const listMyYahooLeagues = action({
       internal.infinidraft.yahoo.oauth.requireSignedInUserId,
       {},
     );
-    return await withYahooToken(ctx, userId, async (accessToken) => {
-      const json = await fetchYahooApi<unknown>(
-        accessToken,
-        "/users;use_login=1/games;game_keys=nfl/leagues",
-      );
-      const seen = new Map<string, { leagueKey: string; name: string }>();
-      for (const node of findNodesByKey(json, "league")) {
-        const fields = mergeYahooFields(node);
-        if (typeof fields.league_key !== "string") continue;
-        seen.set(fields.league_key, {
-          leagueKey: fields.league_key,
-          name: typeof fields.name === "string" ? fields.name : "Unknown league",
-        });
-      }
-      return [...seen.values()];
-    });
+    return await withYahooToken(ctx, userId, (accessToken) =>
+      fetchYahooLeaguesForLogin(accessToken),
+    );
   },
 });
+
+// The signed-in Yahoo account's leagues in the current NFL game (Yahoo's
+// "nfl" game key always means this season's game). Shared with InfiniFaab's
+// season rollover (infinileague/auction/rollover.ts), which looks through
+// them for the league that renews last season's.
+export async function fetchYahooLeaguesForLogin(
+  accessToken: string,
+): Promise<Array<{ leagueKey: string; name: string }>> {
+  const json = await fetchYahooApi<unknown>(
+    accessToken,
+    "/users;use_login=1/games;game_keys=nfl/leagues",
+  );
+  const seen = new Map<string, { leagueKey: string; name: string }>();
+  for (const node of findNodesByKey(json, "league")) {
+    const fields = mergeYahooFields(node);
+    if (typeof fields.league_key !== "string") continue;
+    seen.set(fields.league_key, {
+      leagueKey: fields.league_key,
+      name: typeof fields.name === "string" ? fields.name : "Unknown league",
+    });
+  }
+  return [...seen.values()];
+}
 
 export interface YahooTeamRow {
   teamKey: string;
@@ -60,13 +70,20 @@ export interface YahooTeamRow {
   // auto-select "which team is me" the same way previewSleeperImport uses
   // the resolved Sleeper user_id.
   isCurrentUser: boolean;
+  // Yahoo's account id (guid) of every manager and co-manager on the team -
+  // the same person keeps the same guid from season to season, which is how
+  // InfiniFaab's season rollover (infinileague/auction/rollover.ts) tells
+  // that the same people run a team. From Yahoo's documented manager fields,
+  // NOT confirmed against a live response (see YAHOO.md); empty when Yahoo
+  // sends none.
+  managerGuids: string[];
 }
 
-// Shared by fetchYahooLeagueTeams (Season Settings' team-mapping step) and
-// previewYahooImport below (creation-time import) - both need "every team
-// in this league, with its manager name and whether it's the signed-in
-// user's own team."
-async function fetchYahooTeamsForLeague(
+// Shared by fetchYahooLeagueTeams (Season Settings' team-mapping step),
+// previewYahooImport below (creation-time import) and InfiniFaab's season
+// rollover - all need "every team in this league, with its manager name
+// and whether it's the signed-in user's own team."
+export async function fetchYahooTeamsForLeague(
   accessToken: string,
   leagueKey: string,
 ): Promise<YahooTeamRow[]> {
@@ -98,6 +115,9 @@ async function fetchYahooTeamsForLeague(
         managerName:
           typeof managerName === "string" ? managerName : "Unknown manager",
         isCurrentUser,
+        managerGuids: managerFields
+          .map((m) => m.guid)
+          .filter((guid): guid is string => typeof guid === "string" && guid !== ""),
       };
     })
     .filter((team) => team.teamKey !== "");
@@ -972,7 +992,7 @@ export async function fetchYahooDraftStatus(
   return draftStatus;
 }
 
-function priorLeagueKeyFromRenew(renew: string): string | undefined {
+export function priorLeagueKeyFromRenew(renew: string): string | undefined {
   const match = /^(\d+)_(\d+)$/.exec(renew);
   if (!match) return undefined;
   return `${match[1]}.l.${match[2]}`;

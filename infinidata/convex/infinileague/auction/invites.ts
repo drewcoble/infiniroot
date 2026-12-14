@@ -142,11 +142,15 @@ export const redeemTeamInvite = mutation({
     if (!userId) {
       throw new Error("You must be signed in.");
     }
-    const invite = await ctx.db
+    // A season rollover (rollover.ts) moves a team's link to its new-season
+    // team, so one token can have a revoked row (last season) and an
+    // active one - the active one is where the link leads.
+    const invites = await ctx.db
       .query("leagueTeamInvites")
       .withIndex("by_token", (q) => q.eq("token", args.token))
-      .unique();
-    if (!invite || invite.revokedAt !== undefined) {
+      .collect();
+    const invite = invites.find((i) => i.revokedAt === undefined);
+    if (!invite) {
       throw new Error("This invite link is no longer valid.");
     }
 
