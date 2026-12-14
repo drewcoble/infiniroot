@@ -1,15 +1,17 @@
 import { useState } from "react";
 import type { GenericId as Id } from "convex/values";
 import { Alert, Box, Button, Center, Stack, Tabs, Text } from "@mantine/core";
-import { createFileRoute, Link, Outlet, useLocation, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, Navigate, Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import type { LucideIcon } from "lucide-react";
 import { Gavel, LayoutGrid, ListChecks, Settings, UserSearch } from "lucide-react";
 import { AppHeader } from "../../../components/AppHeader";
+import { seasonPlace } from "../../../lib/leagueSeasons";
 import { BottomNav } from "@shared/BottomNav";
 import { getErrorMessage } from "@shared/errors";
 import { useLoadingSplash } from "@shared/LoadingSplash";
 import { PageContainer } from "@shared/PageContainer";
 import { useAuctionSettings } from "@shared-core/useAuctionSettings";
+import { useMyAuctionSeasons } from "@shared-core/useMyAuctionSeasons";
 import { useMyParticipation } from "@shared-core/useMyParticipation";
 import { useSetAuctionEnabled } from "@shared-core/useSetAuctionEnabled";
 
@@ -53,6 +55,10 @@ function LeagueLayout() {
 
   const settings = useAuctionSettings(seasonId);
   const participation = useMyParticipation(seasonId);
+  // Same subscription AppHeader already holds - tells a past season (the
+  // league has started a newer one, story 114) apart from one whose auction
+  // just isn't on yet.
+  const seasons = useMyAuctionSeasons();
   const setAuctionEnabled = useSetAuctionEnabled();
   const [enabling, setEnabling] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -123,10 +129,33 @@ function LeagueLayout() {
 
   // The splash covers the page until this league's auction settings and
   // your teams are in, so the tabs and the blocking screen never flash.
-  useLoadingSplash(settings === undefined || participation === undefined);
+  useLoadingSplash(
+    settings === undefined || participation === undefined || seasons === undefined,
+  );
 
-  if (settings === undefined || participation === undefined) {
+  if (settings === undefined || participation === undefined || seasons === undefined) {
     return null;
+  }
+
+  const place = seasonPlace(seasons, leagueId);
+
+  // A past season's auction is over, but its Results stay open, read only.
+  if (!settings.enabled && place.isPast) {
+    if (activeValue !== "results") {
+      return <Navigate to="/league/$leagueId/results" params={{ leagueId }} replace />;
+    }
+    return (
+      <PageContainer pb={{ base: "calc(100px + env(safe-area-inset-bottom))", sm: "xl" }}>
+        <Stack gap="md">
+          <AppHeader />
+          <Text size="sm" c="dimmed">
+            {place.season ? `The ${place.season.year} season` : "This season"} is over, so only
+            its results are open.
+          </Text>
+          <Outlet />
+        </Stack>
+      </PageContainer>
+    );
   }
 
   if (!settings.enabled) {
