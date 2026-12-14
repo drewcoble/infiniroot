@@ -116,10 +116,7 @@ export function RunCorrections({
 function useSave() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const run = async (
-    action: () => Promise<unknown>,
-    fallback: string,
-  ): Promise<boolean> => {
+  const run = async (action: () => Promise<unknown>, fallback: string): Promise<boolean> => {
     setBusy(true);
     setError(null);
     try {
@@ -214,9 +211,7 @@ function voidReviewLines(preview: VoidAwardPreview): string[] {
         "you can change the order in Settings.",
     );
   }
-  lines.push(
-    "Every team sees that the win was voided, and your note shows in this run's history.",
-  );
+  lines.push("Every team sees that the win was voided, and your note shows in this run's history.");
   return lines;
 }
 
@@ -228,22 +223,14 @@ interface VoidWinModalProps {
   wins: AuctionResultRow[];
 }
 
-function VoidWinModal({
-  opened,
-  onClose,
-  seasonId,
-  cycleId,
-  wins,
-}: VoidWinModalProps) {
+function VoidWinModal({ opened, onClose, seasonId, cycleId, wins }: VoidWinModalProps) {
   const [fpid, setFpid] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [reviewing, setReviewing] = useState(false);
   const voidAward = useVoidAward();
   const { busy, error, setError, run } = useSave();
   const preview = usePreviewVoidAward(
-    opened && reviewing && fpid !== null
-      ? { seasonId, cycleId, fpid: Number(fpid) }
-      : null,
+    opened && reviewing && fpid !== null ? { seasonId, cycleId, fpid: Number(fpid) } : null,
   );
 
   const close = () => {
@@ -293,8 +280,7 @@ function VoidWinModal({
             onChange={(e) => setNote(e.currentTarget.value)}
           />
           <Text size="xs" c="dimmed">
-            No one gets the player, not even the runner-up. The player goes into
-            the next run.
+            No one gets the player, not even the runner-up. The player goes into the next run.
           </Text>
           <Group justify="flex-end">
             <Button variant="subtle" onClick={close}>
@@ -334,19 +320,10 @@ function VoidWinModal({
             </Alert>
           )}
           <Group justify="flex-end">
-            <Button
-              variant="subtle"
-              onClick={() => setReviewing(false)}
-              disabled={busy}
-            >
+            <Button variant="subtle" onClick={() => setReviewing(false)} disabled={busy}>
               Back
             </Button>
-            <Button
-              color="red"
-              loading={busy}
-              disabled={!preview}
-              onClick={() => void confirm()}
-            >
+            <Button color="red" loading={busy} disabled={!preview} onClick={() => void confirm()}>
               Void win
             </Button>
           </Group>
@@ -364,13 +341,7 @@ interface AdjustFaabModalProps {
   teams: Array<{ teamId: string; name: string }>;
 }
 
-function AdjustFaabModal({
-  opened,
-  onClose,
-  seasonId,
-  cycleId,
-  teams,
-}: AdjustFaabModalProps) {
+function AdjustFaabModal({ opened, onClose, seasonId, cycleId, teams }: AdjustFaabModalProps) {
   const [teamId, setTeamId] = useState<string | null>(null);
   const [amount, setAmount] = useState<number | "">("");
   const [note, setNote] = useState("");
@@ -382,8 +353,7 @@ function AdjustFaabModal({
     seasonId,
     opened && teamId ? (teamId as Id<"seasonTeams">) : undefined,
   );
-  const picked =
-    opened && teamId !== null && ledger?.teamId === teamId ? ledger : null;
+  const picked = opened && teamId !== null && ledger?.teamId === teamId ? ledger : null;
 
   const close = () => {
     setTeamId(null);
@@ -430,9 +400,7 @@ function AdjustFaabModal({
             placeholder="-5 or 10"
             allowDecimal={false}
             value={amount}
-            onChange={(value) =>
-              setAmount(typeof value === "number" ? value : "")
-            }
+            onChange={(value) => setAmount(typeof value === "number" ? value : "")}
           />
           <TextInput
             label="Note"
@@ -446,12 +414,7 @@ function AdjustFaabModal({
               Cancel
             </Button>
             <Button
-              disabled={
-                teamId === null ||
-                amount === "" ||
-                amount === 0 ||
-                note.trim() === ""
-              }
+              disabled={teamId === null || amount === "" || amount === 0 || note.trim() === ""}
               onClick={() => setReviewing(true)}
             >
               Review
@@ -465,15 +428,14 @@ function AdjustFaabModal({
           ) : (
             <Stack gap={6}>
               <Text size="sm">
-                {formatSigned(amount)} FAAB for {picked.teamName}: $
-                {picked.remaining} to ${picked.remaining + amount} left.
+                {formatSigned(amount)} FAAB for {picked.teamName}: ${picked.remaining} to $
+                {picked.remaining + amount} left.
               </Text>
               <Text size="sm" c="dimmed">
                 Note: {note.trim()}
               </Text>
               <Text size="xs" c="dimmed">
-                {picked.teamName} sees this in its FAAB ledger, and it shows in
-                this run's history.
+                {picked.teamName} sees this in its FAAB ledger, and it shows in this run's history.
               </Text>
             </Stack>
           )}
@@ -483,18 +445,10 @@ function AdjustFaabModal({
             </Alert>
           )}
           <Group justify="flex-end">
-            <Button
-              variant="subtle"
-              onClick={() => setReviewing(false)}
-              disabled={busy}
-            >
+            <Button variant="subtle" onClick={() => setReviewing(false)} disabled={busy}>
               Back
             </Button>
-            <Button
-              loading={busy}
-              disabled={!picked}
-              onClick={() => void confirm()}
-            >
+            <Button loading={busy} disabled={!picked} onClick={() => void confirm()}>
               Adjust
             </Button>
           </Group>

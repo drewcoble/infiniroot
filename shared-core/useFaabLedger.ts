@@ -17,6 +17,9 @@ export interface FaabLedgerRow {
   platformStatus: "pending" | "settled" | null;
   // An award the commissioner voided (story 97).
   voided: boolean;
+  // A FAAB trade: the other team - traded to when amount is negative, from
+  // when it's positive.
+  counterpartyTeamName: string | null;
 }
 
 // Mirrors convex/infinileague/auction/ledger.ts's FaabLedger.

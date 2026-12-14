@@ -31,6 +31,9 @@ export interface FaabLedgerRow {
   // Story 97: an award the commissioner voided (its "awardVoid" entry
   // gives the price back).
   voided: boolean;
+  // A FAAB trade (faabTrades.ts): the other team in it - traded to when the
+  // amount is negative, from when it's positive.
+  counterpartyTeamName: string | null;
 }
 
 export interface FaabLedger {
@@ -86,6 +89,17 @@ export const getFaabLedger = query({
       ),
     );
     const nameByFpid = new Map(fpids.map((fpid, i) => [fpid, players[i]?.name ?? null]));
+    const counterpartyIds = [
+      ...new Set(
+        entries.flatMap((entry) =>
+          entry.counterpartyTeamId !== undefined ? [entry.counterpartyTeamId] : [],
+        ),
+      ),
+    ];
+    const counterparties = await Promise.all(counterpartyIds.map((id) => ctx.db.get(id)));
+    const teamNameById = new Map(
+      counterpartyIds.map((id, i) => [id, counterparties[i]?.name ?? "Removed team"]),
+    );
 
     return {
       teamId,
@@ -114,6 +128,10 @@ export const getFaabLedger = query({
           platformStatus:
             entry.platformStatus === "voided" ? null : (entry.platformStatus ?? null),
           voided: voidedIds.has(entry._id),
+          counterpartyTeamName:
+            entry.counterpartyTeamId !== undefined
+              ? (teamNameById.get(entry.counterpartyTeamId) ?? "Removed team")
+              : null,
         }))
         .reverse(),
     };
