@@ -1382,6 +1382,9 @@ export default defineSchema({
     dropCycleDurationHours: v.optional(v.number()),
     dropDelayDays: v.optional(v.number()),
     faabMode: v.optional(v.union(v.literal("infinifaab"), v.literal("mirrored"))),
+    // Whether the commissioner can record FAAB traded between teams
+    // (infinileague/auction/faabTrades.ts). Unset reads as off.
+    faabTradesAllowed: v.optional(v.boolean()),
   }).index("by_season", ["seasonId"]),
 
   // A bidding window scoped by `type`: "weekly" is the always-on recurring
@@ -1716,11 +1719,29 @@ export default defineSchema({
     settledAt: v.optional(v.number()),
     note: v.optional(v.string()),
     createdByUserId: v.optional(v.id("users")),
+    // kind "trade": the trade this side belongs to and the other team in it.
+    tradeId: v.optional(v.id("faAuctionFaabTrades")),
+    counterpartyTeamId: v.optional(v.id("seasonTeams")),
   })
     .index("by_season_team", ["seasonId", "teamId"])
     // A team's recent entries only - the drop check (lib/dropList.ts) needs
     // just the last few days' awards, not the whole season.
     .index("by_season_team_created", ["seasonId", "teamId", "createdAt"]),
+
+  // FAAB one team traded to another, recorded by the commissioner
+  // (infinileague/auction/faabTrades.ts's recordFaabTrade) - one row per
+  // trade, for the commissioner report. Each side also gets a "trade"
+  // faAuctionLedger row (-amount for fromTeamId, +amount for toTeamId), so
+  // remaining FAAB stays one ledger read per team.
+  faAuctionFaabTrades: defineTable({
+    seasonId: v.id("seasons"),
+    fromTeamId: v.id("seasonTeams"),
+    toTeamId: v.id("seasonTeams"),
+    amount: v.number(),
+    note: v.string(),
+    createdAt: v.number(),
+    createdByUserId: v.id("users"),
+  }).index("by_season_created", ["seasonId", "createdAt"]),
 
   // A platform FAAB change InfiniFaab couldn't explain, for a league that
   // mirrors FAAB on the platform (convex/lib/faabLedger.ts's

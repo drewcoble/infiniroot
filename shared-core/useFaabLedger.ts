@@ -15,6 +15,9 @@ export interface FaabLedgerRow {
   cycleType: CycleType | null;
   note: string | null;
   platformStatus: "pending" | "settled" | null;
+  // A FAAB trade: the other team - traded to when amount is negative, from
+  // when it's positive.
+  counterpartyTeamName: string | null;
 }
 
 // Mirrors convex/infinileague/auction/ledger.ts's FaabLedger.

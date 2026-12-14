@@ -20,6 +20,7 @@ import {
 import { Check, Copy } from "lucide-react";
 import { EditableNumberStepper } from "@shared/NumberStepper";
 import { getErrorMessage } from "@shared/errors";
+import { FaabTradesSettingCard } from "../../../components/FaabTradesSettingCard";
 import { HowTiesWork } from "../../../components/HowTiesWork";
 import { formatSyncTime } from "../../../lib/formatSyncTime";
 import { WaiverOrderCard } from "../../../components/WaiverOrderCard";
@@ -413,6 +414,12 @@ function SettingsTab() {
       </Card>
 
       <WaiverOrderCard seasonId={seasonId} isCommissioner={isCommissioner} />
+      <FaabTradesSettingCard
+        seasonId={seasonId}
+        isCommissioner={isCommissioner}
+        allowed={settings.faabTradesAllowed}
+        faabMode={settings.faabMode}
+      />
       <RosterSyncCard seasonId={seasonId} />
       <HowTiesWork opened={howTiesOpen} onClose={() => setHowTiesOpen(false)} />
 
