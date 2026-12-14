@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { mutation } from "../../_generated/server";
 import { positionValidator } from "../../positions";
+import { playerMatchFields } from "../../playerNameMatch";
 import { requireDraftStarted } from "../../lib/access";
 
 // Escape hatch for a real player the app has no data for - too recent a
@@ -65,6 +66,7 @@ export const addCustomPlayer = mutation({
     await ctx.db.insert("players", {
       fpid,
       name,
+      ...playerMatchFields(name),
       position: args.position,
       team: null,
       updatedAt: now,

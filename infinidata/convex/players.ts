@@ -4,8 +4,11 @@ import {
   internalQuery,
   mutation,
   query,
+  type QueryCtx,
 } from "./_generated/server";
+import { internal } from "./_generated/api";
 import { positionValidator } from "./positions";
+import { playerMatchFields } from "./playerNameMatch";
 
 // Every fpid we've ever chosen to track (populated by upsertPlayers below,
 // so it never grows beyond "players we decided were roster-relevant").
@@ -78,6 +81,7 @@ export const upsertPlayers = mutation({
       if (existing) {
         await ctx.db.patch(existing._id, {
           name: row.name,
+          ...playerMatchFields(row.name),
           position: row.position,
           team: row.team,
           ...(row.yearsExp !== undefined ? { yearsExp: row.yearsExp } : {}),
@@ -88,6 +92,7 @@ export const upsertPlayers = mutation({
         await ctx.db.insert("players", {
           fpid: row.fpid,
           name: row.name,
+          ...playerMatchFields(row.name),
           position: row.position,
           team: row.team,
           ...(row.yearsExp !== undefined ? { yearsExp: row.yearsExp } : {}),
@@ -97,7 +102,47 @@ export const upsertPlayers = mutation({
       }
     }
 
+    // Rows this sync didn't touch (players no longer in Sleeper's feed) can
+    // still be missing their name keys - see backfillPlayerMatchKeys below.
+    if (await hasPlayerWithoutMatchKeys(ctx)) {
+      await ctx.scheduler.runAfter(0, internal.players.backfillPlayerMatchKeys, {});
+    }
+
     return { inserted, updated };
+  },
+});
+
+async function hasPlayerWithoutMatchKeys(ctx: QueryCtx): Promise<boolean> {
+  const unkeyed = await ctx.db
+    .query("players")
+    .withIndex("by_yahoo_name_position", (q) => q.eq("yahooNameKey", undefined))
+    .first();
+  return unkeyed !== null;
+}
+
+const MATCH_KEY_BACKFILL_BATCH = 200;
+
+// Sets playerMatchFields's name keys on players rows written before they
+// existed (story 146), a batch per run, rescheduling itself until none are
+// left. Reads only the rows still missing them, through the same index the
+// Yahoo matcher checks to decide whether it can use its index lookups yet.
+// Started by upsertPlayers above (the daily projections sync); can also be
+// run by hand with `npx convex run players:backfillPlayerMatchKeys`.
+export const backfillPlayerMatchKeys = internalMutation({
+  args: {},
+  handler: async (ctx): Promise<{ patched: number; done: boolean }> => {
+    const rows = await ctx.db
+      .query("players")
+      .withIndex("by_yahoo_name_position", (q) => q.eq("yahooNameKey", undefined))
+      .take(MATCH_KEY_BACKFILL_BATCH);
+    for (const row of rows) {
+      await ctx.db.patch(row._id, playerMatchFields(row.name));
+    }
+    const done = rows.length < MATCH_KEY_BACKFILL_BATCH;
+    if (!done) {
+      await ctx.scheduler.runAfter(0, internal.players.backfillPlayerMatchKeys, {});
+    }
+    return { patched: rows.length, done };
   },
 });
 

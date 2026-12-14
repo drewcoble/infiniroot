@@ -301,11 +301,23 @@ export default defineSchema({
     // resolveFpidsByYahooId, the first real user of this field/index, and
     // YAHOO.md for what to check if it doesn't line up.
     yahooId: v.optional(v.number()),
+    // Name keys from playerNameMatch.ts's playerMatchFields, so the Yahoo
+    // syncs' name match (convex/infinidraft/yahoo/league.ts's
+    // matchPlayersToFpids) can look players up by index instead of reading
+    // the whole table (story 146). Optional only until players.ts's
+    // backfillPlayerMatchKeys has reached every older row; every write of
+    // a player's name sets them.
+    yahooNameKey: v.optional(v.string()),
+    matchName: v.optional(v.string()),
+    matchLastName: v.optional(v.string()),
     updatedAt: v.number(),
   })
     .index("by_fpid", ["fpid"])
     .index("by_espn_id", ["espnId"])
-    .index("by_yahoo_id", ["yahooId"]),
+    .index("by_yahoo_id", ["yahooId"])
+    .index("by_yahoo_name_position", ["yahooNameKey", "position"])
+    .index("by_match_name_team", ["matchName", "team"])
+    .index("by_match_last_name", ["matchLastName", "position", "team"]),
 
   // A platform's own position for a player, only where it differs from
   // players.position (Sleeper's) - ESPN lists Velus Jones Jr. at RB, Sleeper
