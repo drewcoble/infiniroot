@@ -7,8 +7,10 @@ import {
   mapRosterPositions,
   mapScoringSettings,
   mapSixPointPassTds,
+  mapSleeperWaiverReadings,
   mapTeScoring,
 } from "./leagueSettingsMapping";
+import type { WaiverReadings } from "../lib/waiverSettingsCheck";
 import type { Scoring, TeScoring } from "../scoring";
 import type { DraftType } from "../draftType";
 import type { LeagueType } from "../leagueType";
@@ -124,7 +126,8 @@ export const syncLeagueRoster = action({
       internal.rosterSync.requireOwnedSeasonForSync,
       { seasonId: args.seasonId },
     );
-    return await runSleeperRosterSync(ctx, season);
+    const { syncedTeams } = await runSleeperRosterSync(ctx, season);
+    return { syncedTeams };
   },
 });
 
@@ -133,7 +136,7 @@ export const syncLeagueRoster = action({
 export async function runSleeperRosterSync(
   ctx: ActionCtx,
   season: Doc<"seasons">,
-): Promise<{ syncedTeams: number }> {
+): Promise<{ syncedTeams: number; waiverReadings: WaiverReadings }> {
   if (!season.sleeperLeagueId) {
     throw new Error("This league isn't linked to a Sleeper league yet.");
   }
@@ -235,7 +238,8 @@ export async function runSleeperRosterSync(
   // cron - see rosVor.ts's ensureSeasonRosVor.
   await ctx.scheduler.runAfter(0, internal.rosVor.ensureSeasonRosVor, { seasonId: season._id });
 
-  return { syncedTeams };
+  // InfiniFaab's waiver settings check (lib/waiverSettingsCheck.ts).
+  return { syncedTeams, waiverReadings: mapSleeperWaiverReadings(leagueSettings.settings) };
 }
 
 export interface SleeperKeeperSuggestion {

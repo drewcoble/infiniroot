@@ -10,6 +10,7 @@ import { internal } from "../../_generated/api";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { requireSeasonOwner, requireSeasonParticipant } from "../../lib/access";
 import { readFaabMode, recordAward } from "../../lib/faabLedger";
+import { createMoveCheck, supportsMoveChecks } from "../../lib/moveChecks";
 import { dailyRunAfterDays, nextWeeklyOccurrence } from "../../lib/timezone";
 import { createDropResolver, revalidateTeamsDrops } from "../../lib/dropList";
 import { getOrCreateDailyCycle } from "./drops";
@@ -20,6 +21,7 @@ import {
   LATE_CLOSE_MS,
   rostersConfirmedForClose,
   scheduleCycleClose,
+  scheduleWaiverSettingsCheck,
 } from "../../lib/auctionClose";
 import { errorMessage, recordJobResult, type JobResult } from "./jobHealth";
 import { moveFinishBy, nextYahooWeeklyRun, timingPlatformFor } from "../../lib/platformTiming";
@@ -135,6 +137,7 @@ export async function closeCycleHandler(
     );
   }
   const faabMode = await readFaabMode(ctx, season._id);
+  const checkMoves = supportsMoveChecks(season);
   const drops = createDropResolver(ctx, season, now);
   const failed: Array<{ fpid: number; teamId: Id<"seasonTeams"> }> = [];
   const playerName = async (fpid: number) =>
@@ -220,7 +223,7 @@ export async function closeCycleHandler(
         ...(finishBy !== undefined ? { resolvedFinishBy: finishBy } : {}),
         ...(clearedEarly ? { resolvedClearedEarly: true } : {}),
       });
-      await recordAward(ctx, {
+      const ledgerEntryId = await recordAward(ctx, {
         cycle,
         teamId: winner.teamId,
         fpid: state.fpid,
@@ -228,6 +231,19 @@ export async function closeCycleHandler(
         mode: faabMode,
         now,
       });
+      // The commissioner makes the move on the platform by hand; the
+      // transactions poll checks it landed (story 96, moveChecks.ts).
+      if (checkMoves) {
+        await createMoveCheck(ctx, {
+          cycle,
+          fpid: state.fpid,
+          teamId: winner.teamId,
+          price: state.currentPrice,
+          drop,
+          ledgerEntryId,
+          now,
+        });
+      }
 
       // A locked player (a daily run's, or a drop pinned to the weekly run)
       // stays winnable after clearing Yahoo waivers as long as no one has
@@ -413,6 +429,7 @@ export const ensureSeasonCycles = internalMutation({
       });
       const jobId = await scheduleCycleClose(ctx, cycleId, closesAt);
       await ctx.db.patch(cycleId, { closeJobId: jobId });
+      await scheduleWaiverSettingsCheck(ctx, settings.seasonId);
     }
 
     await recordJobResult(ctx, { seasonId: settings.seasonId, job: "cycleBackstop", ok: true }, now);
@@ -522,6 +539,7 @@ export async function openDedicatedCycleHandler(
   }
   const jobId = await scheduleCycleClose(ctx, cycleId, closesAt);
   await ctx.db.patch(cycleId, { closeJobId: jobId });
+  await scheduleWaiverSettingsCheck(ctx, args.seasonId);
   return cycleId;
 }
 
@@ -566,6 +584,7 @@ export const openAuctionCycleNow = mutation({
     });
     const jobId = await scheduleCycleClose(ctx, cycleId, closesAt);
     await ctx.db.patch(cycleId, { closeJobId: jobId });
+    await scheduleWaiverSettingsCheck(ctx, args.seasonId);
     return cycleId;
   },
 });

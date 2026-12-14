@@ -23,6 +23,7 @@ import { getErrorMessage } from "@shared/errors";
 import { HowTiesWork } from "../../../components/HowTiesWork";
 import { formatSyncTime } from "../../../lib/formatSyncTime";
 import { WaiverOrderCard } from "../../../components/WaiverOrderCard";
+import { WaiverSettingsNotice } from "../../../components/WaiverSettingsNotice";
 import { copyToClipboard } from "../../../lib/clipboard";
 import { useAuctionSettings, type AuctionSettings } from "@shared-core/useAuctionSettings";
 import { useCreateTeamInvite } from "@shared-core/useCreateTeamInvite";
@@ -241,6 +242,7 @@ function SettingsTab() {
 
   return (
     <Stack gap="lg">
+      <WaiverSettingsNotice seasonId={seasonId} isCommissioner={isCommissioner} />
       <Card padding="md" radius="md">
         <Stack gap="sm">
           <Title order={5}>Auction schedule</Title>

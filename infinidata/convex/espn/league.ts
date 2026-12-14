@@ -12,11 +12,13 @@ import {
   mapEspnScoring,
   mapEspnSixPointPassTds,
   mapEspnTeScoring,
+  mapEspnWaiverReadings,
   mapEspnWaiverType,
   ESPN_IR_SLOT_ID,
   type EspnLeagueSettings,
 } from "./leagueSettingsMapping";
 import type { MappedRosterSlots } from "../sleeper/leagueSettingsMapping";
+import type { WaiverReadings } from "../lib/waiverSettingsCheck";
 import { ESPN_PRO_TEAM_ABBR } from "./client";
 import { recordablePosition } from "../lib/platformPosition";
 import type { Scoring, TeScoring } from "../scoring";
@@ -397,7 +399,8 @@ export const syncEspnLeagueRoster = action({
       internal.rosterSync.requireOwnedSeasonForSync,
       { seasonId: args.seasonId },
     );
-    return await runEspnRosterSync(ctx, season);
+    const { syncedTeams } = await runEspnRosterSync(ctx, season);
+    return { syncedTeams };
   },
 });
 
@@ -406,7 +409,7 @@ export const syncEspnLeagueRoster = action({
 export async function runEspnRosterSync(
   ctx: ActionCtx,
   season: Doc<"seasons">,
-): Promise<{ syncedTeams: number }> {
+): Promise<{ syncedTeams: number; waiverReadings: WaiverReadings }> {
   if (!season.espnLeagueId) {
     throw new Error("This league isn't linked to an ESPN league yet.");
   }
@@ -504,7 +507,8 @@ export async function runEspnRosterSync(
   // cron - see rosVor.ts's ensureSeasonRosVor.
   await ctx.scheduler.runAfter(0, internal.rosVor.ensureSeasonRosVor, { seasonId: season._id });
 
-  return { syncedTeams: linked.length };
+  // InfiniFaab's waiver settings check (lib/waiverSettingsCheck.ts).
+  return { syncedTeams: linked.length, waiverReadings: mapEspnWaiverReadings(acquisition) };
 }
 
 // Who an ESPN team plays in a given week, for infinileague's Matchup tab.

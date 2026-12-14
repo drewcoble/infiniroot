@@ -3,12 +3,13 @@ import { internalAction, internalMutation, internalQuery } from "../../_generate
 import type { MutationCtx } from "../../_generated/server";
 import { internal } from "../../_generated/api";
 import type { Doc, Id } from "../../_generated/dataModel";
-import { scheduleCycleClose } from "../../lib/auctionClose";
+import { scheduleCycleClose, scheduleWaiverSettingsCheck } from "../../lib/auctionClose";
 import { dailyRunAfterDays } from "../../lib/timezone";
 import { fetchCurrentNflWeek } from "../../sleeper/state";
 import { fetchSleeperDrops } from "../../sleeper/transactions";
 import { fetchEspnDrops } from "../../espn/transactions";
-import { fetchYahooDrops } from "../../infinidraft/yahoo/transactions";
+import { fetchYahooTransactions } from "../../infinidraft/yahoo/transactions";
+import type { IncomingTransaction } from "./moveChecks";
 import { getCurrentWeekKickoffForFpid } from "./eligibility";
 import { errorMessage, type JobResult } from "./jobHealth";
 
@@ -26,7 +27,9 @@ import { errorMessage, type JobResult } from "./jobHealth";
  * - his current-week game kicks off before his run.
  *
  * Detection polls each provider's transactions every 20 minutes (this
- * week's and last week's) and dedups through faAuctionProcessedDrops.
+ * week's and last week's) and dedups through faAuctionProcessedDrops. On
+ * Yahoo the same read also feeds the move check (story 96, moveChecks.ts),
+ * and only transactions it hasn't read before are looked at.
  */
 
 const DEFAULT_DROP_DELAY_DAYS = 1;
@@ -91,6 +94,7 @@ export async function getOrCreateDailyCycle(
   });
   const jobId = await scheduleCycleClose(ctx, cycleId, runAt);
   await ctx.db.patch(cycleId, { closeJobId: jobId });
+  await scheduleWaiverSettingsCheck(ctx, seasonId);
   return cycleId;
 }
 
@@ -277,12 +281,15 @@ export const detectDropsAllSeasons = internalAction({
     for (const { season, league } of seasons) {
       try {
         let drops: DropCandidate[] = [];
+        // Yahoo only for now (story 96): Sleeper and ESPN wins get no move
+        // check yet.
+        let moves: IncomingTransaction[] | null = null;
         if (season.sleeperLeagueId) {
           drops = await fetchSleeperDrops(season.sleeperLeagueId, weeks);
         } else if (season.espnLeagueId) {
           drops = await fetchEspnDrops(ctx, season, weeks);
         } else if (season.yahooLeagueKey) {
-          drops = await fetchYahooDrops(ctx, season, league);
+          ({ drops, transactions: moves } = await fetchYahooTransactions(ctx, season, league));
         } else {
           // No platform to check - nothing to record either.
           continue;
@@ -291,6 +298,17 @@ export const detectDropsAllSeasons = internalAction({
           await ctx.runMutation(internal.infinileague.auction.drops.processDrops, {
             seasonId: season._id,
             drops,
+          });
+        }
+        // After the drops: the move check logs each transaction as read, so
+        // a drop that failed to process above is looked up again next poll.
+        // Every poll, new transactions or not - the waiting checks are
+        // re-checked against the rosters and the clock too.
+        if (moves) {
+          await ctx.runMutation(internal.infinileague.auction.moveChecks.processPlatformMoves, {
+            seasonId: season._id,
+            provider: "yahoo",
+            transactions: moves,
           });
         }
         results.push({ seasonId: season._id, job: "dropDetection", ok: true });
