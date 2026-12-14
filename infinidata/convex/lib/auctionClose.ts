@@ -13,6 +13,12 @@ import { internal } from "../_generated/api";
 // recent - the sync closeCycleWithSync runs right before it, in practice.
 export const CONFIRM_WINDOW_MS = 5 * 60 * 1000;
 
+// A close this long after closesAt didn't come from the run's own close job
+// on time - the backstop (platformSync.ts's CLOSE_BACKSTOP_MS, 5 minutes)
+// or ensureAuctionCycles closed it. The run report tells the commissioner
+// (story 112). A normal close, sync included, takes seconds.
+export const LATE_CLOSE_MS = 4 * 60 * 1000;
+
 export function isPlatformLinked(season: Doc<"seasons">): boolean {
   return Boolean(season.yahooLeagueKey || season.sleeperLeagueId || season.espnLeagueId);
 }

@@ -14,6 +14,12 @@ import { runYahooRosterSync } from "../../infinidraft/yahoo/league";
 import { runEspnRosterSync } from "../../espn/league";
 import { isPlatformLinked, readPlatformSyncRow, syncedCleanlyWithin } from "../../lib/auctionClose";
 import type { WaiverProvider, WaiverReadings } from "../../lib/waiverSettingsCheck";
+import {
+  errorMessage,
+  readFailingJobNotices,
+  recordJobResult,
+  type FailingJobNotice,
+} from "./jobHealth";
 
 /**
  * InfiniFaab's own platform sync (story 91). Rosters and platform FAAB spent
@@ -134,6 +140,13 @@ export const recordSyncResult = internalMutation({
     const now = Date.now();
     const existing = await readPlatformSyncRow(ctx, args.seasonId);
     const error = (args.error ?? "Sync failed.").slice(0, MAX_ERROR_LENGTH);
+    // Story 112's per-job record (the admin view) - this row stays the
+    // source for closes and the Dashboard's sync notice.
+    await recordJobResult(
+      ctx,
+      { seasonId: args.seasonId, job: "rosterSync", ok: args.ok, error },
+      now,
+    );
     if (!existing) {
       await ctx.db.insert("faAuctionPlatformSync", {
         seasonId: args.seasonId,
@@ -259,10 +272,29 @@ export const closeCycleWithSync = internalAction({
       { cycleId: args.cycleId, onlyIfDue: true },
     );
     await syncSeason(ctx, cycle.seasonId, "preClose");
-    await ctx.runMutation(internal.infinileague.auction.cycles.closeCycle, {
-      cycleId: args.cycleId,
-      onlyIfDue: true,
-    });
+    try {
+      await ctx.runMutation(internal.infinileague.auction.cycles.closeCycle, {
+        cycleId: args.cycleId,
+        onlyIfDue: true,
+      });
+    } catch (error) {
+      // The close kept none of its writes, so the failure is recorded from
+      // here (a success is recorded inside the close). Rethrown so the
+      // job still shows as failed in Convex's logs.
+      console.error(`InfiniFaab close failed for cycle ${args.cycleId}: ${errorMessage(error)}`);
+      await ctx.runMutation(internal.infinileague.auction.jobHealth.recordJobResults, {
+        results: [
+          {
+            seasonId: cycle.seasonId,
+            job: "close",
+            ok: false,
+            error: errorMessage(error),
+            cycleId: args.cycleId,
+          },
+        ],
+      });
+      throw error;
+    }
   },
 });
 
@@ -276,11 +308,15 @@ export interface PlatformSyncStatus {
   failing: boolean;
   failingSince: number | null;
   needsYahooReconnect: boolean;
+  // Commissioner only (empty for everyone else): InfiniFaab's other
+  // scheduled jobs failing for this league (story 112, jobHealth.ts).
+  failingJobs: FailingJobNotice[];
 }
 
 // Settings' last-synced time (anyone in the league) and the commissioner's
-// Dashboard notice. The commissioner is the league owner, whose Yahoo
-// connection the sync uses, so their Reconnect fixes it.
+// Dashboard notices (sync, and the other scheduled jobs). The commissioner
+// is the league owner, whose Yahoo connection the sync uses, so their
+// Reconnect fixes it.
 export const getPlatformSyncStatus = query({
   args: { seasonId: v.id("seasons") },
   handler: async (ctx, args): Promise<PlatformSyncStatus> => {
@@ -318,6 +354,7 @@ export const getPlatformSyncStatus = query({
       failing,
       failingSince: failing ? (row?.failingSince ?? null) : null,
       needsYahooReconnect,
+      failingJobs: isCommissioner ? await readFailingJobNotices(ctx, args.seasonId) : [],
     };
   },
 });

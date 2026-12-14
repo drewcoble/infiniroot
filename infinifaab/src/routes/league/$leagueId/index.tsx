@@ -7,6 +7,7 @@ import { useAuctionDashboard } from "@shared-core/useAuctionDashboard";
 import { useMyParticipation } from "@shared-core/useMyParticipation";
 import { FaabLedgerCard } from "../../../components/FaabLedgerCard";
 import { PlatformSyncNotice } from "../../../components/PlatformSyncNotice";
+import { AuctionJobsNotice } from "../../../components/AuctionJobsNotice";
 
 export const Route = createFileRoute("/league/$leagueId/")({
   component: DashboardTab,
@@ -44,6 +45,7 @@ function DashboardTab() {
   return (
     <Stack gap="lg">
       {participation.isCommissioner && <PlatformSyncNotice seasonId={seasonId} />}
+      {participation.isCommissioner && <AuctionJobsNotice seasonId={seasonId} />}
       <Stack gap={8}>
         {rows.map((row, index) => (
           <div key={row.teamId} className={glass.rosterRow}>

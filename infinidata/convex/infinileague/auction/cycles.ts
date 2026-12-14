@@ -1,5 +1,12 @@
 import { v } from "convex/values";
-import { internalMutation, mutation, query, MutationCtx } from "../../_generated/server";
+import {
+  internalAction,
+  internalMutation,
+  mutation,
+  query,
+  MutationCtx,
+} from "../../_generated/server";
+import { internal } from "../../_generated/api";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { requireSeasonOwner, requireSeasonParticipant } from "../../lib/access";
 import { readFaabMode, recordAward } from "../../lib/faabLedger";
@@ -10,10 +17,12 @@ import { createEligibilityChecker } from "./eligibility";
 import { loadWaiverPositions, rankBids, rerankOpenAuctions } from "./ranking";
 import { auctionOrder, moveToBottom, seedWaiverOrderIfUnset } from "./waiverOrder";
 import {
+  LATE_CLOSE_MS,
   rostersConfirmedForClose,
   scheduleCycleClose,
   scheduleWaiverSettingsCheck,
 } from "../../lib/auctionClose";
+import { errorMessage, recordJobResult, type JobResult } from "./jobHealth";
 
 // How late ensureAuctionCycles lets a cycle's own close job be before it
 // closes the cycle itself. The job syncs the platform first
@@ -118,6 +127,13 @@ export async function closeCycleHandler(
   const orderBefore = auctionOrder(teams).map((t) => t._id);
   let orderAfter: Id<"seasonTeams">[] | null = null;
   const warnings: string[] = [];
+  // Its own close job didn't close it on time (story 112) - likely closed
+  // without the fresh sync, so rosters may not be confirmed either.
+  if (now - cycle.closesAt >= LATE_CLOSE_MS) {
+    warnings.push(
+      "This run closed late: its scheduled close didn't finish, so InfiniFaab's backup check closed it.",
+    );
+  }
   const faabMode = await readFaabMode(ctx, season._id);
   const drops = createDropResolver(ctx, season, now);
   const failed: Array<{ fpid: number; teamId: Id<"seasonTeams"> }> = [];
@@ -274,6 +290,10 @@ export async function closeCycleHandler(
     teams.map((t) => t._id),
     now,
   );
+
+  // Story 112: this league's closes are working (a failure is recorded by
+  // the action that ran the close - this transaction keeps nothing then).
+  await recordJobResult(ctx, { seasonId: season._id, job: "close", ok: true, cycleId }, now);
 }
 
 // What platformSync.ts's closeCycleWithSync runs once the platform sync
@@ -291,48 +311,50 @@ export const closeCycle = internalMutation({
   },
 });
 
-// Cron-driven (see convex/crons.ts) - for every season with the auction
-// enabled, ensure there's an open, non-expired WEEKLY cycle (daily runs
-// and manual cycles are created on their own, out-of-band - see drops.ts
-// and startManualAuctionCycle below). The scheduler call below is what actually fires each
-// cycle's close precisely on time; this loop is the self-healing backstop
-// (same philosophy as this codebase's other syncs) in case a scheduled job
-// was somehow lost - now generalized to self-heal ANY open cycle's type,
-// since a lost close job could in principle happen to a dedicated cycle too.
-export const ensureAuctionCycles = internalMutation({
-  args: {},
-  handler: async (ctx): Promise<void> => {
-    const settingsRows = await ctx.db.query("faAuctionSettings").collect();
+// The cycle backstop for one league: ensure there's an open, non-expired
+// WEEKLY cycle (daily runs and manual cycles are created on their own,
+// out-of-band - see drops.ts and startManualAuctionCycle below). The
+// scheduler call below is what actually fires each cycle's close precisely
+// on time; this is the self-healing backstop (same philosophy as this
+// codebase's other syncs) in case a scheduled job was somehow lost - now
+// generalized to self-heal ANY open cycle's type, since a lost close job
+// could in principle happen to a dedicated cycle too. One transaction per
+// league (ensureAuctionCycles below), so one league's failure can't stop
+// another's, and each records how it went (story 112).
+export const ensureSeasonCycles = internalMutation({
+  args: { seasonId: v.id("seasons") },
+  handler: async (ctx, args): Promise<void> => {
+    const settings = await ctx.db
+      .query("faAuctionSettings")
+      .withIndex("by_season", (q) => q.eq("seasonId", args.seasonId))
+      .unique();
+    if (!settings?.enabled) return;
     const now = Date.now();
 
-    for (const settings of settingsRows) {
-      if (!settings.enabled) continue;
+    const openCycles = await ctx.db
+      .query("faAuctionCycles")
+      .withIndex("by_season_status", (q) =>
+        q.eq("seasonId", settings.seasonId).eq("status", "open"),
+      )
+      .collect();
 
-      const openCycles = await ctx.db
-        .query("faAuctionCycles")
-        .withIndex("by_season_status", (q) =>
-          q.eq("seasonId", settings.seasonId).eq("status", "open"),
-        )
-        .collect();
-
-      let weeklyStillOpen = false;
-      for (const cycle of openCycles) {
-        if (cycle.closesAt > now) {
-          if ((cycle.type ?? "weekly") === "weekly") weeklyStillOpen = true;
-          continue;
-        }
-        // Its close job is syncing the platform first - give it time.
-        if (now - cycle.closesAt < MISSED_CLOSE_GRACE_MS) {
-          if ((cycle.type ?? "weekly") === "weekly") weeklyStillOpen = true;
-          continue;
-        }
-        // Expired but still "open" - the scheduler missed it. Close it now
-        // (with no fresh sync, so likely "rosters not confirmed").
-        await closeCycleHandler(ctx, cycle._id);
+    let weeklyStillOpen = false;
+    for (const cycle of openCycles) {
+      if (cycle.closesAt > now) {
+        if ((cycle.type ?? "weekly") === "weekly") weeklyStillOpen = true;
+        continue;
       }
+      // Its close job is syncing the platform first - give it time.
+      if (now - cycle.closesAt < MISSED_CLOSE_GRACE_MS) {
+        if ((cycle.type ?? "weekly") === "weekly") weeklyStillOpen = true;
+        continue;
+      }
+      // Expired but still "open" - the scheduler missed it. Close it now
+      // (with no fresh sync, so likely "rosters not confirmed").
+      await closeCycleHandler(ctx, cycle._id);
+    }
 
-      if (weeklyStillOpen) continue;
-
+    if (!weeklyStillOpen) {
       const closesAt = nextWeeklyOccurrence(
         now,
         settings.closeWeekday,
@@ -350,6 +372,42 @@ export const ensureAuctionCycles = internalMutation({
       const jobId = await scheduleCycleClose(ctx, cycleId, closesAt);
       await ctx.db.patch(cycleId, { closeJobId: jobId });
       await scheduleWaiverSettingsCheck(ctx, settings.seasonId);
+    }
+
+    await recordJobResult(ctx, { seasonId: settings.seasonId, job: "cycleBackstop", ok: true }, now);
+  },
+});
+
+// Cron-driven (see convex/crons.ts): ensureSeasonCycles for every season
+// with the auction enabled. A league whose backstop throws keeps none of
+// that transaction's writes, so its failure is recorded from here.
+export const ensureAuctionCycles = internalAction({
+  args: {},
+  handler: async (ctx): Promise<void> => {
+    const seasons = await ctx.runQuery(
+      internal.infinileague.auction.waiverSync.listEnabledAuctionSeasons,
+      {},
+    );
+    const failures: JobResult[] = [];
+    for (const season of seasons) {
+      try {
+        await ctx.runMutation(internal.infinileague.auction.cycles.ensureSeasonCycles, {
+          seasonId: season._id,
+        });
+      } catch (error) {
+        console.error(`Auction cycle backstop failed for season ${season._id}:`, error);
+        failures.push({
+          seasonId: season._id,
+          job: "cycleBackstop",
+          ok: false,
+          error: errorMessage(error),
+        });
+      }
+    }
+    if (failures.length > 0) {
+      await ctx.runMutation(internal.infinileague.auction.jobHealth.recordJobResults, {
+        results: failures,
+      });
     }
   },
 });

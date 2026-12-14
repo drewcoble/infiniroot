@@ -1,6 +1,7 @@
 import { internalAction, internalQuery } from "../../_generated/server";
 import { internal } from "../../_generated/api";
 import type { Doc } from "../../_generated/dataModel";
+import { errorMessage, type JobResult } from "./jobHealth";
 
 // Every season with the auction feature turned on - the frequent waiver-
 // refresh cron (convex/crons.ts) is a no-op for every other league.
@@ -28,7 +29,8 @@ export const listEnabledAuctionSeasons = internalQuery({
 // sync is parked, not deleted, in case a future need brings it back.
 // Best-effort per season: one league's provider hiccup (rate limit,
 // expired Yahoo token, etc) shouldn't block every other league's refresh
-// in the same cron tick.
+// in the same cron tick. Every league's outcome is recorded at the end, in
+// one transaction (story 112, jobHealth.ts).
 export const refreshAllSeasons = internalAction({
   args: {},
   handler: async (ctx): Promise<void> => {
@@ -36,15 +38,26 @@ export const refreshAllSeasons = internalAction({
       internal.infinileague.auction.waiverSync.listEnabledAuctionSeasons,
       {},
     );
+    const results: JobResult[] = [];
     for (const season of seasons) {
       if (!season.yahooLeagueKey) continue;
       try {
         await ctx.runAction(internal.infinidraft.yahoo.waivers.syncYahooWaiverPlayers, {
           seasonId: season._id,
         });
+        results.push({ seasonId: season._id, job: "waiverRefresh", ok: true });
       } catch (err) {
         console.error(`Waiver refresh failed for season ${season._id}:`, err);
+        results.push({
+          seasonId: season._id,
+          job: "waiverRefresh",
+          ok: false,
+          error: errorMessage(err),
+        });
       }
+    }
+    if (results.length > 0) {
+      await ctx.runMutation(internal.infinileague.auction.jobHealth.recordJobResults, { results });
     }
   },
 });

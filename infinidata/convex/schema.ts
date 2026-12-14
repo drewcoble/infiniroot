@@ -1472,6 +1472,38 @@ export default defineSchema({
     readings: waiverReadingsValidator,
     readAt: v.number(),
   }).index("by_season", ["seasonId"]),
+  // One row per (auction season, scheduled job): how each of InfiniFaab's
+  // background jobs last went for that league (story 112, convex/
+  // infinileague/auction/jobHealth.ts). Jobs: "rosterSync" (platformSync.ts,
+  // scheduled and pre-close), "close" (a run's scheduled close), "dropDetection"
+  // (drops.ts), "waiverRefresh" (waiverSync.ts, Yahoo) and "cycleBackstop"
+  // (cycles.ts's ensureAuctionCycles). failingSince is set by the first
+  // failure after a success and cleared by the next success; only failing
+  // rows sit in the failing indexes' range, so the admin view and the
+  // commissioner's Dashboard read just those, and a routine success never
+  // re-runs them. lastError is the raw message, for the admin view only -
+  // commissioners get a plain sentence per job. cycleId: the run whose
+  // close failed ("close" only).
+  faAuctionJobHealth: defineTable({
+    seasonId: v.id("seasons"),
+    job: v.union(
+      v.literal("rosterSync"),
+      v.literal("close"),
+      v.literal("dropDetection"),
+      v.literal("waiverRefresh"),
+      v.literal("cycleBackstop"),
+    ),
+    lastSuccessAt: v.optional(v.number()),
+    lastErrorAt: v.optional(v.number()),
+    lastError: v.optional(v.string()),
+    failingSince: v.optional(v.number()),
+    // Failures in a row since the last success (0 or absent when healthy).
+    consecutiveFailures: v.optional(v.number()),
+    cycleId: v.optional(v.id("faAuctionCycles")),
+  })
+    .index("by_season_job", ["seasonId", "job"])
+    .index("by_season_failing", ["seasonId", "failingSince"])
+    .index("by_failing", ["failingSince"]),
 
   // The exclusivity lock pinning an fpid to one open cycle: a row exists
   // here IF AND ONLY IF that fpid is currently scoped to a specific open
