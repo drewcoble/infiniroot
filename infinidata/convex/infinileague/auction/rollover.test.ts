@@ -427,14 +427,16 @@ describe("applySeasonRollover", () => {
 
 // Yahoo's API for the rollover: last season's league 449.l.100 and this
 // owner's current leagues - 461.l.200 renews it, 461.l.300 renews another.
-function stubYahoo() {
+// oldTeamBGuids: last season's team B managers; null is a manager node
+// Yahoo sends with no guid (hidden).
+function stubYahoo(oldTeamBGuids: Array<string | null> = [GUID_BEN]) {
   const json = (body: unknown) =>
     new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
   const league = (fields: Record<string, unknown>) => ({
     fantasy_content: { league: [fields, { settings: [{ uses_faab: "1" }] }] },
   });
   const teams = (
-    rows: Array<{ key: string; name: string; guids: string[]; mine?: boolean }>,
+    rows: Array<{ key: string; name: string; guids: Array<string | null>; mine?: boolean }>,
   ) => ({
     fantasy_content: {
       league: [
@@ -451,7 +453,10 @@ function stubYahoo() {
                     { is_owned_by_current_login: row.mine ? 1 : 0 },
                     {
                       managers: row.guids.map((guid) => ({
-                        manager: { nickname: `${row.name} manager`, guid },
+                        manager: {
+                          nickname: `${row.name} manager`,
+                          ...(guid === null ? {} : { guid }),
+                        },
                       })),
                     },
                   ],
@@ -510,7 +515,7 @@ function stubYahoo() {
       return json(
         teams([
           { key: "449.l.100.t.1", name: "A", guids: [GUID_ANN], mine: true },
-          { key: "449.l.100.t.2", name: "B", guids: [GUID_BEN] },
+          { key: "449.l.100.t.2", name: "B", guids: oldTeamBGuids },
           { key: "449.l.100.t.3", name: "C", guids: [GUID_CAT] },
         ]),
       );
@@ -538,6 +543,24 @@ async function connectOwnerYahoo(r: Awaited<ReturnType<typeof setupRollover>>) {
 describe("startNextSeason with Yahoo", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("carries nothing for a team whose co-manager Yahoo sends with no guid", async () => {
+    const r = await setupRollover();
+    await connectOwnerYahoo(r);
+    stubYahoo([GUID_BEN, null]);
+
+    const preview = await r.owner.action(api.infinileague.auction.rollover.previewNextSeason, {
+      seasonId: r.seasonId,
+      yahooLeagueKey: "461.l.200",
+    });
+    expect(
+      preview.teams.map((team) => [team.yahooTeamKey, team.carriedFromTeamName ?? null]),
+    ).toEqual([
+      ["461.l.200.t.1", null],
+      ["461.l.200.t.2", "A"],
+      ["461.l.200.t.3", null],
+    ]);
   });
 
   it("finds the renewed league and carries the teams the same people run", async () => {

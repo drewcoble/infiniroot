@@ -74,8 +74,8 @@ export interface YahooTeamRow {
   // the same person keeps the same guid from season to season, which is how
   // InfiniFaab's season rollover (infinileague/auction/rollover.ts) tells
   // that the same people run a team. From Yahoo's documented manager fields,
-  // NOT confirmed against a live response (see YAHOO.md); empty when Yahoo
-  // sends none.
+  // NOT confirmed against a live response (see YAHOO.md); "" for a manager
+  // node with no guid, empty when Yahoo sends no managers.
   managerGuids: string[];
 }
 
@@ -115,9 +115,10 @@ export async function fetchYahooTeamsForLeague(
         managerName:
           typeof managerName === "string" ? managerName : "Unknown manager",
         isCurrentUser,
-        managerGuids: managerFields
-          .map((m) => m.guid)
-          .filter((guid): guid is string => typeof guid === "string" && guid !== ""),
+        // One entry per manager node: a manager Yahoo sends with no guid
+        // (hidden) stays in as "", so rollover sees an unknown person on the
+        // team instead of losing them.
+        managerGuids: managerFields.map((m) => (typeof m.guid === "string" ? m.guid : "")),
       };
     })
     .filter((team) => team.teamKey !== "");
