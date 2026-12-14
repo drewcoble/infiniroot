@@ -10,6 +10,7 @@ import { fetchSleeperDrops } from "../../sleeper/transactions";
 import { fetchEspnDrops } from "../../espn/transactions";
 import { fetchYahooDrops } from "../../infinidraft/yahoo/transactions";
 import { getCurrentWeekKickoffForFpid } from "./eligibility";
+import { errorMessage, type JobResult } from "./jobHealth";
 
 /**
  * Daily auction runs for dropped players, on every provider.
@@ -233,19 +234,44 @@ export const processDrops = internalMutation({
 
 // Cron-driven (convex/crons.ts). Best-effort per season: one league's
 // provider hiccup (rate limit, expired Yahoo token, a private ESPN league)
-// can't block every other league's drops in the same tick.
+// can't block every other league's drops in the same tick. Every league's
+// outcome is recorded at the end, in one transaction (story 112).
 export const detectDropsAllSeasons = internalAction({
   args: {},
   handler: async (ctx): Promise<void> => {
-    const week = Number(await fetchCurrentNflWeek());
-    // Offseason/draft prep - no transactions round to check.
-    if (!Number.isFinite(week) || week < 1) return;
-    const weeks = [...new Set([week, Math.max(1, week - 1)])];
-
     const seasons = await ctx.runQuery(
       internal.infinileague.auction.drops.listDropDetectionSeasons,
       {},
     );
+    if (seasons.length === 0) return;
+    const results: JobResult[] = [];
+    const record = async () => {
+      await ctx.runMutation(internal.infinileague.auction.jobHealth.recordJobResults, {
+        results,
+      });
+    };
+
+    let week: number;
+    try {
+      week = Number(await fetchCurrentNflWeek());
+    } catch (err) {
+      // No league can be checked without the week - each one's drops wait.
+      console.error("Drop detection couldn't read the current NFL week:", err);
+      for (const { season } of seasons) {
+        results.push({
+          seasonId: season._id,
+          job: "dropDetection",
+          ok: false,
+          error: `Couldn't read the current NFL week: ${errorMessage(err)}`,
+        });
+      }
+      await record();
+      return;
+    }
+    // Offseason/draft prep - no transactions round to check.
+    if (!Number.isFinite(week) || week < 1) return;
+    const weeks = [...new Set([week, Math.max(1, week - 1)])];
+
     for (const { season, league } of seasons) {
       try {
         let drops: DropCandidate[] = [];
@@ -255,15 +281,27 @@ export const detectDropsAllSeasons = internalAction({
           drops = await fetchEspnDrops(ctx, season, weeks);
         } else if (season.yahooLeagueKey) {
           drops = await fetchYahooDrops(ctx, season, league);
+        } else {
+          // No platform to check - nothing to record either.
+          continue;
         }
-        if (drops.length === 0) continue;
-        await ctx.runMutation(internal.infinileague.auction.drops.processDrops, {
-          seasonId: season._id,
-          drops,
-        });
+        if (drops.length > 0) {
+          await ctx.runMutation(internal.infinileague.auction.drops.processDrops, {
+            seasonId: season._id,
+            drops,
+          });
+        }
+        results.push({ seasonId: season._id, job: "dropDetection", ok: true });
       } catch (err) {
         console.error(`Drop detection failed for season ${season._id}:`, err);
+        results.push({
+          seasonId: season._id,
+          job: "dropDetection",
+          ok: false,
+          error: errorMessage(err),
+        });
       }
     }
+    if (results.length > 0) await record();
   },
 });
