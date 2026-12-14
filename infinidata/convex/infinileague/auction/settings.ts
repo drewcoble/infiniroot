@@ -28,6 +28,9 @@ export const DEFAULT_SETTINGS = {
   ...BID_RULE_DEFAULTS,
   dropDelayDays: 1,
   faabMode: DEFAULT_FAAB_MODE,
+  // FAAB trades between teams (faabTrades.ts) stay off until the league
+  // says it allows them.
+  faabTradesAllowed: false,
 };
 
 type AuctionSettingsPayload = Omit<
@@ -39,7 +42,8 @@ type AuctionSettingsPayload = Omit<
   | "dropDelayDays"
   | "tieBreakMode"
   | "faabMode"
-> & { dropDelayDays: number; faabMode: FaabMode };
+  | "faabTradesAllowed"
+> & { dropDelayDays: number; faabMode: FaabMode; faabTradesAllowed: boolean };
 
 // Drops the keys whose value is undefined, so the payload only carries the
 // calendar fields a league actually set.
@@ -51,7 +55,7 @@ function pickDefined<T extends Record<string, unknown>>(fields: T): Partial<T> {
 
 // Any participant can read the settings (they need the close time and bid
 // steps on the board), but only the commissioner can change them.
-// dropDelayDays and faabMode are normalized to concrete values here (both
+// dropDelayDays, faabMode and faabTradesAllowed are normalized to concrete values here (both
 // added after launch as v.optional, see schema.ts) so no caller has to
 // repeat the fallback.
 export const getAuctionSettings = query({
@@ -75,6 +79,7 @@ export const getAuctionSettings = query({
       antiSnipeMinutes: existing.antiSnipeMinutes,
       dropDelayDays: existing.dropDelayDays ?? DEFAULT_SETTINGS.dropDelayDays,
       faabMode: existing.faabMode ?? DEFAULT_SETTINGS.faabMode,
+      faabTradesAllowed: existing.faabTradesAllowed ?? DEFAULT_SETTINGS.faabTradesAllowed,
       // Story 120's season calendar (calendar.ts) - absent when never set.
       ...pickDefined({
         biddingOpensAt: existing.biddingOpensAt,
@@ -181,6 +186,29 @@ export const setFaabMode = mutation({
         seasonId: args.seasonId,
         ...DEFAULT_SETTINGS,
         faabMode: args.faabMode,
+      });
+    }
+  },
+});
+
+// Whether the commissioner can record FAAB traded between teams
+// (faabTrades.ts's recordFaabTrade). Its own switch, saved on its own, like
+// setFaabMode. Turning it off keeps trades already recorded.
+export const setFaabTradesAllowed = mutation({
+  args: { seasonId: v.id("seasons"), allowed: v.boolean() },
+  handler: async (ctx, args): Promise<void> => {
+    await requireSeasonOwner(ctx, args.seasonId);
+    const existing = await ctx.db
+      .query("faAuctionSettings")
+      .withIndex("by_season", (q) => q.eq("seasonId", args.seasonId))
+      .unique();
+    if (existing) {
+      await ctx.db.patch(existing._id, { faabTradesAllowed: args.allowed });
+    } else {
+      await ctx.db.insert("faAuctionSettings", {
+        seasonId: args.seasonId,
+        ...DEFAULT_SETTINGS,
+        faabTradesAllowed: args.allowed,
       });
     }
   },

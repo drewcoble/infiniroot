@@ -16,6 +16,8 @@ export interface AuctionSettings {
   antiSnipeMinutes: number;
   dropDelayDays: number;
   faabMode: FaabMode;
+  // Whether the commissioner can record FAAB traded between teams.
+  faabTradesAllowed: boolean;
 }
 
 // The settings plus the season calendar (story 120), when it's set.

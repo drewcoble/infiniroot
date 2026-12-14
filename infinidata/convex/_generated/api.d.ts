@@ -73,6 +73,7 @@ import type * as infinileague_auction_cycles from "../infinileague/auction/cycle
 import type * as infinileague_auction_dropList from "../infinileague/auction/dropList.js";
 import type * as infinileague_auction_drops from "../infinileague/auction/drops.js";
 import type * as infinileague_auction_eligibility from "../infinileague/auction/eligibility.js";
+import type * as infinileague_auction_faabTrades from "../infinileague/auction/faabTrades.js";
 import type * as infinileague_auction_invites from "../infinileague/auction/invites.js";
 import type * as infinileague_auction_jobHealth from "../infinileague/auction/jobHealth.js";
 import type * as infinileague_auction_ledger from "../infinileague/auction/ledger.js";
@@ -269,6 +270,7 @@ declare const fullApi: ApiFromModules<{
   "infinileague/auction/dropList": typeof infinileague_auction_dropList;
   "infinileague/auction/drops": typeof infinileague_auction_drops;
   "infinileague/auction/eligibility": typeof infinileague_auction_eligibility;
+  "infinileague/auction/faabTrades": typeof infinileague_auction_faabTrades;
   "infinileague/auction/invites": typeof infinileague_auction_invites;
   "infinileague/auction/jobHealth": typeof infinileague_auction_jobHealth;
   "infinileague/auction/ledger": typeof infinileague_auction_ledger;
