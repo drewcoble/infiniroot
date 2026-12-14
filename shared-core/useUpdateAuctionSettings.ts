@@ -7,8 +7,12 @@ import type { AuctionSettings } from "./useAuctionSettings";
 // now, not a per-league setting (see convex/infinileague/auction/
 // settings.ts's AUCTION_TIME_ZONE) - updateAuctionSettings itself has no
 // such arg to send. No faabMode either - the setup flow sets it on its own
-// (settings.ts's setFaabMode).
-export type UpdateAuctionSettingsArgs = Omit<AuctionSettings, "timeZone" | "faabMode"> & {
+// (settings.ts's setFaabMode). No faabTradesAllowed - its own switch saves
+// it (useFaabTrades.ts's useSetFaabTradesAllowed).
+export type UpdateAuctionSettingsArgs = Omit<
+  AuctionSettings,
+  "timeZone" | "faabMode" | "faabTradesAllowed"
+> & {
   seasonId: Id<"seasons">;
 };
 
