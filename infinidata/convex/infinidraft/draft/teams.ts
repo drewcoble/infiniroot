@@ -6,6 +6,7 @@ import {
   requireDraftNotStarted,
 } from "../../lib/access";
 import { insertSeasonTeams } from "../../lib/seasonTeams";
+import { deleteTeamRosterData } from "../../rosterSync";
 import { invalidateDraftValues } from "../../draftValues";
 import { scheduleEnsureSeasonRosVor } from "../../rosVor";
 import { resolveDraftType } from "../../draftType";
@@ -200,12 +201,7 @@ export const removeSeasonTeam = mutation({
       );
     }
 
-    for (const row of await ctx.db
-      .query("rosterPlayers")
-      .withIndex("by_team", (q) => q.eq("teamId", args.teamId))
-      .collect()) {
-      await ctx.db.delete(row._id);
-    }
+    await deleteTeamRosterData(ctx, args.teamId);
     await ctx.db.delete(args.teamId);
 
     // Renumber the remaining teams' `order` to stay contiguous, and keep

@@ -1111,13 +1111,15 @@ export default defineSchema({
   // convex/espn/league.ts's syncEspnLeagueRoster) - provider-agnostic by
   // design, since the only consumer (convex/lib/faab.ts) only ever
   // needs "which fpids does this team currently have," never which provider
-  // synced them. Replace-all-on-sync per team: every existing row for a
-  // teamId is deleted and reinserted fresh on each sync, the same pattern
-  // upsertProjections uses for injuries/rankings - simpler than diffing
-  // adds/drops. In-season syncs are manual, except auction leagues, which
-  // InfiniFaab also syncs every 30 minutes and before each close
-  // (convex/infinileague/auction/platformSync.ts) - still low-frequency
-  // enough that the delete+reinsert cost stays small.
+  // synced them. Diffed per team on each sync (convex/rosterSync.ts's
+  // replaceRosterForTeam): players gone from the team are deleted, new ones
+  // inserted, a changed reserve flag patched, and unchanged rows left alone
+  // - InfiniFaab syncs auction leagues every 30 minutes and before each
+  // close (convex/infinileague/auction/platformSync.ts), and rewriting every
+  // row re-ran every screen that reads rosters (story 145).
+  // syncedAt: when this row was last written (inserted or patched), not
+  // when the team last synced - an unchanged row keeps its old value. The
+  // team's last sync time lives in rosterSyncs below.
   // reserve: the player sits in a slot that doesn't count against the
   // roster limit on the provider - Yahoo's IR/IR+/NA, Sleeper's IR and taxi,
   // ESPN's IR (the same slots each provider's settings mapping leaves out of
@@ -1136,6 +1138,20 @@ export default defineSchema({
     // (auction/eligibility.ts's isFpidEligible), so a bid reads
     // one row instead of the whole league's rosters.
     .index("by_season_fpid", ["seasonId", "fpid"]),
+
+  // When each team's roster last synced from its provider - one row per
+  // team, written by every replaceRosterForTeam (convex/rosterSync.ts)
+  // whether or not any player changed. infinileague's getRosterSyncStatus
+  // reads it to decide when rosters are stale. Kept out of seasonTeams on
+  // purpose: a write there every 30 minutes would re-run every screen that
+  // reads the league's teams (story 145).
+  rosterSyncs: defineTable({
+    seasonId: v.id("seasons"),
+    teamId: v.id("seasonTeams"),
+    syncedAt: v.number(),
+  })
+    .index("by_season", ["seasonId"])
+    .index("by_team", ["teamId"]),
 
   // A shareable link the commissioner hands to the real person who runs a
   // seasonTeam - infinifaab's whole onboarding mechanism (see convex/

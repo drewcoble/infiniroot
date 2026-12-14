@@ -53,17 +53,17 @@ export const listRosterFpidsForTeam = internalQuery({
 });
 
 // "When did each team's roster last get refreshed from its linked
-// provider" - nothing before this read syncedAt back at all
-// (convex/sleeper/league.ts's syncLeagueRoster and convex/rosterSync.ts's
-// replaceRosterForTeam only ever write it; infinidraft's own UI shows just
-// a transient "Synced N teams" toast right after a manual sync, never a
-// persisted timestamp). infinileague needs this to decide whether a
-// league's roster data is stale enough to warrant an automatic re-sync (see
+// provider" - infinileague reads this to decide whether a league's roster
+// data is stale enough to warrant an automatic re-sync (see
 // convex/sleeper/league.ts's syncLeagueRoster) and to show a "Last synced"
-// readout. Every rosterPlayers row for one team shares the same syncedAt
-// (replace-all-on-sync writes them all in the same handler call), so the
-// max-per-team here is defensive rather than something that actually
-// branches in practice.
+// readout. Reads rosterSyncs (one row per team, stamped by every
+// replaceRosterForTeam in convex/rosterSync.ts), not rosterPlayers: since
+// story 145 a sync leaves unchanged roster rows alone, so their syncedAt
+// no longer says when the team last synced.
+//
+// Seasons that haven't synced since rosterSyncs existed fall back to the
+// old read (each team's newest rosterPlayers.syncedAt, which back then
+// every sync rewrote) until their next sync writes rosterSyncs rows.
 export const getRosterSyncStatus = query({
   args: { seasonId: v.id("seasons") },
   handler: async (
@@ -71,6 +71,13 @@ export const getRosterSyncStatus = query({
     args,
   ): Promise<Array<{ teamId: Id<"seasonTeams">; syncedAt: number }>> => {
     await requireSeasonOwner(ctx, args.seasonId);
+    const syncs = await ctx.db
+      .query("rosterSyncs")
+      .withIndex("by_season", (q) => q.eq("seasonId", args.seasonId))
+      .collect();
+    if (syncs.length > 0) {
+      return syncs.map((row) => ({ teamId: row.teamId, syncedAt: row.syncedAt }));
+    }
     const rows = await ctx.db
       .query("rosterPlayers")
       .withIndex("by_season", (q) => q.eq("seasonId", args.seasonId))
