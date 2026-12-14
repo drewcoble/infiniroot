@@ -472,6 +472,55 @@ describe("mirrored", () => {
     expect(await a.mismatches()).toEqual([]);
   });
 
+  it("closes the drop flag when a later reading is no longer lower", async () => {
+    const a = await setupLedger({ teams: { A: { platformSpent: 30 }, B: {} } });
+    await a.setMode("mirrored");
+    await a.sync("A", 0); // bad read
+    const flags = await a.mismatches();
+    expect(flags).toHaveLength(1);
+    await a.sync("A", 40); // the real value
+    // Only the ordinary unexplained-rise flag is left; the drop flag is closed.
+    expect((await a.mismatches()).map((f) => f.kind)).toEqual([undefined]);
+    expect(await storedSpent(a, "A")).toBe(40);
+
+    // The old flag can't lower spent anymore.
+    await a.owner.mutation(api.infinileague.auction.ledger.acceptFaabDrop, {
+      seasonId: a.seasonId,
+      mismatchId: flags[0]!.id,
+    });
+    expect(await storedSpent(a, "A")).toBe(40);
+    expect(await a.remaining("A")).toBe(60);
+  });
+
+  it("closes the drop flag when the read returns to the stored value", async () => {
+    const a = await setupLedger({ teams: { A: { platformSpent: 30 }, B: {} } });
+    await a.setMode("mirrored");
+    await a.sync("A", 0);
+    await a.sync("A", 30);
+    expect(await a.mismatches()).toEqual([]);
+  });
+
+  it("accepting a flag that's already closed or out of date changes nothing", async () => {
+    const a = await setupLedger({ teams: { A: { platformSpent: 30 }, B: {} } });
+    await a.setMode("mirrored");
+    await a.sync("A", 0);
+    const id = (await a.mismatches())[0]!.id;
+    // Stored spent moved on without the sync path closing the flag.
+    await a.t.run(async (ctx) => ctx.db.patch(a.teams.A!, { faabSpent: 45 }));
+    await a.owner.mutation(api.infinileague.auction.ledger.acceptFaabDrop, {
+      seasonId: a.seasonId,
+      mismatchId: id,
+    });
+    expect(await storedSpent(a, "A")).toBe(45);
+    // Closed now: a second accept is a no-op too.
+    await a.owner.mutation(api.infinileague.auction.ledger.acceptFaabDrop, {
+      seasonId: a.seasonId,
+      mismatchId: id,
+    });
+    expect(await storedSpent(a, "A")).toBe(45);
+    expect(await a.mismatches()).toEqual([]);
+  });
+
   it("keeps one open drop flag when the read flips between 0 and the real value", async () => {
     const a = await setupLedger({ teams: { A: { platformSpent: 30 }, B: {} } });
     await a.setMode("mirrored");

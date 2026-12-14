@@ -160,6 +160,16 @@ export async function recordAward(
   });
 }
 
+async function findOpenDropFlag(ctx: MutationCtx, team: Doc<"seasonTeams">) {
+  const open = await ctx.db
+    .query("faAuctionFaabMismatches")
+    .withIndex("by_season_dismissed", (q) =>
+      q.eq("seasonId", team.seasonId).eq("dismissedAt", undefined),
+    )
+    .collect();
+  return open.find((row) => row.teamId === team._id && row.kind === "drop") ?? null;
+}
+
 // Called by every provider roster sync (rosterSync.ts's
 // replaceRosterForTeam) before it stores the platform's new spent: when the
 // league mirrors FAAB, settles the pending awards the change covers, or
@@ -178,8 +188,14 @@ export async function reconcilePlatformSpend(
   now: number,
 ): Promise<number> {
   const before = team.faabSpent ?? 0;
-  if (platformSpent === before) return platformSpent;
-  if ((await readFaabMode(ctx, team.seasonId)) !== "mirrored") return platformSpent;
+  const mirrored = (await readFaabMode(ctx, team.seasonId)) === "mirrored";
+  // A reading that's no longer lower retires the team's open drop flag, so
+  // accepting it can't lower spent below what the platform now says.
+  if (mirrored && platformSpent >= before) {
+    const stale = await findOpenDropFlag(ctx, team);
+    if (stale) await ctx.db.patch(stale._id, { dismissedAt: now });
+  }
+  if (platformSpent === before || !mirrored) return platformSpent;
 
   const pending = (await listTeamLedger(ctx, team.seasonId, team._id))
     .filter((entry) => entry.kind === "award" && entry.platformStatus === "pending")
@@ -187,13 +203,7 @@ export async function reconcilePlatformSpend(
   const pendingTotal = pending.reduce((sum, { price }) => sum + price, 0);
 
   if (team.faabSpent !== undefined && platformSpent < before) {
-    const open = await ctx.db
-      .query("faAuctionFaabMismatches")
-      .withIndex("by_season_dismissed", (q) =>
-        q.eq("seasonId", team.seasonId).eq("dismissedAt", undefined),
-      )
-      .collect();
-    const existing = open.find((row) => row.teamId === team._id && row.kind === "drop");
+    const existing = await findOpenDropFlag(ctx, team);
     if (existing) {
       // Newest reading, so accepting applies what the platform says now.
       if (existing.platformSpentAfter !== platformSpent) {

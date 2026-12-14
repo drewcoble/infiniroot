@@ -246,7 +246,13 @@ export const acceptFaabDrop = mutation({
       throw new Error("Mismatch not found.");
     }
     if (row.dismissedAt !== undefined) return;
-    await ctx.db.patch(row.teamId, { faabSpent: row.platformSpentAfter });
-    await ctx.db.patch(row._id, { dismissedAt: Date.now() });
+    const now = Date.now();
+    const team = await ctx.db.get(row.teamId);
+    // Only a real drop from the spent we hold: if that has moved since, the
+    // flag is out of date and applying it could lower spent wrongly.
+    if (team && team.faabSpent === row.platformSpentBefore) {
+      await ctx.db.patch(row.teamId, { faabSpent: row.platformSpentAfter });
+    }
+    await ctx.db.patch(row._id, { dismissedAt: now });
   },
 });

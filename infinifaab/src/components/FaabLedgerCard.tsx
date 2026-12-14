@@ -163,7 +163,7 @@ export function FaabLedgerCard({ seasonId, isCommissioner, teams }: FaabLedgerCa
                   )
                 }
               >
-                Dismiss
+                {row.kind === "drop" ? `Keep $${row.platformSpentBefore}` : "Dismiss"}
               </Button>
             </Stack>
           </Alert>
