@@ -72,11 +72,11 @@ export function howItWorksSteps(
     },
     {
       title: "Bids only go up",
-      detail: `${lockRule} To take the lead, bid at least ${inc} over the price.`,
+      detail: `${lockRule} A new bid must be at least ${inc} over the price.`,
     },
     {
       title: "When runs close",
-      detail: `The weekly run closes ${weekday} at ${clock}. A player dropped during the week is up for bid ${days} later, closing at ${clock}.${closeRule}`,
+      detail: `The weekly run closes ${weekday} at ${clock}. A player dropped during the week goes into a run that closes ${days} later at ${clock}.${closeRule}`,
     },
     {
       title: "Ties",
