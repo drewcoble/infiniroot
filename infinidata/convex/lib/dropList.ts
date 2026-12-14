@@ -1,6 +1,6 @@
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import { scheduleInvalidBidAlert } from "./alerts";
+import { scheduleInvalidBidAlert, scheduleInvalidBidCleared } from "./alerts";
 
 /**
  * The ordered drop list and the roster limit on bids (Shortcut #93).
@@ -235,6 +235,7 @@ export async function revalidateTeamDrops(
   leading.sort(resolutionOrder);
   const shortCount = Math.max(0, leading.length - dropCount(context));
   const shortIds = new Set(leading.slice(leading.length - shortCount).map((row) => row.bid._id));
+  const leadingIds = new Set(leading.map((row) => row.bid._id));
 
   for (const { bid } of openBids) {
     const short = shortIds.has(bid._id);
@@ -244,6 +245,8 @@ export async function revalidateTeamDrops(
       await scheduleInvalidBidAlert(ctx, bid._id);
     } else if (!short && bid.shortDropAt !== undefined) {
       await ctx.db.patch(bid._id, { shortDropAt: undefined });
+      // Its invalid-bid alerts read as cleared (story 242).
+      await scheduleInvalidBidCleared(ctx, bid, leadingIds.has(bid._id) ? "fixed" : "notLeading");
     }
   }
   for (const { bid, state } of leading) {
