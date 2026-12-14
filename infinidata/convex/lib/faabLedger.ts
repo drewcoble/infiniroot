@@ -221,6 +221,31 @@ export async function recordAward(
   });
 }
 
+// Whether the platform shows a voided win (story 238): its player is on
+// the team's roster in this sync, or the win's move check (story 96) saw
+// the add before the void. One indexed read per voided award, and a team
+// has only a few.
+async function voidedWinOnPlatform(
+  ctx: MutationCtx,
+  award: Doc<"faAuctionLedger">,
+  rosterFpids: ReadonlySet<number>,
+): Promise<boolean> {
+  const fpid = award.fpid;
+  if (fpid === undefined) return false;
+  if (rosterFpids.has(fpid)) return true;
+  if (award.cycleId === undefined) return false;
+  const checks = await ctx.db
+    .query("faAuctionMoveChecks")
+    .withIndex("by_season_fpid", (q) => q.eq("seasonId", award.seasonId).eq("fpid", fpid))
+    .collect();
+  return checks.some(
+    (check) =>
+      check.cycleId === award.cycleId &&
+      check.teamId === award.teamId &&
+      check.addedAt !== undefined,
+  );
+}
+
 async function findOpenDropFlag(ctx: MutationCtx, team: Doc<"seasonTeams">) {
   const open = await ctx.db
     .query("faAuctionFaabMismatches")
@@ -242,11 +267,16 @@ async function findOpenDropFlag(ctx: MutationCtx, team: Doc<"seasonTeams">) {
 // is not trusted (a failed read looks the same): the stored spent stays, so
 // remaining FAAB doesn't rise, and one open "drop" flag per team waits for
 // the commissioner to accept the lower value (acceptFaabDrop).
+//
+// rosterFpids: the team's roster in this sync. Story 238 matches a rise to
+// a voided win only when the platform shows that win: its player is on
+// this roster, or its move check saw the add.
 export async function reconcilePlatformSpend(
   ctx: MutationCtx,
   team: Doc<"seasonTeams">,
   platformSpent: number,
   now: number,
+  rosterFpids: ReadonlySet<number> = new Set(),
 ): Promise<number> {
   const before = team.faabSpent ?? 0;
   const mirrored = (await readFaabMode(ctx, team.seasonId)) === "mirrored";
@@ -314,13 +344,19 @@ export async function reconcilePlatformSpend(
   // Story 238: a win voided while its award was still pending may already
   // have been charged on the platform before a sync showed it. Only when
   // the pending awards alone can't explain the rise, try them together
-  // with the voided ones: a voided award the rise covers settles (the
-  // platform charged it), and its void turns into a refund still to make
-  // on the platform - "pending" like any other charged win's void, so it
-  // counts while mirrored and the voided win still costs nothing.
-  const voided = entries
-    .filter((entry) => entry.kind === "award" && entry.platformStatus === "voided")
-    .map((entry) => ({ entry, price: -entry.amount }));
+  // with the voided ones the platform shows it has (onPlatform): a voided
+  // award the rise covers settles (the platform charged it), and its void
+  // turns into a refund still to make on the platform - "pending" like any
+  // other charged win's void, so it counts while mirrored and the voided
+  // win still costs nothing. A rise that only happens to equal a voided
+  // win's price, with no sign the platform has that win, stays a mismatch
+  // for the commissioner to look at.
+  const voided: Array<{ entry: Doc<"faAuctionLedger">; price: number }> = [];
+  for (const entry of entries) {
+    if (entry.kind !== "award" || entry.platformStatus !== "voided") continue;
+    if (!(await voidedWinOnPlatform(ctx, entry, rosterFpids))) continue;
+    voided.push({ entry, price: -entry.amount });
+  }
   const withVoided = voided.length > 0 ? matchPlatformSpend(rise, [...pending, ...voided]) : null;
   if (withVoided) {
     for (const { entry } of withVoided) {

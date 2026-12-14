@@ -95,7 +95,13 @@ export async function replaceRosterForTeamHandler(
   const team = await ctx.db.get(args.teamId);
   const faabSpent =
     team && args.faabSpent !== undefined
-      ? await reconcilePlatformSpend(ctx, team, args.faabSpent, syncedAt)
+      ? await reconcilePlatformSpend(
+          ctx,
+          team,
+          args.faabSpent,
+          syncedAt,
+          new Set([...args.fpids, ...(args.reserveFpids ?? [])]),
+        )
       : args.faabSpent;
   const teamFields = {
     ...(faabSpent !== undefined ? { faabSpent } : {}),

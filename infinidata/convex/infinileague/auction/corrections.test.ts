@@ -79,11 +79,11 @@ async function setupCorrections(opts: AuctionSetup = {}) {
     });
   }
 
-  async function sync(team: string, faabSpent: number) {
+  async function sync(team: string, faabSpent: number, fpids: number[] = []) {
     await a.t.mutation(internal.rosterSync.replaceRosterForTeam, {
       seasonId: a.seasonId,
       teamId: a.teams[team]!,
-      fpids: [],
+      fpids,
       faabSpent,
     });
   }
@@ -395,13 +395,20 @@ describe("voiding while the league mirrors FAAB", () => {
     expect(entries[0]).toMatchObject({ kind: "award", platformStatus: "voided" });
     expect(entries[1]!.platformStatus).toBeUndefined();
     expect(await a.remaining("A")).toBe(80);
-    // A rise the voided award can't explain is still flagged.
-    await a.sync("A", 22);
+    // Story 238: a later rise of the same price, with no sign the platform
+    // has the voided win (he's on no roster of A's, no add seen), isn't
+    // matched to it - the commissioner sees a mismatch.
+    vi.advanceTimersByTime(7 * 24 * HOUR);
+    await a.sync("A", 21);
     expect(
       await a.owner.query(api.infinileague.auction.ledger.listFaabMismatches, {
         seasonId: a.seasonId,
       }),
     ).toHaveLength(1);
+    const after = await a.ledger("A");
+    expect(after[0]).toMatchObject({ kind: "award", platformStatus: "voided" });
+    expect(after[1]!.platformStatus).toBeUndefined();
+    expect(await a.remaining("A")).toBe(79);
   });
 
   // Story 238.
@@ -415,8 +422,9 @@ describe("voiding while the league mirrors FAAB", () => {
     await a.voidWin(1, "A");
     expect(await a.remaining("A")).toBe(80);
 
-    // The platform had already charged it: the next sync shows +$15.
-    await a.sync("A", 35);
+    // The platform had already charged it: the next sync shows +$15, with
+    // the player on A's roster there.
+    await a.sync("A", 35, [1]);
     const entries = await a.ledger("A");
     expect(entries[0]).toMatchObject({ kind: "award", platformStatus: "settled" });
     expect(entries[1]).toMatchObject({ kind: "awardVoid", amount: 15, platformStatus: "pending" });
@@ -445,15 +453,47 @@ describe("voiding while the league mirrors FAAB", () => {
     ).toEqual([]);
   });
 
+  it("matches a voided win whose add the move check saw, though he's off the roster now", async () => {
+    const a = await setupCorrections({
+      settings: { enabled: true },
+      teams: { A: { platformSpent: 20 }, B: {} },
+    });
+    await a.t.run(async (ctx) => {
+      await ctx.db.patch(a.seasonId, { yahooLeagueKey: "461.l.1" });
+    });
+    await a.setMode("mirrored");
+    await a.bid("A", 1, 30);
+    await a.bid("B", 1, 14); // A wins at $15
+    await a.advance(HOUR);
+    // The poll saw A add him on the platform before the void.
+    await a.t.run(async (ctx) => {
+      const [check] = await ctx.db.query("faAuctionMoveChecks").collect();
+      await ctx.db.patch(check!._id, { addedAt: Date.now() });
+    });
+    await a.voidWin(1, "A");
+
+    await a.sync("A", 35);
+    const entries = await a.ledger("A");
+    expect(entries[0]).toMatchObject({ kind: "award", platformStatus: "settled" });
+    expect(entries[1]).toMatchObject({ kind: "awardVoid", platformStatus: "pending" });
+    expect(await a.remaining("A")).toBe(80);
+    expect(
+      await a.owner.query(api.infinileague.auction.ledger.listFaabMismatches, {
+        seasonId: a.seasonId,
+      }),
+    ).toEqual([]);
+  });
+
   it("a rise the pending awards explain settles them, not a voided award of the same price", async () => {
     const a = await setupCorrections({ teams: { A: { platformSpent: 20 }, B: {} } });
     await a.setMode("mirrored");
     await a.bid("A", 1, 5);
     await a.bid("A", 2, 5);
     await a.advance(HOUR);
-    // A won players 1 and 2 at $1 each; void player 1's.
+    // A won players 1 and 2 at $1 each; void player 1's. Both show on
+    // A's roster, so either award could explain the rise.
     await a.voidWin(1, "A");
-    await a.sync("A", 21);
+    await a.sync("A", 21, [1, 2]);
     const entries = await a.ledger("A");
     const award = (fpid: number) =>
       entries.find((entry) => entry.kind === "award" && entry.fpid === fpid);
