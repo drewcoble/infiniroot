@@ -5,7 +5,11 @@ import { Doc, Id } from "../../_generated/dataModel";
 import { fetchYahooApi, mergeYahooFields, findNodesByKey } from "./client";
 import { withYahooToken } from "./oauth";
 import { DEF_TEAM_FPIDS } from "../../sleeper/client";
-import { createFallbackMatcher } from "../../playerNameMatch";
+import {
+  createFallbackMatcher,
+  normalizeYahooPlayerName,
+  playerMatchFields,
+} from "../../playerNameMatch";
 import { recordablePosition } from "../../lib/platformPosition";
 import {
   mapYahooRosterPositions,
@@ -307,24 +311,6 @@ export const fetchYahooLeagueTeams = action({
   },
 });
 
-// Yahoo's own player ids share nothing with Sleeper's (the numbering
-// convex/sleeper/client.ts's DEF_TEAM_FPIDS/player_id ids come from, which
-// is what this app's fpid actually is) - there's no official crosswalk, so
-// this resolves a Yahoo roster to fpids by matching full name + position
-// against convex/schema.ts's players table. Inherently imperfect (name
-// punctuation/suffix mismatches, genuine name collisions) - see YAHOO.md.
-// Team defenses are matched separately (see normalizeYahooTeamAbbr below),
-// since Yahoo names them by city/mascot ("49ers") rather than a name that'd
-// ever match our DST rows, which are keyed by Sleeper's own synthetic ids.
-function normalizeYahooPlayerName(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(/[.'-]/g, "")
-    .replace(/\s+(jr|sr|ii|iii|iv)\.?$/i, "")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
 // Yahoo's `editorial_team_abbr` field (present on every player, including
 // DEF/DST entries - it's just "which NFL team is this") doesn't always
 // match Sleeper's DEF_TEAM_FPIDS keys byte-for-byte. These two are the
@@ -344,6 +330,16 @@ function normalizeYahooTeamAbbr(abbr: string): string {
   return YAHOO_TEAM_ABBR_ALIASES[upper] ?? upper;
 }
 
+// Yahoo's own player ids share nothing with Sleeper's (the numbering
+// convex/sleeper/client.ts's DEF_TEAM_FPIDS/player_id ids come from, which
+// is what this app's fpid actually is) - there's no official crosswalk, so
+// this resolves a Yahoo roster to fpids by matching full name + position
+// against convex/schema.ts's players table. Inherently imperfect (name
+// punctuation/suffix mismatches, genuine name collisions) - see YAHOO.md.
+// Team defenses are matched separately (see normalizeYahooTeamAbbr above),
+// since Yahoo names them by city/mascot ("49ers") rather than a name that'd
+// ever match our DST rows, which are keyed by Sleeper's own synthetic ids.
+//
 // Shared match core for both resolveFpidsByName (live roster sync, only
 // needs the resulting fpid set) and resolvePlayerKeysToFpids below (keeper-
 // history import, which needs the fpid correlated back to a specific draft
@@ -351,36 +347,119 @@ function normalizeYahooTeamAbbr(abbr: string): string {
 // sent in at that position, since unmatched/DEF entries are dropped rather
 // than returned as null (a dense, positional array would force every caller
 // to filter out placeholders anyway).
+//
+// Story 146: this runs per team on every roster sync, on every waiver sync
+// and on every drop check, so it looks each player up through the name-key
+// indexes on players (see schema.ts and playerNameMatch.ts's
+// playerMatchFields) instead of reading the whole table. It falls back to
+// the old full read, with identical results, while any players row still
+// lacks its keys (between deploying this and players.ts's
+// backfillPlayerMatchKeys finishing) and for a list so long that a full
+// read is the cheaper way.
+export const INDEXED_MATCH_MAX_PLAYERS = 500;
+
 export async function matchPlayersToFpids(
   ctx: QueryCtx,
   players: Array<{ name: string; position: string; teamAbbr?: string }>,
 ): Promise<Array<{ index: number; fpid: number }>> {
+  const findFpid =
+    players.length <= INDEXED_MATCH_MAX_PLAYERS && (await playerMatchKeysReady(ctx))
+      ? (player: { name: string; position: string }, team: string | undefined) =>
+          findFpidByIndex(ctx, player, team)
+      : await fullScanMatcher(ctx);
+  const matches = await Promise.all(
+    players.map(async (player, index) => {
+      let fpid: number | undefined;
+      if (player.position === "DEF" || player.position === "DST") {
+        fpid = player.teamAbbr
+          ? DEF_TEAM_FPIDS[normalizeYahooTeamAbbr(player.teamAbbr)]
+          : undefined;
+      } else {
+        fpid = await findFpid(
+          player,
+          player.teamAbbr ? normalizeYahooTeamAbbr(player.teamAbbr) : undefined,
+        );
+      }
+      return fpid === undefined ? null : { index, fpid };
+    }),
+  );
+  return matches.filter((m): m is { index: number; fpid: number } => m !== null);
+}
+
+// True once every players row carries its name keys - one indexed read for
+// any row still missing them.
+async function playerMatchKeysReady(ctx: QueryCtx): Promise<boolean> {
+  const unkeyed = await ctx.db
+    .query("players")
+    .withIndex("by_yahoo_name_position", (q) => q.eq("yahooNameKey", undefined))
+    .first();
+  return unkeyed === null;
+}
+
+// One player, through the indexes - the same three steps, in the same
+// order, as fullScanMatcher below:
+// 1. Full name + position. On a collision the newest row wins, which is the
+//    row the full read's map ended up holding (it reads in creation order).
+// 2. With a team: createFallbackMatcher's same-name-on-that-team match (only
+//    when exactly one), then its "a name we already have anywhere isn't a
+//    nickname" stop, then its last name + position + team match (only when
+//    exactly one).
+async function findFpidByIndex(
+  ctx: QueryCtx,
+  player: { name: string; position: string },
+  team: string | undefined,
+): Promise<number | undefined> {
+  const keys = playerMatchFields(player.name);
+  // A Yahoo position outside ours (e.g. "WR,TE") just finds nothing, as it
+  // did in the full read's map.
+  const position = player.position as Doc<"players">["position"];
+  const exact = await ctx.db
+    .query("players")
+    .withIndex("by_yahoo_name_position", (q) =>
+      q.eq("yahooNameKey", keys.yahooNameKey).eq("position", position),
+    )
+    .order("desc")
+    .first();
+  if (exact) return exact.fpid;
+  if (team === undefined) return undefined;
+
+  const sameNameOnTeam = await ctx.db
+    .query("players")
+    .withIndex("by_match_name_team", (q) => q.eq("matchName", keys.matchName).eq("team", team))
+    .take(2);
+  if (sameNameOnTeam.length === 1) return sameNameOnTeam[0]!.fpid;
+  if (sameNameOnTeam.length > 1) return undefined;
+
+  const knownName = await ctx.db
+    .query("players")
+    .withIndex("by_match_name_team", (q) => q.eq("matchName", keys.matchName))
+    .first();
+  if (knownName) return undefined;
+
+  const sameLastName = await ctx.db
+    .query("players")
+    .withIndex("by_match_last_name", (q) =>
+      q.eq("matchLastName", keys.matchLastName).eq("position", position).eq("team", team),
+    )
+    .take(2);
+  return sameLastName.length === 1 ? sameLastName[0]!.fpid : undefined;
+}
+
+// The pre-146 matcher: reads every players row once and matches in memory.
+async function fullScanMatcher(
+  ctx: QueryCtx,
+): Promise<(player: { name: string; position: string }, team: string | undefined) => number | undefined> {
   const allPlayers: Doc<"players">[] = await ctx.db.query("players").collect();
   const byKey = new Map<string, number>();
   for (const player of allPlayers) {
-    byKey.set(
-      `${normalizeYahooPlayerName(player.name)}|${player.position}`,
-      player.fpid,
-    );
+    byKey.set(`${normalizeYahooPlayerName(player.name)}|${player.position}`, player.fpid);
   }
   const matchFallback = createFallbackMatcher(allPlayers);
-  const matches: Array<{ index: number; fpid: number }> = [];
-  players.forEach((player, index) => {
-    if (player.position === "DEF" || player.position === "DST") {
-      if (!player.teamAbbr) return;
-      const fpid = DEF_TEAM_FPIDS[normalizeYahooTeamAbbr(player.teamAbbr)];
-      if (fpid !== undefined) matches.push({ index, fpid });
-      return;
-    }
-    let fpid = byKey.get(
-      `${normalizeYahooPlayerName(player.name)}|${player.position}`,
-    );
-    if (fpid === undefined && player.teamAbbr) {
-      fpid = matchFallback(player.name, player.position, normalizeYahooTeamAbbr(player.teamAbbr));
-    }
-    if (fpid !== undefined) matches.push({ index, fpid });
-  });
-  return matches;
+  return (player, team) => {
+    const fpid = byKey.get(`${normalizeYahooPlayerName(player.name)}|${player.position}`);
+    if (fpid !== undefined || team === undefined) return fpid;
+    return matchFallback(player.name, player.position, team);
+  };
 }
 
 export const resolveFpidsByName = internalQuery({
