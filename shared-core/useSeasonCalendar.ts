@@ -4,7 +4,11 @@ import { api } from "@infinidata/api";
 
 // Story 120: the season calendar fields getAuctionSettings adds when set
 // (convex/infinileague/auction/settings.ts). All times are unix ms.
-export type BiddingStopKind = "regularSeason" | "playoffs" | "date";
+// No biddingStopKind is the default (story 279): bidding stops when the
+// league's season ends on the platform, playoffs included, and
+// biddingStopsAt follows the platform's end once it's been read. "none"
+// means bidding doesn't stop.
+export type BiddingStopKind = "regularSeason" | "playoffs" | "date" | "none";
 
 export interface SeasonCalendarFields {
   biddingOpensAt?: number;
@@ -18,6 +22,7 @@ export interface SeasonCalendarFields {
 }
 
 export type SeasonCalendarStop =
+  | { kind: "platform" }
   | { kind: "none" }
   | { kind: "regularSeason" | "playoffs"; week: number }
   | { kind: "date"; date: string };

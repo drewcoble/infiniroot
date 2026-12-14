@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "../../_generated/api";
-import { endOfEasternDay, nflWeekEndsAt } from "../../lib/seasonCalendar";
+import { canStartRun, endOfEasternDay, nflWeekEndsAt } from "../../lib/seasonCalendar";
 import { HOUR, MINUTE, setupAuction } from "./auction.testkit";
 
 // Story 120: the season calendar. T0 is Sunday Oct 4 2026, 1 PM ET; the
@@ -225,6 +225,124 @@ describe("stopping", () => {
     );
     expect(lock).toBeNull();
     expect(await openCycles(a)).toHaveLength(0);
+  });
+});
+
+describe("default stop: when the league's season ends on the platform (story 279)", () => {
+  async function linkYahoo(a: Auction) {
+    await a.t.run(async (ctx) => {
+      await ctx.db.patch(a.seasonId, { yahooLeagueKey: "461.l.1" });
+    });
+  }
+
+  async function record(a: Auction, readings: Record<string, unknown>, provider = "yahoo") {
+    await a.t.mutation(internal.infinileague.auction.settingsCheck.recordWaiverReadings, {
+      seasonId: a.seasonId,
+      provider: provider as "yahoo",
+      readings: { usesFaab: true, ...readings },
+    });
+  }
+
+  it("needs no commissioner choice: the stop follows Yahoo's last week, playoffs included", async () => {
+    const a = await setupAuction({ settings: { enabled: true }, weeklyMinutes: null });
+    await linkYahoo(a);
+    // Not read yet: no stop, so bidding never ends before Yahoo's does.
+    expect((await settingsRow(a))?.biddingStopsAt).toBeUndefined();
+    await record(a, { seasonEndWeek: 17, seasonEndDate: "2026-12-28" });
+    const row = await settingsRow(a);
+    expect(row?.biddingStopsAt).toBe(nflWeekEndsAt(2026, 17));
+    expect(row?.biddingStopKind).toBeUndefined();
+    await ensure(a);
+    expect(await openCycles(a)).toHaveLength(1);
+
+    // Late in the playoffs the weekly run for Yahoo's last week still
+    // starts: week 16 ends Tuesday Dec 29, and that run closes Wednesday
+    // Dec 30 at noon ET, before week 17 ends on Jan 5. The run after it
+    // would close after the season and doesn't start.
+    expect(canStartRun(row!, nflWeekEndsAt(2026, 16), Date.UTC(2026, 11, 30, 17))).toBe(true);
+    expect(canStartRun(row!, nflWeekEndsAt(2026, 17) - HOUR, Date.UTC(2027, 0, 6, 17))).toBe(
+      false,
+    );
+  });
+
+  it("moves with Yahoo: an earlier end pulls the open run in, a later one lets runs start", async () => {
+    const a = await setupAuction({ settings: { enabled: true }, weeklyMinutes: null });
+    await linkYahoo(a);
+    await record(a, { seasonEndWeek: 17 });
+    await ensure(a);
+    const [weekly] = await openCycles(a);
+    expect(weekly?.closesAt).toBe(FIRST_WEEKLY_CLOSE);
+
+    // The commissioner moves the playoffs so the season ends with week 4
+    // (Tuesday Oct 6, 3 AM ET): the open run now closes then.
+    await record(a, { seasonEndWeek: 4 });
+    expect((await settingsRow(a))?.biddingStopsAt).toBe(nflWeekEndsAt(2026, 4));
+    expect((await a.cycle(weekly!._id)).closesAt).toBe(nflWeekEndsAt(2026, 4));
+
+    // Back to week 17: the stop moves out again.
+    await record(a, { seasonEndWeek: 17 });
+    expect((await settingsRow(a))?.biddingStopsAt).toBe(nflWeekEndsAt(2026, 17));
+  });
+
+  it("keeps the last known end when a read doesn't include it", async () => {
+    const a = await setupAuction({ settings: { enabled: true }, weeklyMinutes: null });
+    await linkYahoo(a);
+    await record(a, { seasonEndWeek: 17 });
+    await record(a, {});
+    expect((await settingsRow(a))?.biddingStopsAt).toBe(nflWeekEndsAt(2026, 17));
+  });
+
+  it("ignores readings from a platform the league isn't linked to", async () => {
+    const a = await setupAuction({ settings: { enabled: true }, weeklyMinutes: null });
+    await linkYahoo(a);
+    await record(a, { seasonEndWeek: 4 }, "sleeper");
+    expect((await settingsRow(a))?.biddingStopsAt).toBeUndefined();
+  });
+
+  it("leaves a commissioner's own stop alone, and 'doesn't stop' stays no stop", async () => {
+    const a = await setupAuction({ settings: { enabled: true }, weeklyMinutes: null });
+    await linkYahoo(a);
+    await a.owner.mutation(api.infinileague.auction.calendar.updateSeasonCalendar, {
+      seasonId: a.seasonId,
+      opens: null,
+      stop: { kind: "regularSeason", week: 14 },
+      eliminatedTeamsCanBid: true,
+    });
+    await record(a, { seasonEndWeek: 17 });
+    expect((await settingsRow(a))?.biddingStopsAt).toBe(nflWeekEndsAt(2026, 14));
+
+    await a.owner.mutation(api.infinileague.auction.calendar.updateSeasonCalendar, {
+      seasonId: a.seasonId,
+      opens: null,
+      stop: noStop,
+      eliminatedTeamsCanBid: true,
+    });
+    await record(a, { seasonEndWeek: 16 });
+    const row = await settingsRow(a);
+    expect(row?.biddingStopKind).toBe("none");
+    expect(row?.biddingStopsAt).toBeUndefined();
+  });
+
+  it("going back to the default picks up Yahoo's end as last read", async () => {
+    const a = await setupAuction({ settings: { enabled: true }, weeklyMinutes: null });
+    await linkYahoo(a);
+    await a.owner.mutation(api.infinileague.auction.calendar.updateSeasonCalendar, {
+      seasonId: a.seasonId,
+      opens: null,
+      stop: { kind: "regularSeason", week: 14 },
+      eliminatedTeamsCanBid: true,
+    });
+    await record(a, { seasonEndWeek: 17, seasonEndDate: "2026-12-28" });
+    await a.owner.mutation(api.infinileague.auction.calendar.updateSeasonCalendar, {
+      seasonId: a.seasonId,
+      opens: null,
+      stop: { kind: "platform" },
+      eliminatedTeamsCanBid: true,
+    });
+    const row = await settingsRow(a);
+    expect(row?.biddingStopKind).toBeUndefined();
+    expect(row?.biddingStopWeek).toBeUndefined();
+    expect(row?.biddingStopsAt).toBe(nflWeekEndsAt(2026, 17));
   });
 });
 

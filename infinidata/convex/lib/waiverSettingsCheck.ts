@@ -44,6 +44,12 @@ export const waiverReadingsValidator = v.object({
   waiverDays: v.optional(v.number()),
   waiverTypeCode: v.optional(v.string()),
   postDraftPlayers: v.optional(v.string()),
+  // When the league's season ends on the platform, playoffs included
+  // (Yahoo end_week and end_date, e.g. 17 and "2026-12-28"). Not compared
+  // with a recommendation: calendar.ts's applyPlatformSeasonEnd uses them
+  // for the default season stop (story 279).
+  seasonEndWeek: v.optional(v.number()),
+  seasonEndDate: v.optional(v.string()),
 });
 
 export type WaiverReadings = Infer<typeof waiverReadingsValidator>;

@@ -21,6 +21,7 @@ import {
   eliminatedTeams,
   endOfEasternDay,
   nflWeekEndsAt,
+  platformSeasonEndsAt,
   suggestedOpening,
   teamMayBid,
 } from "../../lib/seasonCalendar";
@@ -30,6 +31,12 @@ import { withYahooToken } from "../../infinidraft/yahoo/oauth";
 import { cachedYahoo } from "../../infinidraft/yahoo/cache";
 import { currentWeekFor, loadPlayoffs } from "../season/playoffs";
 import { DEFAULT_SETTINGS } from "./settings";
+import {
+  readWaiverSettingsRow,
+  seasonWaiverProvider,
+  type WaiverProvider,
+  type WaiverReadings,
+} from "../../lib/waiverSettingsCheck";
 
 /**
  * Story 120, the season calendar: when bidding opens after the draft, when
@@ -102,7 +109,57 @@ async function settingsRowFor(
   return (await ctx.db.get(id))!;
 }
 
+// The default stop (story 279): when the league's season ends on the
+// platform, playoffs included, from the platform's own end week and end
+// date. Undefined until a read gives one (no stop, so never before the
+// platform stops).
+function defaultStopFrom(
+  season: Doc<"seasons">,
+  readings: WaiverReadings | null | undefined,
+): number | undefined {
+  if (!readings) return undefined;
+  return platformSeasonEndsAt(Number(season.year), readings.seasonEndWeek, readings.seasonEndDate);
+}
+
+// Keeps a default stop in step with the platform's season end. Called by
+// settingsCheck.ts's recordWaiverReadings on every platform read (every
+// roster sync, every 30 minutes, and when a run opens), so a playoff-week
+// change on Yahoo moves the stop. Only for leagues on the default (no
+// stop kind). A read without the end leaves the last known stop. A stop
+// that moves earlier pulls open runs in through the normal close; one
+// that moves later lets the next weekly run start.
+export async function applyPlatformSeasonEnd(
+  ctx: MutationCtx,
+  seasonId: Id<"seasons">,
+  provider: WaiverProvider,
+  readings: WaiverReadings,
+): Promise<void> {
+  const settings = await readSettings(ctx, seasonId);
+  if (!settings || settings.biddingStopKind !== undefined) return;
+  const season = await ctx.db.get(seasonId);
+  // Readings from a platform the league is no longer linked to don't count.
+  if (!season || seasonWaiverProvider(season) !== provider) return;
+  const stopsAt = defaultStopFrom(season, readings);
+  if (stopsAt === undefined || stopsAt === settings.biddingStopsAt) return;
+  await ctx.db.patch(settings._id, { biddingStopsAt: stopsAt, biddingStopWeek: undefined });
+  const now = Date.now();
+  if (settings.biddingStopsAt === undefined || stopsAt < settings.biddingStopsAt) {
+    const openCycles = await ctx.db
+      .query("faAuctionCycles")
+      .withIndex("by_season_status", (q) => q.eq("seasonId", seasonId).eq("status", "open"))
+      .collect();
+    await capOpenCyclesToStop(ctx, { biddingStopsAt: stopsAt }, openCycles, now);
+  }
+  if (settings.enabled) {
+    await ctx.scheduler.runAfter(0, internal.infinileague.auction.cycles.ensureSeasonCycles, {
+      seasonId,
+    });
+  }
+}
+
 const stopValidator = v.union(
+  // The default: when the league's season ends on the platform.
+  v.object({ kind: v.literal("platform") }),
   v.object({ kind: v.literal("none") }),
   v.object({
     kind: v.union(v.literal("regularSeason"), v.literal("playoffs")),
@@ -115,8 +172,10 @@ const stopValidator = v.union(
 
 // Commissioner-only: when bidding opens and stops, and whether teams out
 // of the playoffs can still bid. Dates are Eastern Time, like the rest of
-// the schedule. A null opening means "as soon as the auction is on". A new
-// stop pulls in any open run that would close after it.
+// the schedule. A null opening means "as soon as the auction is on". The
+// "platform" stop (the default) follows the league's season end as last
+// read; "none" means bidding doesn't stop. A new stop pulls in any open
+// run that would close after it.
 export const updateSeasonCalendar = mutation({
   args: {
     seasonId: v.id("seasons"),
@@ -137,6 +196,11 @@ export const updateSeasonCalendar = mutation({
     let stopsAt: number | undefined;
     if (args.stop.kind === "date") {
       stopsAt = endOfEasternDay(args.stop.date);
+    } else if (args.stop.kind === "platform") {
+      const provider = seasonWaiverProvider(season);
+      const row = await readWaiverSettingsRow(ctx, args.seasonId);
+      // Readings from a platform the league is no longer linked to don't count.
+      stopsAt = defaultStopFrom(season, row && row.provider === provider ? row.readings : null);
     } else if (args.stop.kind !== "none") {
       const week = args.stop.week;
       if (!Number.isInteger(week) || week < 1 || week > 18) {
@@ -152,7 +216,7 @@ export const updateSeasonCalendar = mutation({
     await ctx.db.patch(settings._id, {
       biddingOpensAt: opensAt,
       biddingStopsAt: stopsAt,
-      biddingStopKind: args.stop.kind === "none" ? undefined : args.stop.kind,
+      biddingStopKind: args.stop.kind === "platform" ? undefined : args.stop.kind,
       biddingStopWeek: "week" in args.stop ? args.stop.week : undefined,
       eliminatedTeamsCanBid: args.eliminatedTeamsCanBid,
       // The list only means something while eliminated teams can't bid;
@@ -225,19 +289,23 @@ interface YahooCalendarFacts {
   draftAt: number | null;
   regularSeasonEndWeek: number | null;
   lastWeek: number | null;
+  // Yahoo's end_date, "2026-12-28" (league metadata).
+  endDate?: string | null;
 }
 
-// Yahoo's draft_time (unix seconds), its last regular-season week and its
-// last week - documented Yahoo settings fields, NOT confirmed against a
+// Yahoo's draft_time (unix seconds), its last regular-season week, its
+// last week and its last day - documented Yahoo settings fields, NOT confirmed against a
 // live response (story 84 / YAHOO.md).
 export function readYahooCalendarFacts(settingsRaw: unknown): YahooCalendarFacts {
   const field = (key: string): unknown => findNodesByKey(settingsRaw, key)[0];
   const draftSeconds = Number(field("draft_time"));
   const lastWeek = Number(field("end_week"));
+  const endDate = field("end_date");
   return {
     draftAt: draftSeconds > 0 ? draftSeconds * 1000 : null,
     regularSeasonEndWeek: yahooRegularSeasonEndWeek(settingsRaw),
     lastWeek: lastWeek > 0 ? lastWeek : null,
+    endDate: typeof endDate === "string" && endDate ? endDate : null,
   };
 }
 
@@ -275,7 +343,10 @@ export const getCalendarSuggestions = action({
       regularSeasonEndWeek,
       regularSeasonEndsAt: nflWeekEndsAt(year, regularSeasonEndWeek),
       lastWeek,
-      playoffsEndAt: nflWeekEndsAt(year, lastWeek),
+      // Same rule as the default stop when Yahoo was read.
+      playoffsEndAt:
+        platformSeasonEndsAt(year, lastWeek, facts?.endDate ?? undefined) ??
+        nflWeekEndsAt(year, lastWeek),
     };
   },
 });

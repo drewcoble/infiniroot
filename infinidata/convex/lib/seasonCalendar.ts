@@ -13,8 +13,9 @@ const DAY_MS = 24 * HOUR_MS;
 
 export const CALENDAR_TIME_ZONE = "America/New_York";
 
-// Used when the platform's settings can't be read: Yahoo's defaults
-// (playoffs in weeks 15 to 17).
+// Used for the Settings suggestions when the platform's settings can't be
+// read: Yahoo's defaults (playoffs in weeks 15 to 17). The default stop
+// itself never falls back to these (see platformSeasonEndsAt).
 export const DEFAULT_REGULAR_SEASON_END_WEEK = 14;
 export const DEFAULT_LAST_WEEK = 17;
 
@@ -30,7 +31,12 @@ export const SHORT_FIRST_RUN_MS = DAY_MS;
 // An NFL week is over once its Monday night game is: 3 AM ET Tuesday.
 const WEEK_END_HOUR = 3;
 
-export type BiddingStopKind = "regularSeason" | "playoffs" | "date";
+// How the commissioner set the stop. Absent (the default) means "when the
+// league's season ends on the platform, playoffs included"; "none" means
+// bidding doesn't stop. Decided Dec 14, 2026 (story 279): managers make
+// waiver claims through the fantasy playoffs, so the default never stops
+// before the platform does.
+export type BiddingStopKind = "regularSeason" | "playoffs" | "date" | "none";
 
 export interface CalendarSettings {
   biddingOpensAt?: number;
@@ -105,6 +111,43 @@ export function nflWeekEndsAt(seasonYear: number, week: number): number {
     0,
     CALENDAR_TIME_ZONE,
   );
+}
+
+// The default stop (story 279): when the league's season ends on the
+// platform, playoffs included - the later of the end of its last week
+// (3 AM ET the Tuesday after that NFL week) and 3 AM ET the day after its
+// last day. Either may be missing; with neither (not read yet, or a
+// platform that doesn't say), undefined: no stop, so InfiniFaab never
+// stops before the platform does. Yahoo's end_week and end_date are
+// documented fields, NOT confirmed against a live response (story 84).
+export function platformSeasonEndsAt(
+  seasonYear: number,
+  endWeek: number | undefined,
+  endDate: string | undefined,
+): number | undefined {
+  const candidates: number[] = [];
+  if (endWeek !== undefined && Number.isInteger(endWeek) && endWeek >= 1 && endWeek <= 18) {
+    candidates.push(nflWeekEndsAt(seasonYear, endWeek));
+  }
+  if (endDate !== undefined) {
+    try {
+      const [year, month, day] = parseDate(endDate);
+      const next = new Date(Date.UTC(year, month - 1, day + 1));
+      candidates.push(
+        zonedTimeToUtc(
+          next.getUTCFullYear(),
+          next.getUTCMonth() + 1,
+          next.getUTCDate(),
+          WEEK_END_HOUR,
+          0,
+          CALENDAR_TIME_ZONE,
+        ),
+      );
+    } catch {
+      // A date that doesn't parse is ignored, like any unreadable setting.
+    }
+  }
+  return candidates.length > 0 ? Math.max(...candidates) : undefined;
 }
 
 // "2026-12-31" -> the end of that day in Eastern Time (11:59 PM).
