@@ -30,6 +30,7 @@ import {
   scheduleWaiverSettingsCheck,
 } from "../../lib/auctionClose";
 import { errorMessage, recordJobResult, type JobResult } from "./jobHealth";
+import { scheduleRunClosedAlerts } from "../../lib/alerts";
 import { moveFinishBy, nextYahooWeeklyRun, timingPlatformFor } from "../../lib/platformTiming";
 import { listVisibleCorrections, type CorrectionRow } from "../../lib/auctionCorrections";
 import { canStartRun } from "../../lib/seasonCalendar";
@@ -413,6 +414,10 @@ export async function closeCycleHandler(
   // Story 112: this league's closes are working (a failure is recorded by
   // the action that ran the close - this transaction keeps nothing then).
   await recordJobResult(ctx, { seasonId: season._id, job: "close", ok: true, cycleId }, now);
+
+  // Story 106: results for every team that bid and the commissioner's
+  // alerts, written by their own job after this close commits.
+  await scheduleRunClosedAlerts(ctx, cycleId);
 }
 
 // What platformSync.ts's closeCycleWithSync runs once the platform sync

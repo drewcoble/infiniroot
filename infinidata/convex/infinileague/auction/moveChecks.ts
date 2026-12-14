@@ -4,6 +4,7 @@ import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { requireSeasonOwner, requireSeasonParticipant } from "../../lib/access";
 import { readFaabMode } from "../../lib/faabLedger";
+import { scheduleMoveLateAlert } from "../../lib/alerts";
 import {
   applyAdd,
   applyDrop,
@@ -256,6 +257,11 @@ export const processPlatformMoves = internalMutation({
       if (patch) {
         await ctx.db.patch(id, patch);
         changed += 1;
+        // Newly late: the commissioner's moves-not-done alert (story 106).
+        const wasLate = original.get(id)!.problems.some((p) => p.kind === "late");
+        if (!wasLate && next.problems.some((p) => p.kind === "late")) {
+          await scheduleMoveLateAlert(ctx, id);
+        }
       }
     }
     return { transactions: fresh.length, checks: changed };

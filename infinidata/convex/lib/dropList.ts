@@ -1,5 +1,6 @@
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
+import { scheduleInvalidBidAlert } from "./alerts";
 
 /**
  * The ordered drop list and the roster limit on bids (Shortcut #93).
@@ -239,6 +240,8 @@ export async function revalidateTeamDrops(
     const short = shortIds.has(bid._id);
     if (short && bid.shortDropAt === undefined) {
       await ctx.db.patch(bid._id, { shortDropAt: now });
+      // The invalid-bid alert (story 106), right away.
+      await scheduleInvalidBidAlert(ctx, bid._id);
     } else if (!short && bid.shortDropAt !== undefined) {
       await ctx.db.patch(bid._id, { shortDropAt: undefined });
     }

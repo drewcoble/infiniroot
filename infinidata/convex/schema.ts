@@ -9,6 +9,11 @@ import { draftTypeValidator } from "./draftType";
 import { leagueTypeValidator } from "./leagueType";
 import { leagueShapeFieldsValidator } from "./lib/leagueShape";
 import { waiverProviderValidator, waiverReadingsValidator } from "./lib/waiverSettingsCheck";
+import {
+  alertChannelValidator,
+  alertKindValidator,
+  alertLinkValidator,
+} from "./lib/alertKinds";
 
 // Shared by seasons/drafts below.
 const rosterSlotsValidator = v.object({
@@ -1926,6 +1931,46 @@ export default defineSchema({
     transactionId: v.string(),
     processedAt: v.number(),
   }).index("by_season_transaction", ["seasonId", "transactionId"]),
+
+  // One InfiniFaab alert for one user (story 106, convex/infinileague/
+  // auction/alerts.ts): outbid, an invalid bid, a run closing soon, run
+  // results, and the commissioner's run report, moves not done on the
+  // platform and waiver dates to extend. Written by scheduled jobs, never
+  // inside a bid's own transaction. title/body are written once, in the
+  // league's time zone, so the same text can go out by email later
+  // (channel). key de-duplicates: the same event never alerts a user twice
+  // (an unread outbid alert on a player is updated instead). readAt absent =
+  // unread. Deleted after ALERT_RETENTION_MS (purgeOldAlerts).
+  faAlerts: defineTable({
+    userId: v.id("users"),
+    seasonId: v.id("seasons"),
+    kind: alertKindValidator,
+    channel: alertChannelValidator,
+    title: v.string(),
+    body: v.string(),
+    // Shown as a banner while the app is open (outbid, invalid bid).
+    urgent: v.boolean(),
+    link: alertLinkValidator,
+    key: v.string(),
+    createdAt: v.number(),
+    readAt: v.optional(v.number()),
+  })
+    // Unread count and the banner: unread only, newest first.
+    .index("by_user_read_created", ["userId", "readAt", "createdAt"])
+    // The alerts list: newest first.
+    .index("by_user_created", ["userId", "createdAt"])
+    .index("by_user_key_read", ["userId", "key", "readAt"])
+    // Retention.
+    .index("by_created", ["createdAt"]),
+
+  // One row per user who turned an alert kind off (story 106) - no row
+  // means every kind is on. Per channel, so email (story 117) gets its own
+  // choices.
+  faAlertPrefs: defineTable({
+    userId: v.id("users"),
+    off: v.array(v.object({ kind: alertKindValidator, channel: alertChannelValidator })),
+    updatedAt: v.number(),
+  }).index("by_user", ["userId"]),
 
   // One row per (season, NFL week) a power-rankings computation has been
   // run for - just the resulting rank order, not the points themselves

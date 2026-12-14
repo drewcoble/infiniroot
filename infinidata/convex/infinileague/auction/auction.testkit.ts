@@ -451,6 +451,7 @@ export async function setupAuction(opts: AuctionSetup = {}) {
     advance,
     closeNow,
     member,
+    manager,
     syncRoster,
     fillRoster,
     setDropList,
