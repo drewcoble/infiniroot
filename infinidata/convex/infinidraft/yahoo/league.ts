@@ -716,8 +716,8 @@ export async function runYahooRosterSync(
       });
 
       // FAAB field name not confirmed live - see YAHOO.md. Best-effort:
-      // a missing/unreachable field just leaves faabSpent at 0 rather
-      // than failing the whole sync. Only a FAAB league asks the team
+      // a missing/unreachable field skips the faabSpent write rather
+      // than failing the whole sync or storing 0. Only a FAAB league asks the team
       // resource itself when the roster response didn't carry it.
       let remainingBalance = teamRoster.faabBalance;
       if (remainingBalance === undefined && waiverType === "faab") {
@@ -729,7 +729,7 @@ export async function runYahooRosterSync(
           const teamNode = findNodesByKey(teamJson, "team")[0] ?? teamJson;
           remainingBalance = readFaabBalance(mergeYahooFields(teamNode));
         } catch (error) {
-          // Leave faabSpent at 0, but say so - a wrong FAAB balance matters.
+          // Skip faabSpent, but say so - a wrong FAAB balance matters.
           console.warn(`syncYahooLeagueRoster: FAAB balance read failed for ${team.yahooTeamKey}`, error);
         }
       }
@@ -744,7 +744,7 @@ export async function runYahooRosterSync(
       // just internal consistency with the read side. See YAHOO.md.
       const faabSpent =
         remainingBalance === undefined
-          ? 0
+          ? undefined
           : (team.faabBudgetOverride ?? season.faabBudget ?? 0) - remainingBalance;
 
       const standings = standingsByTeamKey.get(team.yahooTeamKey);
@@ -753,7 +753,7 @@ export async function runYahooRosterSync(
         teamId: team._id as Id<"seasonTeams">,
         fpids,
         reserveFpids: resolved.filter((r) => r.reserve).map((r) => r.fpid),
-        faabSpent,
+        ...(faabSpent !== undefined ? { faabSpent } : {}),
         ...(teamRoster.waiverPriority !== undefined
           ? { waiverPosition: teamRoster.waiverPriority }
           : {}),

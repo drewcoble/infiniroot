@@ -301,6 +301,14 @@ describe("adjustments", () => {
 });
 
 describe("InfiniFaab only", () => {
+  it("still stores a lower spent without flagging it", async () => {
+    const a = await setupLedger({ teams: { A: { platformSpent: 30 }, B: {} } });
+    await a.sync("A", 10);
+    expect(await a.mismatches()).toEqual([]);
+    expect(await a.t.run(async (ctx) => (await ctx.db.get(a.teams.A!))?.faabSpent)).toBe(10);
+    expect(await a.remaining("A")).toBe(100);
+  });
+
   it("is the default and ignores the platform's spent", async () => {
     const a = await setupLedger({ weeklyMinutes: 60, teams: { A: { platformSpent: 30 }, B: {} } });
     expect(
@@ -421,6 +429,55 @@ describe("mirrored", () => {
       ["B", 5],
     ]);
     expect(await a.remaining("A")).toBe(75);
+    // The drop doesn't raise B's remaining FAAB.
+    expect(await a.remaining("B")).toBe(90);
+  });
+
+  async function storedSpent(a: Awaited<ReturnType<typeof setupLedger>>, team: string) {
+    return await a.t.run(async (ctx) => (await ctx.db.get(a.teams[team]!))?.faabSpent);
+  }
+
+  it("a failed read (no faabSpent) leaves spent and remaining alone", async () => {
+    const a = await setupLedger({ teams: { A: { platformSpent: 30 }, B: {} } });
+    await a.setMode("mirrored");
+    await a.t.mutation(internal.rosterSync.replaceRosterForTeam, {
+      seasonId: a.seasonId,
+      teamId: a.teams.A!,
+      fpids: [],
+    });
+    expect(await storedSpent(a, "A")).toBe(30);
+    expect(await a.remaining("A")).toBe(70);
+    expect(await a.mismatches()).toEqual([]);
+  });
+
+  it("holds the old spent on a drop until the commissioner accepts it", async () => {
+    const a = await setupLedger({ teams: { A: { platformSpent: 30 }, B: {} } });
+    await a.setMode("mirrored");
+    await a.sync("A", 0);
+    expect(await storedSpent(a, "A")).toBe(30);
+    expect(await a.remaining("A")).toBe(70);
+    const flags = await a.mismatches();
+    expect(flags).toEqual([expect.objectContaining({ kind: "drop", platformSpentAfter: 0 })]);
+
+    // A real correction: accept the lower value.
+    await a.sync("A", 25);
+    await a.owner.mutation(api.infinileague.auction.ledger.acceptFaabDrop, {
+      seasonId: a.seasonId,
+      mismatchId: flags[0]!.id,
+    });
+    expect(await storedSpent(a, "A")).toBe(25);
+    expect(await a.remaining("A")).toBe(75);
+    expect(await a.mismatches()).toEqual([]);
+    await a.sync("A", 25);
+    expect(await a.mismatches()).toEqual([]);
+  });
+
+  it("keeps one open drop flag when the read flips between 0 and the real value", async () => {
+    const a = await setupLedger({ teams: { A: { platformSpent: 30 }, B: {} } });
+    await a.setMode("mirrored");
+    for (const spent of [0, 30, 0, 30, 0]) await a.sync("A", spent);
+    expect(await a.mismatches()).toHaveLength(1);
+    expect(await a.remaining("A")).toBe(70);
   });
 
   it("takes a team's first sync as its starting point", async () => {

@@ -1638,6 +1638,9 @@ export default defineSchema({
   faAuctionFaabMismatches: defineTable({
     seasonId: v.id("seasons"),
     teamId: v.id("seasonTeams"),
+    // "drop": the platform's spent went down. The stored spent is kept until
+    // the commissioner accepts it; at most one open per team.
+    kind: v.optional(v.literal("drop")),
     platformSpentBefore: v.number(),
     platformSpentAfter: v.number(),
     // The team's pending awards at the time, in dollars.

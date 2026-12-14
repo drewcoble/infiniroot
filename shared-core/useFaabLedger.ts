@@ -33,6 +33,7 @@ export interface FaabMismatchRow {
   id: string;
   teamId: string;
   teamName: string;
+  kind?: "drop";
   platformSpentBefore: number;
   platformSpentAfter: number;
   pendingTotal: number;
@@ -84,4 +85,11 @@ export function useDismissFaabMismatch(): (args: {
   mismatchId: Id<"faAuctionFaabMismatches">;
 }) => Promise<null> {
   return useMutation(api.infinileague.auction.ledger.dismissFaabMismatch);
+}
+
+export function useAcceptFaabDrop(): (args: {
+  seasonId: Id<"seasons">;
+  mismatchId: Id<"faAuctionFaabMismatches">;
+}) => Promise<null> {
+  return useMutation(api.infinileague.auction.ledger.acceptFaabDrop);
 }

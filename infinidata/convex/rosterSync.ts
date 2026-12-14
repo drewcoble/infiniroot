@@ -58,7 +58,9 @@ export const replaceRosterForTeam = internalMutation({
     // The subset of fpids in a slot that doesn't count against the roster
     // limit (IR/taxi - schema.ts's rosterPlayers.reserve).
     reserveFpids: v.optional(v.array(v.number())),
-    faabSpent: v.number(),
+    // Absent when the provider couldn't read the balance: the stored spent is
+    // left alone rather than overwritten with a guess.
+    faabSpent: v.optional(v.number()),
     // Genuinely absent for a FAAB league (not just 0). Records are written
     // league-wide by writeSeasonStandings below, not here.
     waiverPosition: v.optional(v.number()),
@@ -94,9 +96,12 @@ export const replaceRosterForTeam = internalMutation({
     // Settles InfiniFaab awards the platform's new spent covers, for a
     // league that mirrors FAAB there - against the spent stored so far.
     const team = await ctx.db.get(args.teamId);
-    if (team) await reconcilePlatformSpend(ctx, team, args.faabSpent, syncedAt);
+    const faabSpent =
+      team && args.faabSpent !== undefined
+        ? await reconcilePlatformSpend(ctx, team, args.faabSpent, syncedAt)
+        : args.faabSpent;
     const teamFields = {
-      faabSpent: args.faabSpent,
+      ...(faabSpent !== undefined ? { faabSpent } : {}),
       ...(args.waiverPosition !== undefined
         ? { waiverPosition: args.waiverPosition }
         : {}),
