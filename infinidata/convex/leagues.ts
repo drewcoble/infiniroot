@@ -31,6 +31,7 @@ import {
 } from "./lib/access";
 import { insertSeasonTeams } from "./lib/seasonTeams";
 import { deleteTeamRosterData } from "./rosterSync";
+import { clearSeasonJobHealth } from "./infinileague/auction/jobHealth";
 import { seasonSettingsNeedChange } from "./lib/waiverSettingsCheck";
 import {
   countFreeLeagueGrantsForYear,
@@ -1042,6 +1043,9 @@ async function deleteOneSeason(ctx: MutationCtx, seasonId: Id<"seasons">) {
     .collect()) {
     await ctx.db.delete(row._id);
   }
+  // Its scheduled jobs' health: nothing runs for a deleted season, so a
+  // failing row would never clear (story 196).
+  await clearSeasonJobHealth(ctx, seasonId);
   for (const row of await ctx.db
     .query("leagueTeamMembers")
     .withIndex("by_season_user", (q) => q.eq("seasonId", seasonId))

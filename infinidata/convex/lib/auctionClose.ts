@@ -15,10 +15,17 @@ import { scheduleClosingSoonAlert } from "./alerts";
 export const CONFIRM_WINDOW_MS = 5 * 60 * 1000;
 
 // A close this long after closesAt didn't come from the run's own close job
-// on time - the backstop (platformSync.ts's CLOSE_BACKSTOP_MS, 5 minutes)
-// or ensureAuctionCycles closed it. The run report tells the commissioner
+// on time - the job itself ran late, or the backstop (platformSync.ts's
+// CLOSE_BACKSTOP_MS, 5 minutes) or ensureAuctionCycles closed it. The run report tells the commissioner
 // (story 112). A normal close, sync included, takes seconds.
 export const LATE_CLOSE_MS = 4 * 60 * 1000;
+
+// The run report's note for such a close. Worded for both ways it happens:
+// the close job itself ran late, or it didn't finish and the backup check
+// closed the run (story 196).
+export const LATE_CLOSE_WARNING =
+  "This run closed late: its scheduled close ran late or didn't finish, " +
+  "so the run closed after its close time.";
 
 export function isPlatformLinked(season: Doc<"seasons">): boolean {
   return Boolean(season.yahooLeagueKey || season.sleeperLeagueId || season.espnLeagueId);

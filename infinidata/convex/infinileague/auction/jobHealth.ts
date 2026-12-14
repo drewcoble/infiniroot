@@ -24,6 +24,12 @@ import type { Doc, Id } from "../../_generated/dataModel";
  * failing jobs that affect their league, never the raw error. Roster sync
  * failures already have their own Dashboard notice, so they're left out of
  * that list.
+ *
+ * A row clears only on that job's next success, and a league whose auction
+ * is off (or whose season is gone) runs no jobs. So turning the auction off
+ * or on deletes the season's rows (clearSeasonJobHealth, settings.ts), so
+ * does deleting the season (leagues.ts's deleteOneSeason), and both views
+ * skip seasons whose auction is off or gone (story 196).
  */
 
 export const auctionJobValidator = v.union(
@@ -140,6 +146,32 @@ export async function recordJobResult(
   });
 }
 
+// Deletes every job-health row for one season: the auction was turned off
+// or on, or the season is being deleted (story 196). A handful of rows at
+// most - one per job.
+export async function clearSeasonJobHealth(
+  ctx: Pick<MutationCtx, "db">,
+  seasonId: Id<"seasons">,
+): Promise<void> {
+  const rows = await ctx.db
+    .query("faAuctionJobHealth")
+    .withIndex("by_season_job", (q) => q.eq("seasonId", seasonId))
+    .take(MAX_SEASON_ROWS);
+  for (const row of rows) await ctx.db.delete(row._id);
+}
+
+// Whether a season's auction is on - a season that's gone counts as off.
+async function auctionEnabled(
+  ctx: Pick<QueryCtx, "db">,
+  seasonId: Id<"seasons">,
+): Promise<boolean> {
+  const settings = await ctx.db
+    .query("faAuctionSettings")
+    .withIndex("by_season", (q) => q.eq("seasonId", seasonId))
+    .unique();
+  return settings?.enabled ?? false;
+}
+
 const jobResultValidator = v.object({
   seasonId: v.id("seasons"),
   job: auctionJobValidator,
@@ -172,11 +204,13 @@ export interface FailingJobNotice {
 
 // The jobs failing for this league long enough to tell its commissioner.
 // Reads only failing rows (by_season_failing), so a routine success never
-// re-runs the Dashboard.
+// re-runs the Dashboard. Nothing while the league's auction is off - its
+// jobs don't run, so nothing would ever clear the notice.
 export async function readFailingJobNotices(
   ctx: Pick<QueryCtx, "db">,
   seasonId: Id<"seasons">,
 ): Promise<FailingJobNotice[]> {
+  if (!(await auctionEnabled(ctx, seasonId))) return [];
   const rows = await ctx.db
     .query("faAuctionJobHealth")
     .withIndex("by_season_failing", (q) => q.eq("seasonId", seasonId).gt("failingSince", 0))
@@ -197,7 +231,14 @@ export async function readFailingJobNotices(
     }
     notices.push(notice);
   }
-  return notices.sort((a, b) => a.failingSince - b.failingSince);
+  // A close that keeps throwing makes the backstop fail too (it retries the
+  // same close), so while a close notice is up the backstop's would only
+  // repeat it. It shows again if the backstop still fails once the close
+  // clears.
+  const shown = notices.some((n) => n.job === "close")
+    ? notices.filter((n) => n.job !== "cycleBackstop")
+    : notices;
+  return shown.sort((a, b) => a.failingSince - b.failingSince);
 }
 
 export interface FailingAuctionJobRow {
@@ -214,8 +255,9 @@ export interface FailingAuctionJobRow {
   cycleId: Id<"faAuctionCycles"> | null;
 }
 
-// Super-admin only: every failing job in every league, longest failing
-// first.
+// Super-admin only: every failing job in every league whose auction is
+// on. Rows for a league turned off or deleted before story 196 are left
+// out rather than listed forever.
 export const listFailingAuctionJobs = query({
   args: {},
   handler: async (ctx): Promise<FailingAuctionJobRow[]> => {
@@ -233,17 +275,25 @@ export const listFailingAuctionJobs = query({
       .query("faAuctionJobHealth")
       .withIndex("by_failing", (q) => q.gt("failingSince", 0))
       .take(MAX_FAILING_ROWS);
-    const leagueNames = new Map<Id<"seasons">, { leagueName: string; year: string | null }>();
+    // Per season: its names, or null when its auction is off or it's gone.
+    const leagueNames = new Map<
+      Id<"seasons">,
+      { leagueName: string; year: string | null } | null
+    >();
     const result: FailingAuctionJobRow[] = [];
     for (const row of rows) {
       if (row.failingSince === undefined) continue;
       let names = leagueNames.get(row.seasonId);
-      if (!names) {
+      if (names === undefined) {
         const season = await ctx.db.get(row.seasonId);
         const league = season ? await ctx.db.get(season.leagueId) : null;
-        names = { leagueName: league?.name ?? "Deleted league", year: season?.year ?? null };
+        names =
+          season && (await auctionEnabled(ctx, row.seasonId))
+            ? { leagueName: league?.name ?? "Deleted league", year: season.year ?? null }
+            : null;
         leagueNames.set(row.seasonId, names);
       }
+      if (names === null) continue;
       result.push({
         id: row._id,
         seasonId: row.seasonId,

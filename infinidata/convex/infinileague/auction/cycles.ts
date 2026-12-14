@@ -25,6 +25,7 @@ import { loadWaiverPositions, rankBids, rerankOpenAuctions } from "./ranking";
 import { auctionOrder, moveToBottom, seedWaiverOrderIfUnset } from "./waiverOrder";
 import {
   LATE_CLOSE_MS,
+  LATE_CLOSE_WARNING,
   rostersConfirmedForClose,
   scheduleCycleClose,
   scheduleWaiverSettingsCheck,
@@ -191,12 +192,11 @@ export async function closeCycleHandler(
   const orderBefore = auctionOrder(teams).map((t) => t._id);
   let orderAfter: Id<"seasonTeams">[] | null = null;
   const warnings: string[] = [];
-  // Its own close job didn't close it on time (story 112) - likely closed
-  // without the fresh sync, so rosters may not be confirmed either.
+  // It closed well after its close time (story 112): its own close job ran
+  // late, or didn't finish and the backup check closed it. Whether rosters
+  // were confirmed is its own note (rostersUnconfirmed).
   if (now - cycle.closesAt >= LATE_CLOSE_MS) {
-    warnings.push(
-      "This run closed late: its scheduled close didn't finish, so InfiniFaab's backup check closed it.",
-    );
+    warnings.push(LATE_CLOSE_WARNING);
   }
   const faabMode = await readFaabMode(ctx, season._id);
   const checkMoves = supportsMoveChecks(season);
