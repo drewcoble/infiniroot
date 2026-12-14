@@ -7,6 +7,8 @@ import {
   mapRosterPositions,
   mapScoringSettings,
   mapSixPointPassTds,
+  isFiniteNumber,
+  mapSleeperSeasonWaiverFields,
   mapSleeperWaiverReadings,
   mapTeScoring,
 } from "./leagueSettingsMapping";
@@ -60,7 +62,7 @@ export interface SleeperRoster {
     fpts_decimal?: number;
     fpts_against?: number;
     fpts_against_decimal?: number;
-    waiver_position?: number;
+    waiver_position?: number | null;
   };
 }
 
@@ -160,21 +162,7 @@ export async function runSleeperRosterSync(
   await ctx.runMutation(internal.rosterSync.updateSeasonWaiverSettings, {
     seasonId: season._id,
     waiverType: mapWaiverType(leagueSettings.settings?.waiver_type),
-    ...(leagueSettings.settings?.waiver_budget !== undefined
-      ? { faabBudget: leagueSettings.settings.waiver_budget }
-      : {}),
-    ...(leagueSettings.settings?.waiver_day_of_week !== undefined
-      ? { waiverDayOfWeek: leagueSettings.settings.waiver_day_of_week }
-      : {}),
-    ...(leagueSettings.settings?.waiver_clear_days !== undefined
-      ? { waiverClearDays: leagueSettings.settings.waiver_clear_days }
-      : {}),
-    ...(leagueSettings.settings?.daily_waivers !== undefined
-      ? { dailyWaivers: leagueSettings.settings.daily_waivers === 1 }
-      : {}),
-    ...(leagueSettings.settings?.daily_waivers_hour !== undefined
-      ? { dailyWaiversHour: leagueSettings.settings.daily_waivers_hour }
-      : {}),
+    ...mapSleeperSeasonWaiverFields(leagueSettings.settings),
     ...(isSleeperGuillotine(leagueSettings) ? { leagueType: "guillotine" as const } : {}),
     logoUrl: leagueSettings.avatar ? `${SLEEPER_AVATAR_URL}/${leagueSettings.avatar}` : null,
   });
@@ -216,6 +204,7 @@ export async function runSleeperRosterSync(
     const name = owner?.metadata?.team_name || owner?.display_name;
     // An ownerless roster leaves the stored logo alone, like its name.
     const logoUrl = owner ? sleeperTeamLogoUrl(owner) : undefined;
+    const waiverPosition = roster.settings?.waiver_position;
 
     await ctx.runMutation(internal.rosterSync.replaceRosterForTeam, {
       seasonId: season._id,
@@ -224,9 +213,9 @@ export async function runSleeperRosterSync(
       // IR and taxi players don't take an active spot.
       reserveFpids: toFpids([...(roster.reserve ?? []), ...(roster.taxi ?? [])]),
       faabSpent: roster.settings?.waiver_budget_used ?? 0,
-      ...(roster.settings?.waiver_position !== undefined
-        ? { waiverPosition: roster.settings.waiver_position }
-        : {}),
+      // Left out unless it's a number, like the season's waiver fields
+      // above (story 236).
+      ...(isFiniteNumber(waiverPosition) ? { waiverPosition } : {}),
       ...(name ? { name } : {}),
       ...(logoUrl !== undefined ? { logoUrl } : {}),
     });
@@ -456,8 +445,9 @@ interface SleeperLeagueSettings {
   // both priority-based (rolling vs. reverse-standings - both use
   // roster.settings.waiver_position), only 2 is FAAB.
   settings?: {
-    waiver_type?: number;
-    waiver_budget?: number;
+    // Typed as possibly null: only numbers are passed on (story 236).
+    waiver_type?: number | null;
+    waiver_budget?: number | null;
     // Waiver-clearing config, verified live against a real Sleeper league's
     // settings payload (api.sleeper.app/v1/league/{id}) - see schema.ts's
     // seasons.waiverDayOfWeek comment for what these drive.
@@ -465,10 +455,10 @@ interface SleeperLeagueSettings {
     // before eligible to clear. daily_waivers: 0/1 toggle for "Custom Daily
     // Waivers" mode instead of "After Games" mode. daily_waivers_hour: 0-23,
     // only meaningful when daily_waivers is 1.
-    waiver_day_of_week?: number;
-    waiver_clear_days?: number;
-    daily_waivers?: number;
-    daily_waivers_hour?: number;
+    waiver_day_of_week?: number | null;
+    waiver_clear_days?: number | null;
+    daily_waivers?: number | null;
+    daily_waivers_hour?: number | null;
     // Configured taxi squad size - verified live (Shadynasty's: 2) -
     // independent of roster_positions, which never lists "TAXI" itself.
     // Absent means the league doesn't use a taxi squad at all.
@@ -501,7 +491,7 @@ export function isSleeperGuillotine(settings: SleeperLeagueSettings): boolean {
 }
 
 export function mapWaiverType(
-  sleeperWaiverType: number | undefined,
+  sleeperWaiverType: number | null | undefined,
 ): "faab" | "priority" {
   return sleeperWaiverType === 2 ? "faab" : "priority";
 }
