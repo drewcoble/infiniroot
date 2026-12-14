@@ -26,6 +26,16 @@ describe("fetchAllWaiverPlayerNodes", () => {
     expect(extractRosterPlayers(nodes)[59]).toMatchObject({ name: "Player Number59", position: "WR" });
   });
 
+  it("reads the whole first post-draft pool (every undrafted player is on waivers)", async () => {
+    // Story 120: right after the draft Yahoo lists 1,000+ players on waivers.
+    const big = fixturePlayers(1_500);
+    const fetchPage = vi.fn(async (start: number) =>
+      playersPage(big.slice(start, start + WAIVER_PAGE_SIZE)),
+    );
+    expect(await fetchAllWaiverPlayerNodes(fetchPage)).toHaveLength(1_500);
+    expect(WAIVER_MAX_PAGES * WAIVER_PAGE_SIZE).toBeGreaterThanOrEqual(3_000);
+  });
+
   it("makes one more request when the pool is an exact multiple of the page size", async () => {
     const exact = fixturePlayers(50);
     const fetchPage = vi.fn(async (start: number) =>

@@ -23,6 +23,7 @@ export * from "./useRemoveTeamMember";
 export * from "./useRevokeTeamInvite";
 export * from "./useRookieFpids";
 export * from "./useScheduleTiming";
+export * from "./useSeasonCalendar";
 export * from "./useSignIn";
 export * from "./useStartManualAuctionCycle";
 export * from "./useTeamInvites";

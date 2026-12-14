@@ -1382,6 +1382,28 @@ export default defineSchema({
     dropCycleDurationHours: v.optional(v.number()),
     dropDelayDays: v.optional(v.number()),
     faabMode: v.optional(v.union(v.literal("infinifaab"), v.literal("mirrored"))),
+    // Story 120, the season calendar (lib/seasonCalendar.ts). All optional:
+    // a league that never set them runs from the moment the auction is on,
+    // all season, with every team able to bid - exactly as before.
+    // When bidding opens (no weekly run starts before it).
+    biddingOpensAt: v.optional(v.number()),
+    // When bidding stops: no run that would close after it starts, and
+    // open runs are pulled in to close by it. Kind and week say how the
+    // commissioner picked it (end of the regular season or the playoffs,
+    // as the last NFL week counted, or a date).
+    biddingStopsAt: v.optional(v.number()),
+    biddingStopKind: v.optional(
+      v.union(v.literal("regularSeason"), v.literal("playoffs"), v.literal("date")),
+    ),
+    biddingStopWeek: v.optional(v.number()),
+    // Commissioner pause: no new runs start; open runs finish as scheduled.
+    runsPaused: v.optional(v.boolean()),
+    runsPausedAt: v.optional(v.number()),
+    // Whether teams out of the playoffs can still bid (absent = they can).
+    // eliminatedTeamIds is refreshed from the platform's playoff bracket
+    // (calendar.ts's refreshPlayoffEliminations) only while this is false.
+    eliminatedTeamsCanBid: v.optional(v.boolean()),
+    eliminatedTeamIds: v.optional(v.array(v.id("seasonTeams"))),
   }).index("by_season", ["seasonId"]),
 
   // A bidding window scoped by `type`: "weekly" is the always-on recurring
@@ -1561,6 +1583,10 @@ export default defineSchema({
       v.literal("dailyRun"),
       v.literal("pinnedToWeekly"),
       v.literal("skippedStale"),
+      // Story 120: dropped while bidding wasn't running (before it opens,
+      // paused, after it stops) or into a run that would close after the
+      // stop - no run for him.
+      v.literal("skippedNotRunning"),
       // The retired per-player drop window's outcomes.
       v.literal("cycleCreated"),
       v.literal("foldedIntoWeekly"),
