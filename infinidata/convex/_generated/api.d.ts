@@ -66,6 +66,7 @@ import type * as infinidraft_yahoo_leagueSettingsMapping from "../infinidraft/ya
 import type * as infinidraft_yahoo_oauth from "../infinidraft/yahoo/oauth.js";
 import type * as infinidraft_yahoo_transactions from "../infinidraft/yahoo/transactions.js";
 import type * as infinidraft_yahoo_waivers from "../infinidraft/yahoo/waivers.js";
+import type * as infinileague_auction_alerts from "../infinileague/auction/alerts.js";
 import type * as infinileague_auction_bids from "../infinileague/auction/bids.js";
 import type * as infinileague_auction_cycleScope from "../infinileague/auction/cycleScope.js";
 import type * as infinileague_auction_cycles from "../infinileague/auction/cycles.js";
@@ -124,6 +125,8 @@ import type * as jev_validators from "../jev/validators.js";
 import type * as leagueType from "../leagueType.js";
 import type * as leagues from "../leagues.js";
 import type * as lib_access from "../lib/access.js";
+import type * as lib_alertKinds from "../lib/alertKinds.js";
+import type * as lib_alerts from "../lib/alerts.js";
 import type * as lib_auctionClose from "../lib/auctionClose.js";
 import type * as lib_dataFetch from "../lib/dataFetch.js";
 import type * as lib_dropList from "../lib/dropList.js";
@@ -261,6 +264,7 @@ declare const fullApi: ApiFromModules<{
   "infinidraft/yahoo/oauth": typeof infinidraft_yahoo_oauth;
   "infinidraft/yahoo/transactions": typeof infinidraft_yahoo_transactions;
   "infinidraft/yahoo/waivers": typeof infinidraft_yahoo_waivers;
+  "infinileague/auction/alerts": typeof infinileague_auction_alerts;
   "infinileague/auction/bids": typeof infinileague_auction_bids;
   "infinileague/auction/cycleScope": typeof infinileague_auction_cycleScope;
   "infinileague/auction/cycles": typeof infinileague_auction_cycles;
@@ -319,6 +323,8 @@ declare const fullApi: ApiFromModules<{
   leagueType: typeof leagueType;
   leagues: typeof leagues;
   "lib/access": typeof lib_access;
+  "lib/alertKinds": typeof lib_alertKinds;
+  "lib/alerts": typeof lib_alerts;
   "lib/auctionClose": typeof lib_auctionClose;
   "lib/dataFetch": typeof lib_dataFetch;
   "lib/dropList": typeof lib_dropList;

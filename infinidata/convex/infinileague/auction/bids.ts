@@ -5,6 +5,7 @@ import { getAuthUserId } from "@convex-dev/auth/server";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { requireSeasonParticipant, requireTeamAccess } from "../../lib/access";
 import { scheduleCycleClose } from "../../lib/auctionClose";
+import { scheduleOutbidAlert } from "../../lib/alerts";
 import { leagueRemainingFaab, readFaabMode, teamRemainingFaab } from "../../lib/faabLedger";
 import type { CycleType } from "./eligibility";
 import { listOpenCyclesForSeason, resolveOpenCycleForFpid } from "./cycleScope";
@@ -147,6 +148,23 @@ async function extendCloseForChallenger(
     states.map((state) => state.leadingTeamId),
     now,
   );
+}
+
+// The team that led before this bid lost the lead: it gets an outbid alert
+// (story 106) - scheduled, so this transaction only adds one scheduler
+// write. A canceled $0 bid never alerts (cancelBid doesn't call this).
+async function alertOutbidLeader(
+  ctx: MutationCtx,
+  cycle: Doc<"faAuctionCycles">,
+  fpid: number,
+  previousLeaderId: Id<"seasonTeams"> | undefined,
+  ranked: RecomputedAuction,
+): Promise<void> {
+  const leaderId = ranked.sorted[0]?.teamId;
+  if (previousLeaderId === undefined || leaderId === undefined || leaderId === previousLeaderId) {
+    return;
+  }
+  await scheduleOutbidAlert(ctx, { cycleId: cycle._id, fpid, teamId: previousLeaderId });
 }
 
 // The team's bid on this player in a cycle that's still open, if any.
@@ -351,6 +369,7 @@ async function placeBidHandler(
     }
   }
   await revalidateLeaders(ctx, season, { ...ranked, previousLeaderId }, now);
+  await alertOutbidLeader(ctx, cycle, args.fpid, previousLeaderId, ranked);
 
   if (!alreadyLeading) {
     await extendCloseForChallenger(ctx, season, cycle, rules.antiSnipeMinutes, now);
@@ -488,6 +507,7 @@ export const applyWaiver = mutation({
     const rules = await readBidRules(ctx, args.seasonId);
     const ranked = await recomputeAuctionState(ctx, cycle, args.fpid, rules, now);
     await revalidateLeaders(ctx, season, ranked, now);
+    await alertOutbidLeader(ctx, cycle, args.fpid, ranked.previousLeaderId, ranked);
     await extendCloseForChallenger(ctx, season, cycle, rules.antiSnipeMinutes, now);
   },
 });

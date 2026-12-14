@@ -133,6 +133,15 @@ crons.interval(
   {},
 )
 
+// InfiniFaab's alerts are kept 60 days (convex/infinileague/auction/
+// alerts.ts's purgeOldAlerts deletes older ones a batch at a time).
+crons.daily(
+  'purge old InfiniFaab alerts',
+  { hourUTC: 9, minuteUTC: 15 },
+  internal.infinileague.auction.alerts.purgeOldAlerts,
+  {},
+)
+
 // Live in-game fantasy points for infinileague's Players tab (see
 // convex/sleeper/livePoints.ts). Every run first checks nflGames for a game
 // inside its kickoff window and returns immediately otherwise, so outside

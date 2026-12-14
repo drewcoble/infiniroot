@@ -1,5 +1,6 @@
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
+import { scheduleOutbidAlert } from "../../lib/alerts";
 
 // Launch bid rules (Shortcut #118): bidding starts at $0 and every new bid
 // must clear the current price by $1. Used for a season with no
@@ -184,7 +185,15 @@ export async function rerankOpenAuctions(
       .withIndex("by_cycle_fpid", (q) => q.eq("cycleId", cycle._id))
       .collect();
     for (const state of states) {
-      await recomputeAuctionState(ctx, cycle, state.fpid, rules, now, positions);
+      const ranked = await recomputeAuctionState(ctx, cycle, state.fpid, rules, now, positions);
+      const leaderId = ranked.sorted[0]?.teamId;
+      if (ranked.previousLeaderId !== undefined && leaderId !== undefined && leaderId !== ranked.previousLeaderId) {
+        await scheduleOutbidAlert(ctx, {
+          cycleId: cycle._id,
+          fpid: state.fpid,
+          teamId: ranked.previousLeaderId,
+        });
+      }
     }
   }
 }
