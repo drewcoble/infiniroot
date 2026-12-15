@@ -14,6 +14,7 @@ import {
   Text,
   Title,
 } from "@mantine/core";
+import { useMediaQuery } from "@mantine/hooks";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import { GlassPositionFilter } from "@shared/glass/GlassPositionFilter";
 import { GlassSearch } from "@shared/glass/GlassSearch";
@@ -28,6 +29,7 @@ import { RunClosedCard } from "../../../components/bidding/RunResults";
 import { RunSectionHeader } from "../../../components/bidding/RunSectionHeader";
 import { TeamFilterChip } from "../../../components/bidding/TeamFilterChip";
 import { GlassAuctionPlayerRow } from "../../../components/cards/GlassAuctionPlayerRow";
+import { PlayersBoard } from "../../../components/desktop/PlayersBoard";
 import { auctionNote } from "../../../lib/auctionNotes";
 import { bidCountLabel, runLabel } from "../../../lib/auctionRuns";
 import { useAuctionBoardState, type AuctionBoardRow } from "@shared-core/useAuctionBoardState";
@@ -153,6 +155,12 @@ function PlayersTab() {
   const [manualDuration, setManualDuration] = useState<number | "">(60);
   const [manualError, setManualError] = useState<string | null>(null);
   const [manualLoading, setManualLoading] = useState(false);
+  // Desktop-width windows get the wide players table (story 103) in place
+  // of the card list below; the run header and commissioner tools above it
+  // are the same on both.
+  const isDesktop = useMediaQuery("(min-width: 48em)", false, {
+    getInitialValueInEffect: false,
+  });
 
   const boardByKey = new Map((board?.rows ?? []).map((r) => [boardKey(r.cycleId, r.fpid), r]));
   const mineByKey = new Map(
@@ -198,7 +206,7 @@ function PlayersTab() {
   // loading early-return below.
   const listRef = useRef<HTMLDivElement>(null);
   const virtualizer = useWindowVirtualizer({
-    count: filteredRows.length,
+    count: isDesktop ? 0 : filteredRows.length,
     estimateSize: () => ESTIMATED_ROW_HEIGHT,
     overscan: 8,
     scrollMargin: listRef.current?.offsetTop ?? 0,
@@ -392,7 +400,22 @@ function PlayersTab() {
         </Card>
       )}
 
-      {players.length > 0 && (
+      {isDesktop && (
+        <PlayersBoard
+          seasonId={seasonId}
+          players={players}
+          boardRows={board.rows}
+          myBids={myBids}
+          bidsBoard={bidsBoard}
+          teams={participation.teams}
+          rookieFpids={rookieFpidSet}
+          startingBid={settings.startingBid}
+          minIncrement={settings.minIncrement}
+          antiSnipeMinutes={settings.antiSnipeMinutes}
+        />
+      )}
+
+      {!isDesktop && players.length > 0 && (
         <Stack gap="sm">
           <GlassSearch
             placeholder="Search players"
@@ -423,7 +446,7 @@ function PlayersTab() {
         </Stack>
       )}
 
-      {players.length === 0 ? (
+      {isDesktop ? null : players.length === 0 ? (
         <Stack gap="xs" py="xl" align="center">
           <Text c="dimmed">No players are currently on waivers.</Text>
         </Stack>
@@ -542,7 +565,7 @@ function PlayersTab() {
 
       <BidModal
         seasonId={seasonId}
-        target={bidTarget}
+        target={isDesktop ? null : bidTarget}
         onClose={() => setBidTarget(null)}
         teams={participation.teams}
         minIncrement={settings.minIncrement}
