@@ -2,8 +2,9 @@ import { Menu, ScrollArea } from "@mantine/core";
 import { Check, ChevronDown } from "lucide-react";
 import glass from "@shared/glass/GlassMatchupCard.module.css";
 
-// The Players tab's NFL team filter (story 102): a glass chip that opens a
-// menu of the teams on the board. null shows every team.
+// The Players tab's leading-team filter (story 102): a glass chip that
+// opens a menu of the fantasy teams currently leading a player on the
+// board (public, like the board itself). null shows every team.
 export function TeamFilterChip({
   teams,
   value,
@@ -19,7 +20,7 @@ export function TeamFilterChip({
         <button
           type="button"
           className={`${glass.filterChip} ${value ? glass.filterChipSelected : ""}`}
-          aria-label={value ? `NFL team: ${value}` : "NFL team: all teams"}
+          aria-label={value ? `Leading team: ${value}` : "Leading team: all teams"}
           style={{ height: 36, display: "inline-flex", alignItems: "center", gap: 4 }}
         >
           {value ?? "All teams"}
