@@ -13,6 +13,7 @@
     "convex:deploy": "convex deploy"
   },
   "dependencies": {
+    "@clerk/react": "^6.22.2",
     "@convex-dev/auth": "^0.0.94",
     "@convex-dev/react-query": "^0.1.0",
     "@dnd-kit/core": "^6.3.1",

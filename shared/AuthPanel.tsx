@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { useAuthActions } from "@convex-dev/auth/react";
+import { SignIn } from "@clerk/react";
 import {
   Alert,
   Anchor,
@@ -12,6 +13,7 @@ import {
 } from "@mantine/core";
 import { useConvexAuth } from "convex/react";
 import { getErrorMessage } from "./errors";
+import { AUTH_PROVIDER, useAppAuthActions } from "./auth/authProvider";
 
 // @convex-dev/auth's Password provider throws distinctly different errors
 // for "no such account" vs "wrong password" on sign-in - see node_modules/
@@ -61,7 +63,48 @@ interface AuthPanelProps {
   anonymous?: boolean;
 }
 
-export function AuthPanel({
+export function AuthPanel(props: AuthPanelProps = {}) {
+  return AUTH_PROVIDER === "clerk" ? <ClerkAuthPanel {...props} /> : <PasswordAuthPanel {...props} />;
+}
+
+// Clerk builds (VITE_AUTH_PROVIDER=clerk): Clerk's own sign-in for now.
+// Story 170 replaces it with our emailed-code screens (boards L01SignIn
+// and L02Code). Hash routing keeps Clerk's steps out of the app's router.
+function ClerkAuthPanel({ afterAuthChange }: AuthPanelProps) {
+  const { isAuthenticated, isLoading } = useConvexAuth();
+  const { signOut } = useAppAuthActions();
+
+  if (isLoading) {
+    return null;
+  }
+
+  if (isAuthenticated) {
+    return (
+      <Stack gap="sm">
+        <Text c="dimmed">You are signed in.</Text>
+        <Button
+          variant="default"
+          onClick={() => {
+            void (async () => {
+              await signOut();
+              afterAuthChange?.();
+            })();
+          }}
+        >
+          Sign out
+        </Button>
+      </Stack>
+    );
+  }
+
+  return (
+    <Group justify="center" py="sm">
+      <SignIn routing="hash" />
+    </Group>
+  );
+}
+
+function PasswordAuthPanel({
   afterAuthChange,
   existingAccountHint,
   initialMode = "signIn",

@@ -13,10 +13,11 @@
     }
   },
   "scripts": {
-    "build": "tsup index.ts --format esm --dts --loader .png=dataurl --external react,react-dom,@mantine/core,@mantine/hooks,@tanstack/react-router,convex,@convex-dev/auth,lucide-react",
+    "build": "tsup index.ts --format esm --dts --loader .png=dataurl --external react,@clerk/react,react-dom,@mantine/core,@mantine/hooks,@tanstack/react-router,convex,@convex-dev/auth,lucide-react",
     "lint": "eslint ."
   },
   "peerDependencies": {
+    "@clerk/react": "^6.22.2",
     "@convex-dev/auth": "^0.0.94",
     "@mantine/core": "^7.13.0",
     "@mantine/hooks": "^7.13.0",

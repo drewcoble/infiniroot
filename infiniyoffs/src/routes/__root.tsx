@@ -5,9 +5,9 @@ import { Stack, Text } from "@mantine/core";
 // as the other apps' __root.tsx: this one waits for server confirmation
 // of the token, not just "we have some token value in local state".
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
-import { useAuthActions } from "@convex-dev/auth/react";
 import { api } from "@infinidata/api";
 import { AuthPanel } from "@shared/AuthPanel";
+import { useAppAuthActions } from "@shared/auth/authProvider";
 import { useWatchedLeagueIds } from "../lib/watchedLeagues";
 import { LoadingSplash, useLoadingSplash } from "@shared/LoadingSplash";
 import { PageContainer } from "@shared/PageContainer";
@@ -41,18 +41,25 @@ function RootComponent() {
   const publicPending = candidates.length > 0 && !signedIn && publicSeasons === undefined;
   const canWatch = (publicSeasons?.length ?? 0) > 0;
 
-  const { signIn } = useAuthActions();
+  // Clerk builds have no anonymous sign-in (signInAnonymously is null), so
+  // a public-league visitor gets the sign-in form until signed-out viewing
+  // lands with the Clerk cutover (epic 160).
+  const { signInAnonymously } = useAppAuthActions();
   const signingIn = useRef(false);
   // Couldn't sign in anonymously - the sign-in form instead.
   const [anonymousFailed, setAnonymousFailed] = useState(false);
   useEffect(() => {
     if (canWatch && !isLoading && !isAuthenticated && !signingIn.current) {
+      if (!signInAnonymously) {
+        setAnonymousFailed(true);
+        return;
+      }
       signingIn.current = true;
-      signIn("anonymous")
+      signInAnonymously()
         .catch(() => setAnonymousFailed(true))
         .finally(() => (signingIn.current = false));
     }
-  }, [canWatch, isLoading, isAuthenticated, signIn]);
+  }, [canWatch, isLoading, isAuthenticated, signInAnonymously]);
 
   // Upserts the shared userProfiles row on sign-in - same call the other
   // apps' __root.tsx make. Not for an anonymous visitor.
