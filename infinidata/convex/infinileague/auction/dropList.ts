@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import { internalMutation, mutation, query } from "../../_generated/server";
 import type { QueryCtx } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
-import { requireSeasonParticipant } from "../../lib/access";
+import { requireSeasonParticipant, requireTeamAccess } from "../../lib/access";
 import {
   bidDropList,
   checkDrops,
@@ -192,7 +192,12 @@ export const getMyDropList = query({
   },
 });
 
+// For the commissioner bidding as another team (ownTeam false), only ok
+// and thisBidShort are filled in - the same two facts placeBid's own
+// answer would give - since that team's other bids and lists are secret:
+// shortBids and shared are empty, needed and have null.
 export interface BidDropPreview {
+  ownTeam: boolean;
   // The bid can be placed as is: every bid you're winning plus this one
   // gets a different drop.
   ok: boolean;
@@ -203,8 +208,8 @@ export interface BidDropPreview {
   shortBids: Array<{ cycleId: Id<"faAuctionCycles">; fpid: number; playerName: string }>;
   // Different drops needed for your winning bids plus this one, and the
   // different usable players their lists hold.
-  needed: number;
-  have: number;
+  needed: number | null;
+  have: number | null;
   // For each player on this bid's list, your other open bids that list that player.
   shared: Array<{ fpid: number; alsoOnBids: Array<{ fpid: number; playerName: string }> }>;
 }
@@ -304,33 +309,50 @@ export async function checkDraftDrops(
 // The bid sheet's live check for a bid you're about to place (nothing is
 // saved): whether it can go in, the callout for each player you listed,
 // and - for the reconcile step - your winning bids it would leave without a
-// drop.
+// drop. dropFpids absent keeps an existing bid's list, as placeBid does.
+// The commissioner may preview for a team they bid as, with the reduced
+// answer BidDropPreview describes.
 export const previewBidDrops = query({
   args: {
     seasonId: v.id("seasons"),
     teamId: v.id("seasonTeams"),
     fpid: v.number(),
     maxBid: v.number(),
-    dropFpids: v.array(v.number()),
+    dropFpids: v.optional(v.array(v.number())),
     addDrops: v.optional(v.array(v.object({ fpid: v.number(), fpids: v.array(v.number()) }))),
   },
   handler: async (ctx, args): Promise<BidDropPreview | null> => {
-    const season = await requireOwnTeam(ctx, args.seasonId, args.teamId);
+    const { season, ownTeam } = await requireTeamAccess(ctx, args.seasonId, args.teamId);
+    if (!ownTeam && (args.addDrops?.length ?? 0) > 0) {
+      throw new Error("Only this team's managers can change its other bids' drop lists.");
+    }
     const now = Date.now();
     const cycle = await resolveOpenCycleForFpid(ctx, season, args.fpid);
     if (!cycle || cycle.closesAt <= now) return null;
     const draft = await checkDraftDrops(ctx, season, args.teamId, cycle, args, now);
     const shortIds = new Set(draft.check.short);
+    if (!ownTeam) {
+      return {
+        ownTeam,
+        ok: draft.check.short.length === 0,
+        thisBidShort: shortIds.has(draft.thisKey),
+        shortBids: [],
+        needed: null,
+        have: null,
+        shared: [],
+      };
+    }
     const shortBids = draft.leading.filter(({ bid }) => shortIds.has(bid._id));
     const others = draft.openBids
       .filter(({ bid }) => bid.fpid !== args.fpid)
       .map(({ bid }) => ({ fpid: bid.fpid, list: draft.lists.get(bid.fpid)! }));
-    const shared = sharedWith(args.dropFpids, others);
+    const shared = sharedWith(draft.thisList, others);
     const names = await playerNames(ctx, [
       ...shortBids.map(({ bid }) => bid.fpid),
       ...shared.flatMap((row) => row.alsoOnBids),
     ]);
     return {
+      ownTeam,
       ok: draft.check.short.length === 0,
       thisBidShort: shortIds.has(draft.thisKey),
       shortBids: shortBids.map(({ bid, cycle: bidCycle }) => ({

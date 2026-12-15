@@ -10,8 +10,10 @@ import { leagueRemainingFaab, readFaabMode, teamRemainingFaab } from "../../lib/
 import type { CycleType } from "./eligibility";
 import { listOpenCyclesForSeason, resolveOpenCycleForFpid } from "./cycleScope";
 import {
+  bidDropList,
   listLeadingTeamBids,
   listOpenTeamBids,
+  loadDropContext,
   revalidateTeamsDrops,
   type LeadingTeamBid,
 } from "../../lib/dropList";
@@ -150,8 +152,10 @@ async function assertBidFits(
   return { thisList, additions };
 }
 
+// Bug 353: "roster is full" read wrong when the team had empty spots that
+// its winning bids already use, so this names both.
 const MISSING_DROP_MESSAGE =
-  "Your roster is full. Add a player to this bid's drop list to make room for it.";
+  "Add a player to this bid's drop list to make room for it. Your roster has no spot left once the bids you're winning are counted.";
 
 // A bid change can move the lead: the team that lost it frees a drop, the
 // team that took it needs one. Both get re-checked.
@@ -751,6 +755,166 @@ export const getTieStatus = query({
     const found = await findOpenBid(ctx, args.seasonId, args.teamId, args.fpid, Date.now());
     if (!found) return null;
     return await computeTieStatus(ctx, found.cycle, args.fpid, args.teamId);
+  },
+});
+
+export interface BidSheetPlayer {
+  fpid: number;
+  name: string;
+  position: string | null;
+  // In an IR/taxi spot: can be listed, but dropping them doesn't open an
+  // active spot, so they don't count as a drop.
+  reserve: boolean;
+}
+
+export interface BidSheetOtherBid {
+  fpid: number;
+  playerName: string;
+  leading: boolean;
+  // Flagged short a drop (invalid) right now.
+  shortDrop: boolean;
+  dropFpids: number[];
+}
+
+// Everything the bid sheet (story 101) shows for one team bidding on one
+// player. `ownTeam` false is the commissioner bidding for another team:
+// that team's max bids and drop lists stay secret, so myMax, committed,
+// winningBids, dropFpids and otherBids are null for them, and minBid
+// leaves out its own max.
+export interface BidSheet {
+  ownTeam: boolean;
+  cycleId: Id<"faAuctionCycles">;
+  cycleType: CycleType;
+  closesAt: number;
+  // Null while nobody has bid on the player.
+  currentPrice: number | null;
+  leadingTeamName: string | null;
+  // This team leads (public: everyone sees the current winner).
+  leading: boolean;
+  bidCount: number;
+  // The lowest max this team can place now: the $1 rule for a challenger,
+  // more than its own max for a raise.
+  minBid: number;
+  hasBid: boolean;
+  myMax: number | null;
+  // The ledger's remaining FAAB (the same figure every team sees on the
+  // dashboard), and the maxes on the team's other winning bids, which
+  // count against it.
+  faabRemaining: number;
+  committed: number | null;
+  // Bids the team is winning, this player left out.
+  winningBids: number | null;
+  shortDrop: boolean | null;
+  openSpots: number;
+  roster: BidSheetPlayer[];
+  // This bid's own drop list (empty for a new bid).
+  dropFpids: number[] | null;
+  // The team's other open bids with their lists - the reconcile step's
+  // source.
+  otherBids: BidSheetOtherBid[] | null;
+}
+
+// The bid sheet's data for a team bidding on a player in an open run.
+// Null when the player isn't up for bid (or its run already closed).
+export const getBidSheet = query({
+  args: { seasonId: v.id("seasons"), teamId: v.id("seasonTeams"), fpid: v.number() },
+  handler: async (ctx, args): Promise<BidSheet | null> => {
+    const { season, ownTeam } = await requireTeamAccess(ctx, args.seasonId, args.teamId);
+    const now = Date.now();
+    const cycle = await resolveOpenCycleForFpid(ctx, season, args.fpid);
+    if (!cycle || cycle.closesAt <= now) return null;
+
+    const [rules, state, openBids, roster, faabRemaining] = await Promise.all([
+      readBidRules(ctx, args.seasonId),
+      ctx.db
+        .query("faAuctionState")
+        .withIndex("by_cycle_fpid", (q) => q.eq("cycleId", cycle._id).eq("fpid", args.fpid))
+        .unique(),
+      listOpenTeamBids(ctx, args.seasonId, args.teamId),
+      ctx.db
+        .query("rosterPlayers")
+        .withIndex("by_team", (q) => q.eq("teamId", args.teamId))
+        .collect(),
+      remainingFaab(ctx, season, args.teamId),
+    ]);
+    const [context, leadingAll, leader] = await Promise.all([
+      loadDropContext(
+        ctx,
+        season,
+        args.teamId,
+        now,
+        openBids.map((row) => row.bid),
+      ),
+      listLeadingTeamBids(ctx, args.seasonId, args.teamId, openBids),
+      state?.leadingTeamId ? ctx.db.get(state.leadingTeamId) : Promise.resolve(null),
+    ]);
+    const isThis = (bid: Doc<"faAuctionBids">) => bid.cycleId === cycle._id && bid.fpid === args.fpid;
+    const existing = openBids.find(({ bid }) => isThis(bid))?.bid ?? null;
+    const otherLeading = leadingAll.filter(({ bid }) => !isThis(bid));
+    const leading = state?.leadingTeamId === args.teamId;
+
+    // placeBid's own floor: the $1 rule for anyone but the leader, and more
+    // than the team's own max for a raise (own team only - another team's
+    // max stays secret, so the server's answer is the final word there).
+    let minBid = leading
+      ? (state?.currentPrice ?? 0)
+      : !state
+        ? rules.startingBid
+        : state.currentPrice === 0
+          ? 0
+          : state.currentPrice + rules.minIncrement;
+    if (existing && ownTeam) minBid = Math.max(minBid, existing.maxBid + 1);
+    else if (existing && leading) minBid = Math.max(minBid, (state?.currentPrice ?? 0) + 1);
+
+    const otherOpen = openBids.filter(({ bid }) => !isThis(bid));
+    const [rosterPlayers, names] = await Promise.all([
+      Promise.all(
+        roster.map((row) =>
+          ctx.db
+            .query("players")
+            .withIndex("by_fpid", (q) => q.eq("fpid", row.fpid))
+            .first(),
+        ),
+      ),
+      ownTeam ? playerNames(ctx, otherOpen.map(({ bid }) => bid.fpid)) : Promise.resolve(null),
+    ]);
+    const leadingIds = new Set(leadingAll.map(({ bid }) => bid._id));
+
+    return {
+      ownTeam,
+      cycleId: cycle._id,
+      cycleType: cycle.type ?? "weekly",
+      closesAt: cycle.closesAt,
+      currentPrice: state ? state.currentPrice : null,
+      leadingTeamName: leader?.name ?? null,
+      leading,
+      bidCount: state?.bidCount ?? 0,
+      minBid,
+      hasBid: existing !== null,
+      myMax: ownTeam && existing ? existing.maxBid : null,
+      faabRemaining,
+      committed: ownTeam ? maxTotal(otherLeading) : null,
+      winningBids: ownTeam ? otherLeading.length : null,
+      shortDrop: ownTeam ? existing !== null && existing.shortDropAt !== undefined : null,
+      openSpots: context.openSpots,
+      roster: roster.map((row, index) => ({
+        fpid: row.fpid,
+        name: rosterPlayers[index]?.name ?? `Player #${row.fpid}`,
+        position: rosterPlayers[index]?.position ?? null,
+        reserve: row.reserve ?? false,
+      })),
+      dropFpids: ownTeam ? (existing ? bidDropList(existing, context) : []) : null,
+      otherBids:
+        ownTeam && names
+          ? otherOpen.map(({ bid }) => ({
+              fpid: bid.fpid,
+              playerName: names.get(bid.fpid)!,
+              leading: leadingIds.has(bid._id),
+              shortDrop: bid.shortDropAt !== undefined,
+              dropFpids: bidDropList(bid, context),
+            }))
+          : null,
+    };
   },
 });
 

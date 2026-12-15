@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import type { GenericId as Id } from "convex/values";
-import { Center, Loader, Stack, Text } from "@mantine/core";
+import { Alert, Button, Center, Group, Loader, Paper, Stack, Text } from "@mantine/core";
 import glass from "@shared/glass/GlassMatchupCard.module.css";
 import { BidModal, type BidModalTarget } from "../../../components/BidModal";
 import { GlassAuctionPlayerRow } from "../../../components/cards/GlassAuctionPlayerRow";
 import { formatCountdown } from "@shared-core/countdown";
 import { useAuctionSettings } from "@shared-core/useAuctionSettings";
+import { useMyDropList, type MyDropList } from "@shared-core/useBidSheet";
 import { useBidsBoard, type BidBoardRow } from "@shared-core/useBidsBoard";
 import { useMyParticipation } from "@shared-core/useMyParticipation";
 import { useRookieFpids } from "@shared-core/useRookieFpids";
@@ -57,6 +58,7 @@ function BidsTab() {
   const participation = useMyParticipation(seasonId);
   const settings = useAuctionSettings(seasonId);
   const rookieFpidSet = useRookieFpids();
+  const dropLists = useMyDropList(seasonId);
 
   const [bidTarget, setBidTarget] = useState<BidModalTarget | null>(null);
   // The alert's player whose sheet this already opened.
@@ -81,13 +83,10 @@ function BidsTab() {
   }
 
   const openBidModal = (row: BidBoardRow) => {
-    const initialAmount =
-      row.myMaxBid !== null ? row.myMaxBid + settings.minIncrement : row.currentPrice;
     setBidTarget({
       fpid: row.fpid,
       name: row.name,
-      initialAmount,
-      ...(row.myMaxBid === 0 && row.myTeamId ? { cancelableTeamId: row.myTeamId } : {}),
+      ...(row.myTeamId ? { teamId: row.myTeamId } : {}),
       // A tie you're losing opens on Increase bid / Apply waiver.
       ...(row.myTie && !row.myTie.leading && row.myTeamId ? { tieTeamId: row.myTeamId } : {}),
     });
@@ -103,8 +102,47 @@ function BidsTab() {
     if (row && participation.teams.length > 0) openBidModal(row);
   }
 
+  const rowByFpid = new Map(rows.map((row) => [row.fpid, row]));
+  const nameOf = (fpid: number) => rowByFpid.get(fpid)?.name ?? `Player #${fpid}`;
+  const invalid = (dropLists ?? []).flatMap((team) =>
+    team.bids
+      .filter((bid) => bid.shortDrop)
+      .map((bid) => ({ teamId: team.teamId, fpid: bid.fpid })),
+  );
+
   return (
     <Stack gap="lg">
+      {invalid.map(({ teamId, fpid }) => (
+        <Alert key={`${teamId}:${fpid}`} color="red" variant="light" title="Invalid bid">
+          <Group justify="space-between" gap="xs">
+            <Text size="sm" style={{ flex: 1 }}>
+              Your bid on {nameOf(fpid)} doesn&apos;t have enough players on its drop list for the
+              bids you&apos;re winning. If it isn&apos;t fixed before bidding closes, the move will
+              fail and {nameOf(fpid)} will go into the next bid cycle.
+            </Text>
+            {participation.teams.length > 0 && (
+              <Button
+                size="xs"
+                variant="light"
+                color="red"
+                onClick={() => setBidTarget({ fpid, name: nameOf(fpid), teamId })}
+              >
+                Add a drop
+              </Button>
+            )}
+          </Group>
+        </Alert>
+      ))}
+      {(dropLists ?? [])
+        .filter((team) => team.bids.some((bid) => bid.leading))
+        .map((team) => (
+          <ClosePlan
+            key={team.teamId}
+            team={team}
+            showTeamName={(dropLists ?? []).length > 1}
+            nameOf={nameOf}
+          />
+        ))}
       {rows.length === 0 ? (
         <Stack gap="xs" py="xl" align="center">
           <Text c="dimmed">No active bids this cycle.</Text>
@@ -174,6 +212,53 @@ function BidsTab() {
         minIncrement={settings.minIncrement}
         antiSnipeMinutes={settings.antiSnipeMinutes}
       />
+    </Stack>
+  );
+}
+
+// "If bidding closed now": what each of your winning bids would drop -
+// an empty roster spot, a player from its list, or nothing (that win
+// would fail). Your own teams only.
+function ClosePlan({
+  team,
+  showTeamName,
+  nameOf,
+}: {
+  team: MyDropList;
+  showTeamName: boolean;
+  nameOf: (fpid: number) => string;
+}) {
+  const rosterName = new Map(team.roster.map((player) => [player.fpid, player.name]));
+  return (
+    <Stack gap={8}>
+      <span className={glass.sectionLabel}>
+        If bidding closed now{showTeamName ? ` · ${team.teamName}` : ""}
+      </span>
+      <Paper withBorder radius="md" p="sm">
+        <Stack gap={4}>
+          {team.bids
+            .filter((bid) => bid.leading)
+            .map((bid) => {
+              const plan = bid.plannedDrop;
+              const outcome =
+                plan === null
+                  ? "No drop left, so this move would fail"
+                  : "openSpot" in plan
+                    ? "Uses an empty roster spot"
+                    : `Drops ${rosterName.get(plan.dropFpid) ?? `Player #${plan.dropFpid}`}`;
+              return (
+                <Group key={`${bid.cycleId}:${bid.fpid}`} justify="space-between" gap="xs" wrap="nowrap">
+                  <Text size="sm" fw={600} truncate>
+                    {nameOf(bid.fpid)}
+                  </Text>
+                  <Text size="sm" c={plan === null ? "red" : "dimmed"} ta="right">
+                    {outcome}
+                  </Text>
+                </Group>
+              );
+            })}
+        </Stack>
+      </Paper>
     </Stack>
   );
 }

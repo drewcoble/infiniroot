@@ -6,6 +6,7 @@ export * from "./useAuctionDashboard";
 export * from "./useAuctionResults";
 export * from "./useAuctionRunReports";
 export * from "./useAuctionSettings";
+export * from "./useBidSheet";
 export * from "./useBidsBoard";
 export * from "./useCancelBid";
 export * from "./useCloseAuctionCycleNow";
