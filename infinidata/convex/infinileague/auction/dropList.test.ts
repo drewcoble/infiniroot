@@ -189,6 +189,50 @@ describe("per-bid drop lists (story 301)", () => {
     expect(plan.get(RB_A)).toEqual({ dropFpid: Y });
   });
 
+  it("the bid sheet shows your max, this bid's list and your other bids", async () => {
+    const a = await drewsTeam();
+    await a.bid("A", RB_A, 10, { drops: [X] });
+    await a.bid("A", RB_B, 7, { drops: [X, Y] });
+    const sheet = await (await a.manager("A")).query(api.infinileague.auction.bids.getBidSheet, {
+      seasonId: a.seasonId,
+      teamId: a.teams.A as Id<"seasonTeams">,
+      fpid: RB_B,
+    });
+    expect(sheet).toMatchObject({
+      ownTeam: true,
+      hasBid: true,
+      leading: true,
+      myMax: 7,
+      // A raise has to go over your own max.
+      minBid: 8,
+      faabRemaining: 300,
+      committed: 10,
+      winningBids: 1,
+      shortDrop: false,
+      openSpots: 0,
+      dropFpids: [X, Y],
+      otherBids: [
+        { fpid: RB_A, playerName: "RB A", leading: true, shortDrop: false, dropFpids: [X] },
+      ],
+    });
+    expect(sheet!.roster.find((p) => p.fpid === X)).toMatchObject({ name: "RB X", reserve: false });
+
+    // A new bid: nothing of yours yet, and the $1 rule over the current price.
+    const fresh = await (await a.manager("A")).query(api.infinileague.auction.bids.getBidSheet, {
+      seasonId: a.seasonId,
+      teamId: a.teams.A as Id<"seasonTeams">,
+      fpid: QB_C,
+    });
+    expect(fresh).toMatchObject({
+      hasBid: false,
+      myMax: null,
+      currentPrice: null,
+      committed: 17,
+      winningBids: 2,
+      dropFpids: [],
+    });
+  });
+
   it("an addition that fixes one bid but leaves another short saves nothing", async () => {
     const a = await drewsTeam();
     await a.bid("A", RB_A, 10, { drops: [X] });
@@ -754,15 +798,82 @@ describe("privacy: drop lists while a run is open", () => {
         fpids: [],
       }),
     ).rejects.toThrow("Only this team's managers");
-    await expect(
-      a.owner.query(api.infinileague.auction.dropList.previewBidDrops, {
+    // Bidding as B, the preview says only whether the bid can go in - not
+    // B's other bids, its lists or how many players they hold.
+    expect(
+      await a.owner.query(api.infinileague.auction.dropList.previewBidDrops, {
         seasonId: a.seasonId,
         teamId: a.teams.B as Id<"seasonTeams">,
         fpid: 3,
         maxBid: 5,
         dropFpids: [],
       }),
+    ).toEqual({
+      ownTeam: false,
+      ok: false,
+      thisBidShort: true,
+      shortBids: [],
+      needed: null,
+      have: null,
+      shared: [],
+    });
+    await expect(
+      a.owner.query(api.infinileague.auction.dropList.previewBidDrops, {
+        seasonId: a.seasonId,
+        teamId: a.teams.B as Id<"seasonTeams">,
+        fpid: 3,
+        maxBid: 5,
+        dropFpids: [9203],
+        addDrops: [{ fpid: 2, fpids: [9204] }],
+      }),
     ).rejects.toThrow("Only this team's managers");
+  });
+
+  it("the commissioner's bid sheet for another team holds no max or drop list", async () => {
+    const a = await openRun();
+    const sheet = await a.owner.query(api.infinileague.auction.bids.getBidSheet, {
+      seasonId: a.seasonId,
+      teamId: a.teams.B as Id<"seasonTeams">,
+      fpid: 2,
+    });
+    expect(sheet).toMatchObject({
+      ownTeam: false,
+      hasBid: true,
+      leading: true,
+      myMax: null,
+      committed: null,
+      winningBids: null,
+      shortDrop: null,
+      dropFpids: null,
+      otherBids: null,
+    });
+    // B's own manager sees all of it.
+    const own = await (await a.manager("B")).query(api.infinileague.auction.bids.getBidSheet, {
+      seasonId: a.seasonId,
+      teamId: a.teams.B as Id<"seasonTeams">,
+      fpid: 2,
+    });
+    expect(own).toMatchObject({ ownTeam: true, myMax: 10, shortDrop: true, otherBids: [] });
+  });
+
+  it("another team's manager can't open a team's bid sheet or preview", async () => {
+    const a = await openRun();
+    const c = await a.member("C");
+    await expect(
+      c.query(api.infinileague.auction.bids.getBidSheet, {
+        seasonId: a.seasonId,
+        teamId: a.teams.A as Id<"seasonTeams">,
+        fpid: 1,
+      }),
+    ).rejects.toThrow("Not authorized");
+    await expect(
+      c.query(api.infinileague.auction.dropList.previewBidDrops, {
+        seasonId: a.seasonId,
+        teamId: a.teams.A as Id<"seasonTeams">,
+        fpid: 3,
+        maxBid: 5,
+      }),
+    ).rejects.toThrow("Not authorized");
   });
 
   it("another team's manager can't read or change a drop list", async () => {

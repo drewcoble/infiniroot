@@ -7,6 +7,11 @@ export interface PlaceBidArgs {
   teamId: Id<"seasonTeams">;
   fpid: number;
   maxBid: number;
+  // The bid's own ordered drop list - absent keeps an existing bid's list.
+  dropFpids?: number[];
+  // Players added to the team's other bids' lists in the same call (the
+  // bid sheet's "fix your other bids" step). Your own team only.
+  addDrops?: Array<{ fpid: number; fpids: number[] }>;
 }
 
 // Mirrors convex/infinileague/auction/bids.ts's PlaceBidResult -
