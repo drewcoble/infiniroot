@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import type { GenericId as Id } from "convex/values";
-import { Alert, Anchor, Center, Loader, Stack, Text } from "@mantine/core";
+import { Alert, Anchor, Card, Center, Loader, Stack, Text } from "@mantine/core";
 import glass from "@shared/glass/GlassMatchupCard.module.css";
 import { useAuctionResults, type AuctionResultRow } from "@shared-core/useAuctionResults";
 import { useAuctionRunReports } from "@shared-core/useAuctionRunReports";
@@ -9,26 +9,13 @@ import { useMyAuctionSeasons } from "@shared-core/useMyAuctionSeasons";
 import { useMyParticipation } from "@shared-core/useMyParticipation";
 import { PlatformClaimsAlert, RunMoveChecks } from "../../../components/PlatformMoveAlerts";
 import { RunCorrections } from "../../../components/RunCorrections";
+import { MyRunResultsCard, ResultRow } from "../../../components/bidding/RunResults";
+import { formatRunDate, runLabel, sortResults } from "../../../lib/auctionRuns";
 import { seasonPlace } from "../../../lib/leagueSeasons";
 
 export const Route = createFileRoute("/league/$leagueId/results")({
   component: ResultsTab,
 });
-
-function howWonLabel(row: AuctionResultRow): string | null {
-  switch (row.howWon) {
-    case "tieWaiver":
-      return row.waiverPosition !== null ? `tie · waiver #${row.waiverPosition}` : "tie · waiver";
-    case "tieBidFirst":
-      return "tie · bid first";
-    case "outbid":
-      return "outbid";
-    case "onlyBid":
-      return "only bid";
-    default:
-      return null;
-  }
-}
 
 function ResultsTab() {
   const { leagueId } = Route.useParams();
@@ -72,9 +59,15 @@ function ResultsTab() {
     return (
       <Stack gap="lg">
         {topNotes}
-        <Stack gap="xs" py="xl" align="center">
-          <Text c="dimmed">No auctions have closed yet.</Text>
-        </Stack>
+        <Card padding="md" radius="md">
+          <Stack gap="xs">
+            <Text fw={700}>No runs have closed yet</Text>
+            <Text size="sm" c="dimmed">
+              Results show here after the weekly run closes: who won each player, for how much,
+              and what you won.
+            </Text>
+          </Stack>
+        </Card>
       </Stack>
     );
   }
@@ -101,29 +94,12 @@ function ResultsTab() {
         return (
           <Stack key={cycleId} gap={8}>
             <span className={glass.sectionLabel}>
-              {new Date(closesAt).toLocaleDateString()}
+              {runLabel(rows[0]?.cycleType ?? "weekly")} · closed {formatRunDate(closesAt)}
             </span>
-            {rows.map((row) => (
-              <div
-                key={`${cycleId}-${row.fpid}`}
-                className={`${glass.card} ${glass.wide} ${glass.playerRow}`}
-              >
-                <div className={`${glass.wideName} ${glass.teamCardName}`}>
-                  <span className={glass.name}>{row.playerName ?? `Player #${row.fpid}`}</span>
-                </div>
-                <div className={`${glass.widePoints} ${glass.points}`}>
-                  {row.winnerTeamName ? `$${row.price}` : ""}
-                </div>
-                <div className={`${glass.wideDetail} ${glass.teamCardSecondary}`}>
-                  <Text span inherit truncate>
-                    {row.winnerTeamName
-                      ? [row.winnerTeamName, howWonLabel(row)].filter(Boolean).join(" · ")
-                      : row.voidedTeamName
-                        ? `No winner - the commissioner voided ${row.voidedTeamName}'s win`
-                        : "No winner - cleared waivers before close"}
-                  </Text>
-                </div>
-              </div>
+            <MyRunResultsCard rows={rows} />
+            <span className={glass.sectionLabel}>All results</span>
+            {sortResults(rows).map((row) => (
+              <ResultRow key={`${cycleId}-${row.fpid}`} row={row} />
             ))}
             {report?.waiverOrderBefore && report.waiverOrderAfter && (
               <Text size="xs" c="dimmed">

@@ -110,6 +110,7 @@ export function useSetBidDropList(): (args: {
 export interface MyBidDrops {
   cycleId: string;
   fpid: number;
+  maxBid: number;
   dropFpids: number[];
   shared: Array<{ fpid: number; alsoOnBids: number[] }>;
   leading: boolean;
@@ -125,6 +126,11 @@ export interface MyDropList {
   winningBids: number;
   needed: number;
   have: number;
+  // FAAB card: ledger remaining, maxes on bids you're winning, and the part
+  // of those on flagged bids. Bidding power = faabRemaining - winningMaxTotal.
+  faabRemaining: number;
+  winningMaxTotal: number;
+  flaggedMaxTotal: number;
   bids: MyBidDrops[];
 }
 

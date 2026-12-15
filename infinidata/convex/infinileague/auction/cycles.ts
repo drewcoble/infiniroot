@@ -19,6 +19,7 @@ import {
   createEligibilityChecker,
   findManualPickProblems,
   manualCyclePlatform,
+  type CycleType,
   type ManualPickProblem,
 } from "./eligibility";
 import { loadWaiverPositions, rankBids, rerankOpenAuctions } from "./ranking";
@@ -770,11 +771,27 @@ export const startManualAuctionCycle = mutation({
   },
 });
 
+// Story 102: the viewer's own bid on a closed auction - their own team's
+// max only (displayTeamIds), never another team's, even for the
+// commissioner. won/lost/failed/voided is from that team's side.
+export interface MyAuctionResult {
+  teamName: string;
+  maxBid: number;
+  outcome: "won" | "lost" | "failed" | "voided";
+}
+
 export interface AuctionResultRow {
   cycleId: Id<"faAuctionCycles">;
   closesAt: number;
+  // The run's kind ("weekly", "daily", ...), for the per-run header.
+  cycleType: CycleType;
   fpid: number;
   playerName: string | null;
+  position: string | null;
+  // How many teams bid (public, like on the open board).
+  bidCount: number;
+  // Null when none of the viewer's own teams bid on this player.
+  mine: MyAuctionResult | null;
   winnerTeamName: string | null;
   price: number | null;
   // How the win was decided - null for a voided result.
@@ -806,7 +823,10 @@ export interface AuctionResultRow {
 export const listResults = query({
   args: { seasonId: v.id("seasons") },
   handler: async (ctx, args): Promise<AuctionResultRow[]> => {
-    const { isCommissioner } = await requireSeasonParticipant(ctx, args.seasonId);
+    const { isCommissioner, displayTeamIds } = await requireSeasonParticipant(
+      ctx,
+      args.seasonId,
+    );
     const closedCycles = await ctx.db
       .query("faAuctionCycles")
       .withIndex("by_season_status", (q) =>
@@ -814,6 +834,9 @@ export const listResults = query({
       )
       .collect();
     closedCycles.sort((a, b) => b.closesAt - a.closesAt);
+    const ownTeams = (
+      await Promise.all(displayTeamIds.map((teamId) => ctx.db.get(teamId)))
+    ).filter((team): team is Doc<"seasonTeams"> => team !== null);
 
     const rows: AuctionResultRow[] = [];
     for (const cycle of closedCycles) {
@@ -821,6 +844,18 @@ export const listResults = query({
         .query("faAuctionState")
         .withIndex("by_cycle_fpid", (q) => q.eq("cycleId", cycle._id))
         .collect();
+      // The viewer's own teams' bids in this run, by player - one indexed
+      // read per own team (usually one).
+      const myBids = new Map<number, { team: Doc<"seasonTeams">; maxBid: number }>();
+      for (const team of ownTeams) {
+        const bids = await ctx.db
+          .query("faAuctionBids")
+          .withIndex("by_cycle_team", (q) => q.eq("cycleId", cycle._id).eq("teamId", team._id))
+          .collect();
+        for (const bid of bids) {
+          if (!myBids.has(bid.fpid)) myBids.set(bid.fpid, { team, maxBid: bid.maxBid });
+        }
+      }
       for (const state of stateRows) {
         if (state.resolvedAt === undefined) continue;
         const player = await ctx.db
@@ -847,11 +882,30 @@ export const listResults = query({
             ? await ctx.db.get(state.resolvedVoidedTeamId)
             : null;
         const voided = state.resolvedVoidedTeamId !== undefined;
+        const myBid = myBids.get(state.fpid);
+        const mine: MyAuctionResult | null = myBid
+          ? {
+              teamName: myBid.team.name,
+              maxBid: myBid.maxBid,
+              outcome:
+                state.resolvedVoidedTeamId === myBid.team._id
+                  ? "voided"
+                  : state.resolvedFailedTeamId === myBid.team._id
+                    ? "failed"
+                    : state.resolvedWinnerTeamId === myBid.team._id
+                      ? "won"
+                      : "lost",
+            }
+          : null;
         rows.push({
           cycleId: cycle._id,
           closesAt: cycle.closesAt,
+          cycleType: cycle.type ?? "weekly",
           fpid: state.fpid,
           playerName: player?.name ?? null,
+          position: player?.position ?? null,
+          bidCount: state.bidCount,
+          mine,
           winnerTeamName: winnerTeam?.name ?? null,
           price: state.resolvedPrice ?? null,
           howWon:

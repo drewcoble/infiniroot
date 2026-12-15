@@ -1,0 +1,18 @@
+/* Story 102: a card you're winning turns green-tinted glass, one you've
+   been outbid on red-tinted - the same way the matchup cards' live tint
+   works (shared GlassMatchupCard.module.css's .live), so it composes with
+   .card. Colors are the approved story-99 design's. */
+.win {
+  background: linear-gradient(150deg, rgb(133 184 153 / 0.24) 0%, rgb(133 184 153 / 0.08) 100%);
+  border-color: rgb(133 184 153 / 0.6);
+}
+
+.out {
+  background: linear-gradient(150deg, rgb(201 124 107 / 0.24) 0%, rgb(201 124 107 / 0.08) 100%);
+  border-color: rgb(201 124 107 / 0.6);
+}
+
+/* The note's "closes 10:04 PM" when a run is about to close. */
+.warnText {
+  color: light-dark(var(--mantine-color-yellow-8), var(--mantine-color-yellow-4));
+}

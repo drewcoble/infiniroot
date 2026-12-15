@@ -1,10 +1,13 @@
-import type { CSSProperties, KeyboardEvent } from "react";
+import { useId, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { injuryColor } from "@shared/injuryColor";
 import { positionColorOrDefault, type Position } from "@shared/positionColors";
 import { FittedName } from "@shared/glass/FittedName";
 import { pillStyle, rankPillStyle } from "@shared/glass/pills";
 import { PlayerHeadshot } from "@shared/league/components/cards/PlayerHeadshot";
+import { GlassPopover } from "@shared/glass/GlassPopover";
+import { useExpandableCard } from "@shared/glass/useExpandableCard";
 import classes from "@shared/glass/GlassMatchupCard.module.css";
+import highlightClasses from "./auctionHighlight.module.css";
 
 export interface GlassAuctionPlayerRowData {
   fpid: number;
@@ -24,6 +27,14 @@ export interface GlassAuctionPlayerRowData {
   bidLine: string;
   // Dimmed third line: leading team, cycle, close time.
   note: string;
+  // Story 102 (all optional, so older callers look the same):
+  // a part of the note shown in the warning color after the rest (a close
+  // that's coming up soon),
+  noteWarning?: string | undefined;
+  // the whole card tinted green when you're winning, red when outbid,
+  highlight?: "win" | "out" | undefined;
+  // and a badge after the name's other badges ("Fix" on an invalid bid).
+  badge?: { label: string; color: string } | undefined;
 }
 
 // One player in the auction lists (Players, Bids) - infinileague's glass
@@ -34,9 +45,13 @@ export interface GlassAuctionPlayerRowData {
 export function GlassAuctionPlayerRow({
   data,
   onBid,
+  renderDetail,
 }: {
   data: GlassAuctionPlayerRowData;
   onBid?: (() => void) | undefined;
+  // Story 102: a press and hold opens this detail card (a tap still bids).
+  // It gets the close callback and the id its title should carry.
+  renderDetail?: ((close: () => void, titleId: string) => ReactNode) | undefined;
 }) {
   const label = [
     `${data.rank}`,
@@ -45,12 +60,19 @@ export function GlassAuctionPlayerRow({
     data.team,
     data.isRookie ? "rookie" : null,
     data.injury?.status,
+    data.badge?.label,
+    data.highlight === "win" ? "you're winning" : data.highlight === "out" ? "outbid" : null,
     data.price ? `price ${data.price}` : null,
     data.bidLine || null,
     data.note || null,
+    data.noteWarning || null,
   ]
     .filter(Boolean)
     .join(", ");
+  const titleId = useId();
+  // Always called (hooks can't be conditional); only wired up to the card
+  // when there's a detail card to open.
+  const expandable = useExpandableCard(label, { onTap: onBid ?? (() => {}) });
 
   const handleKeyDown = (event: KeyboardEvent) => {
     if (onBid && (event.key === "Enter" || event.key === " ")) {
@@ -69,23 +91,50 @@ export function GlassAuctionPlayerRow({
         {data.rank}
       </span>
       <div
-        role="button"
-        tabIndex={0}
-        aria-label={label}
-        aria-disabled={!onBid}
-        aria-description={onBid ? "Bid" : undefined}
-        onClick={onBid}
-        onKeyDown={handleKeyDown}
+        {...(renderDetail
+          ? {
+              ...expandable.cardProps,
+              // The keyboard's menu key (or Shift+F10) opens the details,
+              // since Enter and Space bid.
+              onKeyDown: (event: KeyboardEvent) => {
+                if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+                  event.preventDefault();
+                  expandable.open();
+                  return;
+                }
+                expandable.cardProps.onKeyDown(event);
+              },
+              role: "button",
+              "aria-haspopup": "dialog" as const,
+              "aria-expanded": expandable.expanded,
+              "aria-disabled": !onBid,
+              "aria-description": onBid
+                ? "Bid. Press and hold for details"
+                : "Press and hold for details",
+            }
+          : {
+              role: "button",
+              tabIndex: 0,
+              "aria-label": label,
+              "aria-disabled": !onBid,
+              "aria-description": onBid ? "Bid" : undefined,
+              onClick: onBid,
+              onKeyDown: handleKeyDown,
+            })}
         className={[
           classes.card,
           classes.wide,
-          data.note ? classes.freeAgentRowNoted : classes.playerRow,
+          (data.note || data.noteWarning) ? classes.freeAgentRowNoted : classes.playerRow,
           classes.withHeadshot,
-          onBid && classes.pressable,
+          (onBid || renderDetail) && classes.pressable,
+          data.highlight === "win" && highlightClasses.win,
+          data.highlight === "out" && highlightClasses.out,
+          expandable.pressing && classes.pressing,
+          expandable.expanded && classes.hidden,
         ]
           .filter(Boolean)
           .join(" ")}
-        style={onBid ? undefined : { cursor: "default" }}
+        style={onBid || renderDetail ? undefined : { cursor: "default" }}
       >
         <PlayerHeadshot fpid={data.fpid} position={data.position} team={data.team} />
         <div className={`${classes.wideName} ${classes.teamCardName}`}>
@@ -101,6 +150,11 @@ export function GlassAuctionPlayerRow({
               style={pillStyle(injuryColor(data.injury.status))}
             >
               {data.injury.statusShort}
+            </span>
+          )}
+          {data.badge && (
+            <span className={`${classes.pill} ${classes.nameBadge}`} style={pillStyle(data.badge.color)}>
+              {data.badge.label}
             </span>
           )}
         </div>
@@ -128,12 +182,23 @@ export function GlassAuctionPlayerRow({
           )}
         </div>
         <div className={classes.wideProj}>{data.bidLine}</div>
-        {data.note && (
+        {(data.note || data.noteWarning) && (
           <div className={classes.freeAgentNote}>
-            <span className={classes.gameLineText}>{data.note}</span>
+            <span className={classes.gameLineText}>
+              {data.note}
+              {data.note && data.noteWarning ? " · " : ""}
+              {data.noteWarning && (
+                <span className={highlightClasses.warnText}>{data.noteWarning}</span>
+              )}
+            </span>
           </div>
         )}
       </div>
+      {renderDetail && expandable.anchor && (
+        <GlassPopover anchor={expandable.anchor} onClose={expandable.close} labelledBy={titleId}>
+          {renderDetail(expandable.close, titleId)}
+        </GlassPopover>
+      )}
     </div>
   );
 }
