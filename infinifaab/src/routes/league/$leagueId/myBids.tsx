@@ -1,17 +1,21 @@
 import { useEffect, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import type { GenericId as Id } from "convex/values";
-import { Alert, Button, Center, Group, Loader, Paper, Stack, Text } from "@mantine/core";
+import { Button, Card, Center, Loader, Stack, Text } from "@mantine/core";
 import glass from "@shared/glass/GlassMatchupCard.module.css";
 import { BidModal, type BidModalTarget } from "../../../components/BidModal";
+import { DropPlanCard } from "../../../components/bidding/DropPlanCard";
+import { FaabSummaryCard } from "../../../components/bidding/FaabSummaryCard";
+import { InvalidBidWarning } from "../../../components/bidding/InvalidBidWarning";
+import { RunSectionHeader } from "../../../components/bidding/RunSectionHeader";
 import { GlassAuctionPlayerRow } from "../../../components/cards/GlassAuctionPlayerRow";
-import { formatCountdown } from "@shared-core/countdown";
+import { auctionNote } from "../../../lib/auctionNotes";
+import { bidCountLabel, groupByRun, runLabel } from "../../../lib/auctionRuns";
 import { useAuctionSettings } from "@shared-core/useAuctionSettings";
-import { useMyDropList, type MyDropList } from "@shared-core/useBidSheet";
+import { useMyDropList } from "@shared-core/useBidSheet";
 import { useBidsBoard, type BidBoardRow } from "@shared-core/useBidsBoard";
 import { useMyParticipation } from "@shared-core/useMyParticipation";
 import { useRookieFpids } from "@shared-core/useRookieFpids";
-import type { CycleType } from "@shared-core/CycleType";
 
 // `player` opens that player's bid sheet - where an outbid or invalid-bid
 // alert takes you (story 106). It's cleared once the sheet opens.
@@ -23,31 +27,17 @@ export const Route = createFileRoute("/league/$leagueId/myBids")({
   },
 });
 
-const SECTIONS: Array<{ category: BidBoardRow["category"]; title: string }> = [
-  { category: "winning", title: "Winning" },
-  { category: "outbid", title: "Outbid" },
-  { category: "other", title: "Other Bids" },
+const SECTIONS: Array<{ category: BidBoardRow["category"]; title: string; color?: string }> = [
+  { category: "winning", title: "Winning", color: "var(--mantine-color-green-text)" },
+  { category: "outbid", title: "Outbid", color: "var(--mantine-color-red-text)" },
+  { category: "other", title: "Everyone else" },
 ];
 
-// Several cycles (the weekly one plus any number of drop-triggered/
-// commissioner ones) can be open at once now, each closing independently -
-// this labels which kind a row belongs to so "closes in X" is legible
-// without implying every row shares the same weekly close time.
-const CYCLE_TYPE_LABEL: Record<CycleType, string | null> = {
-  weekly: null,
-  daily: "Daily run",
-  playerDrop: "Drop window",
-  manual: "Commissioner cycle",
-};
-
-// Every active bid this cycle, across every team in the league - not just
-// the signed-in user's own (see api.infinileague.auction.bids.getBidsBoard,
-// which already returns rows pre-grouped winning/outbid/other and pre-
-// sorted by price then rank within each group - this just renders them in
-// the three sections). Same glass player cards as the Players tab - tap one
-// to bid or raise your max. "Other" rows only ever
-// carry the same public currentPrice/leadingTeamName data the Players tab's
-// board shows - never another team's real max bid.
+// The Bids tab (story 102): your FAAB and what a close would drop first,
+// then every active bid in each open run - yours (winning, outbid) and
+// everyone else's. getBidsBoard returns rows pre-categorized and pre-sorted
+// by price then rank; "other" rows only carry the same public price and
+// leading team the Players tab shows - never another team's max.
 function BidsTab() {
   const { leagueId } = Route.useParams();
   const seasonId = leagueId as Id<"seasons">;
@@ -82,6 +72,7 @@ function BidsTab() {
     );
   }
 
+  const canBid = participation.teams.length > 0;
   const openBidModal = (row: BidBoardRow) => {
     setBidTarget({
       fpid: row.fpid,
@@ -99,104 +90,123 @@ function BidsTab() {
     const row =
       rows.find((r) => r.fpid === alertPlayer && r.myTeamId) ??
       rows.find((r) => r.fpid === alertPlayer);
-    if (row && participation.teams.length > 0) openBidModal(row);
+    if (row && canBid) openBidModal(row);
   }
 
   const rowByFpid = new Map(rows.map((row) => [row.fpid, row]));
   const nameOf = (fpid: number) => rowByFpid.get(fpid)?.name ?? `Player #${fpid}`;
-  const invalid = (dropLists ?? []).flatMap((team) =>
-    team.bids
-      .filter((bid) => bid.shortDrop)
-      .map((bid) => ({ teamId: team.teamId, fpid: bid.fpid })),
+  const openByFpid = (fpid: number, teamId: string) => {
+    const row = rows.find((r) => r.fpid === fpid && r.myTeamId === teamId);
+    if (row) openBidModal(row);
+    else setBidTarget({ fpid, name: nameOf(fpid), teamId });
+  };
+  // Invalid (flagged) bids of yours, by cycle and player.
+  const invalidKeys = new Set(
+    (dropLists ?? []).flatMap((team) =>
+      team.bids.filter((bid) => bid.shortDrop).map((bid) => `${bid.cycleId}:${bid.fpid}`),
+    ),
   );
+  const ownTeams = dropLists ?? [];
+  const runs = groupByRun(rows);
 
   return (
     <Stack gap="lg">
-      {invalid.map(({ teamId, fpid }) => (
-        <Alert key={`${teamId}:${fpid}`} color="red" variant="light" title="Invalid bid">
-          <Group justify="space-between" gap="xs">
-            <Text size="sm" style={{ flex: 1 }}>
-              Your bid on {nameOf(fpid)} doesn&apos;t have enough players on its drop list for the
-              bids you&apos;re winning. If it isn&apos;t fixed before bidding closes, the move will
-              fail and {nameOf(fpid)} will go into the next bid cycle.
-            </Text>
-            {participation.teams.length > 0 && (
-              <Button
-                size="xs"
-                variant="light"
-                color="red"
-                onClick={() => setBidTarget({ fpid, name: nameOf(fpid), teamId })}
-              >
-                Add a drop
-              </Button>
-            )}
-          </Group>
-        </Alert>
-      ))}
-      {(dropLists ?? [])
-        .filter((team) => team.bids.some((bid) => bid.leading))
-        .map((team) => (
-          <ClosePlan
-            key={team.teamId}
+      {ownTeams.map((team) => (
+        <Stack key={team.teamId} gap="sm">
+          <FaabSummaryCard team={team} showTeamName={ownTeams.length > 1} />
+          <DropPlanCard
             team={team}
-            showTeamName={(dropLists ?? []).length > 1}
+            showTeamName={ownTeams.length > 1}
             nameOf={nameOf}
+            onEdit={canBid ? (fpid) => openByFpid(fpid, team.teamId) : undefined}
           />
-        ))}
-      {rows.length === 0 ? (
-        <Stack gap="xs" py="xl" align="center">
-          <Text c="dimmed">No active bids this cycle.</Text>
         </Stack>
+      ))}
+
+      {runs.length === 0 ? (
+        <NoBidsCard
+          title="No one has bid yet"
+          onBrowse={() => void navigate({ to: "/league/$leagueId/players", params: { leagueId } })}
+        />
       ) : (
-        SECTIONS.map(({ category, title }) => {
-          const sectionRows = rows.filter((row) => row.category === category);
-          if (sectionRows.length === 0) return null;
+        runs.map((run) => {
+          const mineInRun = run.rows.some((row) => row.myTeamId !== null);
           return (
-            <Stack key={category} gap={8}>
-              <span className={glass.sectionLabel}>{title}</span>
-              {sectionRows.map((row) => {
-                const cycleLabel = CYCLE_TYPE_LABEL[row.cycleType];
-                const tie = row.myTie;
-                const note = [
-                  row.leadingTeamName
-                    ? `${row.leadingTeamName} leads${row.onWaiver ? " on waiver" : ""}`
-                    : null,
-                  tie && !tie.leading ? `tied at $${tie.price}, not winning` : null,
-                  tie?.leading && tie.myWaiverApplied && tie.myWaiverPosition !== null
-                    ? `your waiver #${tie.myWaiverPosition}`
-                    : null,
-                  row.myMaxBid !== null ? `your max $${row.myMaxBid}` : null,
-                  cycleLabel,
-                  `closes in ${formatCountdown(row.closesAt)}`,
-                ]
-                  .filter(Boolean)
-                  .join(" · ");
+            <Stack key={run.cycleId} gap="sm">
+              <RunSectionHeader label={runLabel(run.cycleType)} closesAt={run.closesAt} />
+              {!mineInRun && (
+                <NoBidsCard
+                  title="You haven't bid in this run"
+                  onBrowse={() =>
+                    void navigate({ to: "/league/$leagueId/players", params: { leagueId } })
+                  }
+                />
+              )}
+              {SECTIONS.map(({ category, title, color }) => {
+                const sectionRows = run.rows.filter((row) => row.category === category);
+                if (sectionRows.length === 0) return null;
                 return (
-                  <GlassAuctionPlayerRow
-                    key={row.fpid}
-                    data={{
-                      fpid: row.fpid,
-                      rank: row.rosRank,
-                      name: row.name,
-                      position: row.position,
-                      positionRank: row.positionRank,
-                      team: row.team,
-                      isRookie: rookieFpidSet.has(row.fpid),
-                      injury: row.injury,
-                      price: `$${row.currentPrice}`,
-                      priceColor:
-                        row.category === "winning"
-                          ? "green"
-                          : row.category === "outbid"
-                            ? "red"
-                            : undefined,
-                      bidLine: `${row.bidCount} bid${row.bidCount === 1 ? "" : "s"}`,
-                      note,
-                    }}
-                    onBid={
-                      participation.teams.length > 0 ? () => openBidModal(row) : undefined
-                    }
-                  />
+                  <Stack key={category} gap={8}>
+                    <span className={glass.sectionLabel} {...(color ? { style: { color } } : {})}>
+                      {title}
+                    </span>
+                    {sectionRows.map((row) => {
+                      const { note, noteWarning } = auctionNote({
+                        leadingTeamName: row.leadingTeamName,
+                        onWaiver: row.onWaiver,
+                        leaderShortDrop: row.leaderShortDrop,
+                        category: row.myTeamId !== null ? row.category : null,
+                        myMaxBid: row.myMaxBid,
+                        myTie: row.myTie,
+                        cycleType: row.cycleType,
+                        closesAt: row.closesAt,
+                        showRun: false,
+                      });
+                      const invalid = invalidKeys.has(`${row.cycleId}:${row.fpid}`);
+                      const onBid = canBid ? () => openBidModal(row) : undefined;
+                      return (
+                        <Stack key={`${row.cycleId}:${row.fpid}`} gap={6}>
+                          <GlassAuctionPlayerRow
+                            data={{
+                              fpid: row.fpid,
+                              rank: row.rosRank,
+                              name: row.name,
+                              position: row.position,
+                              positionRank: row.positionRank,
+                              team: row.team,
+                              isRookie: rookieFpidSet.has(row.fpid),
+                              injury: row.injury,
+                              price: `$${row.currentPrice}`,
+                              priceColor:
+                                row.category === "winning"
+                                  ? "green"
+                                  : row.category === "outbid"
+                                    ? "red"
+                                    : undefined,
+                              bidLine: bidCountLabel(row.bidCount),
+                              note,
+                              noteWarning,
+                              highlight:
+                                row.category === "winning"
+                                  ? "win"
+                                  : row.category === "outbid"
+                                    ? "out"
+                                    : undefined,
+                              badge: invalid ? { label: "Fix", color: "yellow" } : undefined,
+                            }}
+                            onBid={onBid}
+                          />
+                          {invalid && (
+                            <InvalidBidWarning
+                              playerName={row.name}
+                              closesAt={row.closesAt}
+                              onAddDrop={onBid}
+                            />
+                          )}
+                        </Stack>
+                      );
+                    })}
+                  </Stack>
                 );
               })}
             </Stack>
@@ -216,49 +226,18 @@ function BidsTab() {
   );
 }
 
-// "If bidding closed now": what each of your winning bids would drop -
-// an empty roster spot, a player from its list, or nothing (that win
-// would fail). Your own teams only.
-function ClosePlan({
-  team,
-  showTeamName,
-  nameOf,
-}: {
-  team: MyDropList;
-  showTeamName: boolean;
-  nameOf: (fpid: number) => string;
-}) {
-  const rosterName = new Map(team.roster.map((player) => [player.fpid, player.name]));
+function NoBidsCard({ title, onBrowse }: { title: string; onBrowse: () => void }) {
   return (
-    <Stack gap={8}>
-      <span className={glass.sectionLabel}>
-        If bidding closed now{showTeamName ? ` · ${team.teamName}` : ""}
-      </span>
-      <Paper withBorder radius="md" p="sm">
-        <Stack gap={4}>
-          {team.bids
-            .filter((bid) => bid.leading)
-            .map((bid) => {
-              const plan = bid.plannedDrop;
-              const outcome =
-                plan === null
-                  ? "No drop left, so this move would fail"
-                  : "openSpot" in plan
-                    ? "Uses an empty roster spot"
-                    : `Drops ${rosterName.get(plan.dropFpid) ?? `Player #${plan.dropFpid}`}`;
-              return (
-                <Group key={`${bid.cycleId}:${bid.fpid}`} justify="space-between" gap="xs" wrap="nowrap">
-                  <Text size="sm" fw={600} truncate>
-                    {nameOf(bid.fpid)}
-                  </Text>
-                  <Text size="sm" c={plan === null ? "red" : "dimmed"} ta="right">
-                    {outcome}
-                  </Text>
-                </Group>
-              );
-            })}
-        </Stack>
-      </Paper>
-    </Stack>
+    <Card padding="md" radius="md">
+      <Stack gap="xs" align="flex-start">
+        <Text fw={700}>{title}</Text>
+        <Text size="sm" c="dimmed">
+          Tap a player on the Players tab to bid. Bidding starts at $0.
+        </Text>
+        <Button size="xs" variant="light" onClick={onBrowse}>
+          Browse players
+        </Button>
+      </Stack>
+    </Card>
   );
 }

@@ -25,6 +25,7 @@ export interface BidBoardRow {
   leadingTeamName: string | null;
   bidCount: number;
   onWaiver: boolean;
+  leaderShortDrop: boolean;
   myMaxBid: number | null;
   myTeamId: string | null;
   myTeamName: string | null;

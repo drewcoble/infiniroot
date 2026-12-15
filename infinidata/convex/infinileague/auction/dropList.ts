@@ -18,6 +18,7 @@ import {
   type DropContext,
   type OpenTeamBid,
 } from "../../lib/dropList";
+import { readFaabMode, teamRemainingFaab } from "../../lib/faabLedger";
 import { resolveOpenCycleForFpid } from "./cycleScope";
 
 // The bid sheet's drop lists (Shortcut #93, per bid since #301 - the rules
@@ -88,6 +89,9 @@ export interface DropListPlayer {
 export interface MyBidDrops {
   cycleId: Id<"faAuctionCycles">;
   fpid: number;
+  // The team's own max on this bid - private like the list, and this query
+  // only ever answers for the viewer's own teams.
+  maxBid: number;
   // This bid's own list, first choice first (rostered players only).
   dropFpids: number[];
   // For each listed player, the team's other open bids that list that player too.
@@ -110,6 +114,13 @@ export interface MyDropList {
   // different usable players their lists hold together.
   needed: number;
   have: number;
+  // The Bids tab's FAAB card (story 102): the ledger's remaining FAAB (the
+  // same figure every team sees), the maxes on the bids the team is
+  // winning (held against it until close), and the part of those maxes on
+  // flagged bids. Bidding power is faabRemaining - winningMaxTotal.
+  faabRemaining: number;
+  winningMaxTotal: number;
+  flaggedMaxTotal: number;
   bids: MyBidDrops[];
 }
 
@@ -120,16 +131,18 @@ export const getMyDropList = query({
   handler: async (ctx, args): Promise<MyDropList[]> => {
     const { season, displayTeamIds } = await requireSeasonParticipant(ctx, args.seasonId);
     const now = Date.now();
+    const faabMode = readFaabMode(ctx, args.seasonId);
     const result: MyDropList[] = [];
     for (const teamId of displayTeamIds) {
       const team = await ctx.db.get(teamId);
       if (!team) continue;
-      const [openBids, roster] = await Promise.all([
+      const [openBids, roster, faabRemaining] = await Promise.all([
         listOpenTeamBids(ctx, args.seasonId, teamId),
         ctx.db
           .query("rosterPlayers")
           .withIndex("by_team", (q) => q.eq("teamId", teamId))
           .collect(),
+        faabMode.then((mode) => teamRemainingFaab(ctx, season, team, mode)),
       ]);
       const [context, leading] = await Promise.all([
         loadDropContext(
@@ -171,6 +184,11 @@ export const getMyDropList = query({
         winningBids: leading.length,
         needed: check.needed,
         have: check.have,
+        faabRemaining,
+        winningMaxTotal: leading.reduce((total, { bid }) => total + bid.maxBid, 0),
+        flaggedMaxTotal: leading
+          .filter(({ bid }) => bid.shortDropAt !== undefined)
+          .reduce((total, { bid }) => total + bid.maxBid, 0),
         bids: openBids.map(({ bid, cycle }) => {
           const list = lists.get(bid._id)!;
           const others = openBids
@@ -179,6 +197,7 @@ export const getMyDropList = query({
           return {
             cycleId: cycle._id,
             fpid: bid.fpid,
+            maxBid: bid.maxBid,
             dropFpids: list,
             shared: sharedWith(list, others),
             leading: plan.has(bid._id),
