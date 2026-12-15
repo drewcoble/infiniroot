@@ -311,13 +311,25 @@ async function placeBidHandler(
       );
     }
     const teams = await loadWaiverPositions(ctx, args.seasonId);
-    if (teams.get(args.teamId) === undefined) {
+    const myPosition = teams.get(args.teamId);
+    if (myPosition === undefined) {
       throw new Error(
         "Your team has no waiver position yet. Ask your commissioner to set the waiver order.",
       );
     }
     if (await findHeldWaiver(ctx, args.seasonId, args.teamId)) {
       throw new Error("Your waiver is already on a winning bid.");
+    }
+    // A leader holding the tie on a better waiver spot can't be beaten by
+    // this waiver, so the match would only be a bid at the current price -
+    // which the $1 rule refuses. (A leader on waiver holds a tie, so its
+    // max is the price: there's no hidden max above it here.)
+    const leaderPosition =
+      state.leadingTeamId !== undefined ? teams.get(state.leadingTeamId) : undefined;
+    if (state.leaderOnWaiver && leaderPosition !== undefined && leaderPosition < myPosition) {
+      throw new Error(
+        `The leader's waiver #${leaderPosition} is ahead of yours (#${myPosition}). Only a raise takes the lead.`,
+      );
     }
   } else if (!alreadyLeading) {
     // The $1 rule: anyone but the leader must clear the visible price by

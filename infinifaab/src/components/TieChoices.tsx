@@ -4,7 +4,8 @@ import type { TieStatus } from "@shared-core/useTieStatus";
 // The bid sheet's tie views (story 118: first bid wins, with a waiver
 // option). TieChoices is what a team sees when its max matches the
 // leader's and it isn't winning - the challenger right after bidding, or
-// the old leader once a waiver is applied against it. ConfirmWaiver is
+// the old leader once a waiver is applied against it (Apply waiver only
+// when its spot is ahead of the applied one). ConfirmWaiver is
 // the confirm step before applyWaiver, which counts as a new bid.
 
 function waiverLabel(position: number | null): string {
@@ -22,8 +23,6 @@ function waiverDetail(status: TieStatus): string {
       return "You don't have a waiver spot yet. Your commissioner sets the waiver order.";
     case "usedElsewhere":
       return `Used on ${status.waiverHeldOn?.playerName ?? "another player"}. It frees up only if you're outbid there. Waivers can't be moved.`;
-    case "spotBehind":
-      return `Their waiver ${spot(status.rivalWaiverPosition)} is ahead of yours, so only a higher bid takes it back.`;
     default:
       return status.rivalCanAnswerWithWaiver
         ? `Lead at ${price} for now. Their ${spot(status.rivalWaiverPosition)} is ahead of yours, so they can take it back with their waiver.`
@@ -94,12 +93,21 @@ export function TieChoices({
         disabled={busy}
         onClick={onIncrease}
       />
-      <Choice
-        title={waiverLabel(status.myWaiverPosition)}
-        detail={waiverDetail(status)}
-        disabled={busy || !status.canApplyWaiver}
-        onClick={onApplyWaiver}
-      />
+      {status.blockedReason === "spotBehind" ? (
+        // The rival holds it on a better applied spot: Apply waiver isn't
+        // offered at all (story 118), only a note on why.
+        <Text size="xs" c="dimmed" ta="center">
+          Applying your waiver isn&apos;t offered here because {spot(status.myWaiverPosition)} is
+          behind their {spot(status.rivalWaiverPosition)}. Raising is the way back.
+        </Text>
+      ) : (
+        <Choice
+          title={waiverLabel(status.myWaiverPosition)}
+          detail={waiverDetail(status)}
+          disabled={busy || !status.canApplyWaiver}
+          onClick={onApplyWaiver}
+        />
+      )}
       <Group justify="flex-end">
         {onCancelBid && (
           <Button variant="subtle" color="red" mr="auto" disabled={busy} onClick={onCancelBid}>
