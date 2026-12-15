@@ -159,13 +159,51 @@ export async function setupAuction(opts: AuctionSetup = {}) {
     return id;
   }
 
-  async function bid(team: string, fpid: number, maxBid: number) {
+  // The team's open bid on this player, in whichever open run has it.
+  async function openBid(team: string, fpid: number) {
+    return await t.run(async (ctx) => {
+      const rows = await ctx.db
+        .query("faAuctionBids")
+        .withIndex("by_season_team", (q) => q.eq("seasonId", seasonId).eq("teamId", teamId(team)))
+        .collect();
+      for (const row of rows.filter((r) => r.fpid === fpid)) {
+        const cycle = await ctx.db.get(row.cycleId);
+        if (cycle?.status === "open") return row;
+      }
+      return null;
+    });
+  }
+
+  // `drops` is the bid's own drop list; `add` adds players to the team's
+  // other open bids' lists in the same call (by player bid on). With no
+  // `drops`, a new bid starts with the team's test default (setDropList)
+  // and a raise keeps its list.
+  async function bid(
+    team: string,
+    fpid: number,
+    maxBid: number,
+    options: { drops?: number[]; add?: Record<number, number[]>; manager?: boolean } = {},
+  ) {
     vi.advanceTimersByTime(1000);
-    return await owner.mutation(api.infinileague.auction.bids.placeBid, {
+    const defaults = defaultDrops.get(team);
+    const dropFpids =
+      options.drops ??
+      (defaults !== undefined && !(await openBid(team, fpid)) ? defaults : undefined);
+    const caller = options.manager ? await manager(team) : owner;
+    return await caller.mutation(api.infinileague.auction.bids.placeBid, {
       seasonId,
       teamId: teamId(team),
       fpid,
       maxBid,
+      ...(dropFpids !== undefined ? { dropFpids } : {}),
+      ...(options.add
+        ? {
+            addDrops: Object.entries(options.add).map(([bidFpid, fpids]) => ({
+              fpid: Number(bidFpid),
+              fpids,
+            })),
+          }
+        : {}),
     });
   }
 
@@ -356,20 +394,70 @@ export async function setupAuction(opts: AuctionSetup = {}) {
     return m;
   }
 
-  async function setDropList(team: string, fpids: number[]) {
+  // One bid's own drop list (story 301), as the team's own manager.
+  async function setBidDrops(team: string, fpid: number, fpids: number[]) {
     vi.advanceTimersByTime(1000);
-    await (await manager(team)).mutation(api.infinileague.auction.dropList.setDropList, {
-      seasonId,
-      teamId: teamId(team),
-      fpids,
-    });
+    return await (await manager(team)).mutation(
+      api.infinileague.auction.dropList.setBidDropList,
+      { seasonId, teamId: teamId(team), fpid, fpids },
+    );
   }
 
-  async function setDropOrder(team: string, fpid: number, order: number[]) {
-    return await (await manager(team)).mutation(
-      api.infinileague.auction.dropList.setBidDropOrder,
-      { seasonId, teamId: teamId(team), fpid, order },
+  // A test shortcut for the one-list-per-team setups from before story
+  // 301: every open bid of the team gets this list, and new bids start
+  // with it.
+  const defaultDrops = new Map<string, number[]>();
+  async function setDropList(team: string, fpids: number[]) {
+    defaultDrops.set(team, fpids);
+    const lists = await t.run(async (ctx) =>
+      ctx.db
+        .query("faAuctionBids")
+        .withIndex("by_season_team", (q) => q.eq("seasonId", seasonId).eq("teamId", teamId(team)))
+        .collect(),
     );
+    for (const row of lists) {
+      const cycle = await t.run(async (ctx) => await ctx.db.get(row.cycleId));
+      if (cycle?.status === "open") await setBidDrops(team, row.fpid, fpids);
+    }
+  }
+
+  // A bid's list put in this order first, the rest after (the old
+  // per-bid order of the team list).
+  async function setDropOrder(team: string, fpid: number, order: number[]) {
+    const current = (await openBid(team, fpid))?.dropFpids ?? [];
+    return await setBidDrops(team, fpid, [
+      ...order,
+      ...current.filter((drop) => !order.includes(drop)),
+    ]);
+  }
+
+  // A bid's stored drop list.
+  async function bidDrops(team: string, fpid: number) {
+    return (await openBid(team, fpid))?.dropFpids ?? null;
+  }
+
+  async function previewDrops(
+    team: string,
+    fpid: number,
+    maxBid: number,
+    drops: number[],
+    add?: Record<number, number[]>,
+  ) {
+    return await (await manager(team)).query(api.infinileague.auction.dropList.previewBidDrops, {
+      seasonId,
+      teamId: teamId(team),
+      fpid,
+      maxBid,
+      dropFpids: drops,
+      ...(add
+        ? {
+            addDrops: Object.entries(add).map(([bidFpid, fpids]) => ({
+              fpid: Number(bidFpid),
+              fpids,
+            })),
+          }
+        : {}),
+    });
   }
 
   async function myDropList(team: string) {
@@ -395,15 +483,6 @@ export async function setupAuction(opts: AuctionSetup = {}) {
     return row?.shortDropAt !== undefined;
   }
 
-  async function storedDropList(team: string) {
-    const row = await t.run(async (ctx) =>
-      ctx.db
-        .query("faAuctionDropLists")
-        .withIndex("by_season_team", (q) => q.eq("seasonId", seasonId).eq("teamId", teamId(team)))
-        .unique(),
-    );
-    return row?.fpids ?? [];
-  }
 
   async function ledger(team: string) {
     return await t.run(async (ctx) =>
@@ -459,9 +538,12 @@ export async function setupAuction(opts: AuctionSetup = {}) {
     fillRoster,
     setDropList,
     setDropOrder,
+    setBidDrops,
+    bidDrops,
+    openBid,
+    previewDrops,
     myDropList,
     shortDrop,
-    storedDropList,
     ledger,
     addPlayers,
   };

@@ -10,12 +10,12 @@ import { leagueRemainingFaab, readFaabMode, teamRemainingFaab } from "../../lib/
 import type { CycleType } from "./eligibility";
 import { listOpenCyclesForSeason, resolveOpenCycleForFpid } from "./cycleScope";
 import {
-  assertHasDrop,
   listLeadingTeamBids,
   listOpenTeamBids,
   revalidateTeamsDrops,
   type LeadingTeamBid,
 } from "../../lib/dropList";
+import { checkDraftDrops, playerNames, type DraftDrops } from "./dropList";
 import { getPlayerDisplayInfoByFpid, type PlayerDisplayInfo } from "./players";
 import { POSITIONS } from "../../positions";
 import {
@@ -70,22 +70,39 @@ async function remainingFaab(
   return await teamRemainingFaab(ctx, season, team, await readFaabMode(ctx, season._id));
 }
 
+// The bid's drop list, and players added to the team's other bids in the
+// same call (the bid sheet's reconcile step). Absent dropFpids keeps an
+// existing bid's list (a new bid starts with none).
+interface BidDrops {
+  dropFpids?: number[] | undefined;
+  addDrops?: Array<{ fpid: number; fpids: number[] }> | undefined;
+}
+
+// The lists placeBid saves once every check passes.
+interface CheckedDrops {
+  thisList: number[];
+  // Other open bids whose lists grew, by bid.
+  additions: Array<{ bidId: Id<"faAuctionBids">; dropFpids: number[] }>;
+}
+
 // The FAAB and drop checks, run on every bid as if it wins: this max plus
 // the maxes of the bids the team already leads must fit its remaining FAAB,
-// and its open spots plus drop list must cover those bids plus this one
-// (dropList.ts). Checking only bids that happened to take the lead would
-// let a team stack bids it can't pay for or make room for, and hope ties
-// or cancels fall its way.
+// and the bids it leads plus this one must each get a different drop - an
+// open spot or a player from its own list (lib/dropList.ts). Checking only
+// bids that happened to take the lead would let a team stack bids it can't
+// pay for or make room for, and hope ties or cancels fall its way.
 async function assertBidFits(
   ctx: QueryCtx,
   season: Doc<"seasons">,
   teamId: Id<"seasonTeams">,
-  cycleId: Id<"faAuctionCycles">,
+  ownTeam: boolean,
+  cycle: Doc<"faAuctionCycles">,
   fpid: number,
   maxBid: number,
+  drops: BidDrops,
   now: number,
-): Promise<void> {
-  const leading = await leadingBidsExcept(ctx, season._id, teamId, { cycleId, fpid });
+): Promise<CheckedDrops> {
+  const leading = await leadingBidsExcept(ctx, season._id, teamId, { cycleId: cycle._id, fpid });
   const remaining = await remainingFaab(ctx, season, teamId);
   const total = maxBid + maxTotal(leading);
   if (total > remaining) {
@@ -93,8 +110,48 @@ async function assertBidFits(
       `Winning this bid would commit $${total} total across your winning bids - more than your $${remaining} remaining FAAB.`,
     );
   }
-  await assertHasDrop(ctx, season, teamId, leading, now);
+
+  // Another team's other bids' lists are secret even from the commissioner
+  // acting for it, so only its own managers can add to them.
+  if (!ownTeam && (drops.addDrops?.length ?? 0) > 0) {
+    throw new Error("Only this team's managers can change its other bids' drop lists.");
+  }
+  const draft: DraftDrops = {
+    fpid,
+    maxBid,
+    dropFpids: drops.dropFpids,
+    addDrops: drops.addDrops,
+  };
+  const { check, thisKey, thisList, lists, openBids, leading: winning } =
+    await checkDraftDrops(ctx, season, teamId, cycle, draft, now);
+  if (check.short.length > 0) {
+    if (check.short.includes(thisKey)) {
+      throw new Error(MISSING_DROP_MESSAGE);
+    }
+    if (!ownTeam) {
+      throw new Error(
+        "This bid would leave one of this team's winning bids without a drop. Its own managers can add players to that bid's drop list.",
+      );
+    }
+    const shortFpids = winning
+      .filter(({ bid }) => check.short.includes(bid._id))
+      .map(({ bid }) => bid.fpid);
+    const names = await playerNames(ctx, shortFpids);
+    throw new Error(
+      `This bid would leave your winning bid on ${shortFpids.map((id) => names.get(id)).join(" and ")} without a drop. Add a player to ${shortFpids.length === 1 ? "that bid's" : "those bids'"} drop list too.`,
+    );
+  }
+
+  const additions: CheckedDrops["additions"] = [];
+  for (const addition of drops.addDrops ?? []) {
+    const row = openBids.find(({ bid }) => bid.fpid === addition.fpid)!;
+    additions.push({ bidId: row.bid._id, dropFpids: lists.get(addition.fpid)! });
+  }
+  return { thisList, additions };
 }
+
+const MISSING_DROP_MESSAGE =
+  "Your roster is full. Add a player to this bid's drop list to make room for it.";
 
 // A bid change can move the lead: the team that lost it frees a drop, the
 // team that took it needs one. Both get re-checked.
@@ -229,7 +286,22 @@ const bidArgs = {
   teamId: v.id("seasonTeams"),
   fpid: v.number(),
   maxBid: v.number(),
+  // This bid's drop list, first choice first: rostered players, any of
+  // whom may be on the team's other bids' lists too. Absent keeps an
+  // existing bid's list; a new bid without one relies on open spots.
+  dropFpids: v.optional(v.array(v.number())),
+  // The reconcile step: players added to the team's other open bids'
+  // lists in the same call, so it all saves at once - accepted only when
+  // every bid then gets a drop. The team's own managers only.
+  addDrops: v.optional(v.array(v.object({ fpid: v.number(), fpids: v.array(v.number()) }))),
 };
+
+type BidArgs = {
+  seasonId: Id<"seasons">;
+  teamId: Id<"seasonTeams">;
+  fpid: number;
+  maxBid: number;
+} & BidDrops;
 
 // The eBay-style proxy bidding engine - see the bidding rules doc's
 // decision trees. Every check runs before the auction is ranked, and each
@@ -241,10 +313,10 @@ const bidArgs = {
 // transaction.
 async function placeBidHandler(
   ctx: MutationCtx,
-  args: { seasonId: Id<"seasons">; teamId: Id<"seasonTeams">; fpid: number; maxBid: number },
+  args: BidArgs,
   allIn: boolean,
 ): Promise<PlaceBidResult> {
-  const { season } = await requireTeamAccess(ctx, args.seasonId, args.teamId);
+  const { season, ownTeam } = await requireTeamAccess(ctx, args.seasonId, args.teamId);
   await assertTeamMayBid(ctx, args.seasonId, args.teamId);
   const userId = await getAuthUserId(ctx);
   if (!userId) {
@@ -334,7 +406,17 @@ async function placeBidHandler(
     }
   }
 
-  await assertBidFits(ctx, season, args.teamId, cycle._id, args.fpid, args.maxBid, now);
+  const drops = await assertBidFits(
+    ctx,
+    season,
+    args.teamId,
+    ownTeam,
+    cycle,
+    args.fpid,
+    args.maxBid,
+    { dropFpids: args.dropFpids, addDrops: args.addDrops },
+    now,
+  );
 
   // maxPlacedAt moves on every raise: first bid wins compares when each
   // team placed its current max, so raising later to match the leader
@@ -342,7 +424,12 @@ async function placeBidHandler(
   let bidId: Id<"faAuctionBids">;
   if (existingBid) {
     bidId = existingBid._id;
-    await ctx.db.patch(bidId, { maxBid: args.maxBid, updatedAt: now, maxPlacedAt: now });
+    await ctx.db.patch(bidId, {
+      maxBid: args.maxBid,
+      updatedAt: now,
+      maxPlacedAt: now,
+      ...(args.dropFpids !== undefined ? { dropFpids: drops.thisList } : {}),
+    });
   } else {
     bidId = await ctx.db.insert("faAuctionBids", {
       cycleId: cycle._id,
@@ -354,7 +441,11 @@ async function placeBidHandler(
       createdAt: now,
       updatedAt: now,
       maxPlacedAt: now,
+      dropFpids: drops.thisList,
     });
+  }
+  for (const addition of drops.additions) {
+    await ctx.db.patch(addition.bidId, { dropFpids: addition.dropFpids });
   }
 
   let ranked = await recomputeAuctionState(ctx, cycle, args.fpid, rules, now);
@@ -371,6 +462,10 @@ async function placeBidHandler(
     }
   }
   await revalidateLeaders(ctx, season, { ...ranked, previousLeaderId }, now);
+  // New lists can fix this team's flagged bids even when it doesn't lead.
+  if (args.dropFpids !== undefined || drops.additions.length > 0) {
+    await revalidateTeamsDrops(ctx, season, [args.teamId], now);
+  }
   await alertOutbidLeader(ctx, cycle, args.fpid, previousLeaderId, ranked);
 
   if (!alreadyLeading) {
@@ -474,7 +569,7 @@ export const applyWaiver = mutation({
     fpid: v.number(),
   },
   handler: async (ctx, args): Promise<void> => {
-    const { season } = await requireTeamAccess(ctx, args.seasonId, args.teamId);
+    const { season, ownTeam } = await requireTeamAccess(ctx, args.seasonId, args.teamId);
     await assertTeamMayBid(ctx, args.seasonId, args.teamId);
     const now = Date.now();
     const found = await findOpenBid(ctx, args.seasonId, args.teamId, args.fpid, now);
@@ -505,7 +600,7 @@ export const applyWaiver = mutation({
       );
     }
 
-    await assertBidFits(ctx, season, args.teamId, cycle._id, args.fpid, bid.maxBid, now);
+    await assertBidFits(ctx, season, args.teamId, ownTeam, cycle, args.fpid, bid.maxBid, {}, now);
     await ctx.db.patch(bid._id, { waiverAppliedAt: now, updatedAt: now });
     const rules = await readBidRules(ctx, args.seasonId);
     const ranked = await recomputeAuctionState(ctx, cycle, args.fpid, rules, now);

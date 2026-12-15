@@ -173,14 +173,20 @@ describe("closeCycle", () => {
     expect((await a.ledger("A")).concat(await a.ledger("B"))).toEqual([]);
   });
 
-  it("a winner's drop leaves the drop list when the cycle closes", async () => {
+  it("a winner's drop leaves the team's other bids' lists when the cycle closes", async () => {
     const a = await setupAuction({ weeklyMinutes: 60 });
     await a.fillRoster("A", [901, 902]);
     await a.setDropList("A", [901, 902]);
     await a.bid("A", 1, 20);
+    const daily = await a.openDailyCycle([3], 120);
+    await a.bid("A", 3, 5);
     await a.advance(HOUR);
-    expect(await a.storedDropList("A")).toEqual([902]);
-    expect(await a.myDropList("A")).toMatchObject({ drops: 1, winningBids: 0 });
+    expect(await a.state(1)).toMatchObject({ resolvedDropFpid: 901 });
+    expect(await a.bidDrops("A", 3)).toEqual([902]);
+    expect(await a.myDropList("A")).toMatchObject({
+      winningBids: 1,
+      bids: [{ cycleId: daily, fpid: 3, dropFpids: [902], plannedDrop: { dropFpid: 902 } }],
+    });
   });
 });
 
