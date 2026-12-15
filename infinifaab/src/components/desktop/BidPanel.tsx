@@ -78,7 +78,10 @@ export function BidPanel({
           </Stack>
           <CloseButton aria-label="Close bid panel" onClick={sheet.onClose} />
         </Group>
-        <BidSheetBody {...sheet} />
+        {/* Keyed by player: unlike the pop-up, the panel stays mounted while
+            another row is clicked, so a fresh sheet per player keeps a bid
+            still in flight for the last one from finishing on this one. */}
+        <BidSheetBody key={sheet.target?.fpid} {...sheet} />
       </Stack>
     </Card>
   );
