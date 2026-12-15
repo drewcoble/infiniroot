@@ -111,20 +111,42 @@ function Fact({ label, value }: { label: string; value: string }) {
 // Secrecy: for a team the caller only bids as (the commissioner), the sheet
 // never shows that team's max, drop lists or other bids. A new bid still
 // gets a list; a raise keeps the one it has.
-export function BidModal({
+//
+// BidModal hosts it in a pop-up (phones and narrower desktop windows); on
+// a wide desktop window the Players tab docks the same sheet beside the
+// list instead (story 103's BidPanel), so the two never drift apart.
+export function BidModal(props: BidModalProps) {
+  const isMobile = useMediaQuery("(max-width: 48em)");
+  return (
+    <Modal
+      opened={props.target !== null}
+      onClose={props.onClose}
+      title={props.target ? `Bid on ${props.target.name}` : ""}
+      size="lg"
+      fullScreen={isMobile === true}
+    >
+      <BidSheetBody {...props} />
+    </Modal>
+  );
+}
+
+export type BidSheetBodyProps = BidModalProps;
+
+// The sheet itself, with no frame around it. Every draft (amount, drop
+// list, step) resets when `target` changes.
+export function BidSheetBody({
   seasonId,
   target,
   onClose,
   teams,
   minIncrement,
   antiSnipeMinutes,
-}: BidModalProps) {
+}: BidSheetBodyProps) {
   const placeBid = usePlaceBid();
   const cancelBid = useCancelBid();
   const applyWaiver = useApplyWaiver();
   const matchAndApplyWaiver = useMatchAndApplyWaiver();
   const setBidDropList = useSetBidDropList();
-  const isMobile = useMediaQuery("(max-width: 48em)");
 
   const [step, setStep] = useState<Step>("bid");
   const [bidTeamId, setBidTeamId] = useState<string | null>(null);
@@ -595,18 +617,10 @@ export function BidModal({
   }
 
   return (
-    <Modal
-      opened={target !== null}
-      onClose={onClose}
-      title={target ? `Bid on ${target.name}` : ""}
-      size="lg"
-      fullScreen={isMobile === true}
-    >
-      <Stack gap="sm">
-        {body}
-        {errorAlert}
-      </Stack>
-    </Modal>
+    <Stack gap="sm">
+      {body}
+      {errorAlert}
+    </Stack>
   );
 }
 
