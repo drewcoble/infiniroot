@@ -1,65 +1,120 @@
 import { v } from "convex/values";
-import { mutation, query } from "../../_generated/server";
+import { internalMutation, mutation, query } from "../../_generated/server";
 import type { QueryCtx } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { requireSeasonParticipant } from "../../lib/access";
 import {
-  dropCount,
-  effectiveDropOrder,
+  bidDropList,
+  checkDrops,
+  leadingPriority,
   listLeadingTeamBids,
   listOpenTeamBids,
   loadDropContext,
+  newBidPriority,
+  planTeamDrops,
   revalidateTeamDrops,
+  usableDrops,
+  type CheckBid,
+  type DropContext,
+  type OpenTeamBid,
 } from "../../lib/dropList";
+import { resolveOpenCycleForFpid } from "./cycleScope";
 
-// The bid sheet's drop list (Shortcut #93 - the rules are in
-// lib/dropList.ts). Secret, like a max bid: every function here works only
-// for the team's own managers.
+// The bid sheet's drop lists (Shortcut #93, per bid since #301 - the rules
+// are in lib/dropList.ts). Secret, like a max bid: every function here
+// works only for the team's own managers. Placing a bid with its list, and
+// with players added to the team's other bids in the same call, is
+// bids.ts's placeBid.
 
 // Only the team's own managers - for the commissioner, just their own team
 // (displayTeamIds), even though they may bid as any team.
-async function requireOwnTeam(
+export async function requireOwnTeam(
   ctx: QueryCtx,
   seasonId: Id<"seasons">,
   teamId: Id<"seasonTeams">,
 ): Promise<Doc<"seasons">> {
   const { season, displayTeamIds } = await requireSeasonParticipant(ctx, seasonId);
   if (!displayTeamIds.includes(teamId)) {
-    throw new Error("Only this team's managers can see or change its drop list.");
+    throw new Error("Only this team's managers can see or change its drop lists.");
   }
   return season;
+}
+
+// A drop list sent by a client: rostered players, each once. IR/taxi
+// players may be listed (they just don't open an active spot).
+export function assertValidDropList(fpids: readonly number[], context: DropContext): void {
+  if (new Set(fpids).size !== fpids.length) {
+    throw new Error("A player can only be on a bid's drop list once.");
+  }
+  if (fpids.some((fpid) => !context.rosterFpids.has(fpid))) {
+    throw new Error("Only players on your roster can go on a drop list.");
+  }
+}
+
+export async function playerNames(ctx: QueryCtx, fpids: Iterable<number>): Promise<Map<number, string>> {
+  const unique = [...new Set(fpids)];
+  const players = await Promise.all(
+    unique.map((fpid) =>
+      ctx.db
+        .query("players")
+        .withIndex("by_fpid", (q) => q.eq("fpid", fpid))
+        .first(),
+    ),
+  );
+  return new Map(unique.map((fpid, index) => [fpid, players[index]?.name ?? `Player #${fpid}`]));
+}
+
+// For each player on `list`, the team's other open bids (by player bid on)
+// that also list that player - the bid sheet's "Also on your ... bid" callout.
+function sharedWith(
+  list: readonly number[],
+  others: ReadonlyArray<{ fpid: number; list: readonly number[] }>,
+): Array<{ fpid: number; alsoOnBids: number[] }> {
+  return list.map((fpid) => ({
+    fpid,
+    alsoOnBids: others.filter((other) => other.list.includes(fpid)).map((other) => other.fpid),
+  }));
 }
 
 export interface DropListPlayer {
   fpid: number;
   name: string;
   position: string | null;
-  // In an IR/taxi spot: can stay listed, but dropping him doesn't open an
-  // active spot, so he doesn't count as a drop.
+  // In an IR/taxi spot: can stay listed, but dropping them doesn't open an
+  // active spot, so that player doesn't count as a drop.
   reserve: boolean;
-  listed: boolean;
+}
+
+export interface MyBidDrops {
+  cycleId: Id<"faAuctionCycles">;
+  fpid: number;
+  // This bid's own list, first choice first (rostered players only).
+  dropFpids: number[];
+  // For each listed player, the team's other open bids that list that player too.
+  shared: Array<{ fpid: number; alsoOnBids: number[] }>;
+  leading: boolean;
+  shortDrop: boolean;
+  // Leading bids only: what closing every run now would do - the player
+  // it would drop, an open spot, or null when the win would fail. The Bids
+  // tab's "if bidding closed now" plan.
+  plannedDrop: { openSpot: true } | { dropFpid: number } | null;
 }
 
 export interface MyDropList {
   teamId: Id<"seasonTeams">;
   teamName: string;
-  // Listed players first, in list order, then the rest of the roster.
   roster: DropListPlayer[];
   openSpots: number;
-  drops: number;
   winningBids: number;
-  bids: Array<{
-    cycleId: Id<"faAuctionCycles">;
-    fpid: number;
-    // Every listed active player, this bid's first choice first.
-    dropOrder: number[];
-    leading: boolean;
-    shortDrop: boolean;
-  }>;
+  // Different drops the winning bids need (bids minus open spots), and the
+  // different usable players their lists hold together.
+  needed: number;
+  have: number;
+  bids: MyBidDrops[];
 }
 
-// The signed-in manager's own drop list(s) and each of their open bids'
-// drop order - for the bid sheet. Never another team's (see requireOwnTeam).
+// The signed-in manager's own bids' drop lists, for the bid sheet and the
+// Bids tab. Never another team's (displayTeamIds).
 export const getMyDropList = query({
   args: { seasonId: v.id("seasons") },
   handler: async (ctx, args): Promise<MyDropList[]> => {
@@ -69,30 +124,36 @@ export const getMyDropList = query({
     for (const teamId of displayTeamIds) {
       const team = await ctx.db.get(teamId);
       if (!team) continue;
-      const [context, openBids, roster] = await Promise.all([
-        loadDropContext(ctx, season, teamId, now),
+      const [openBids, roster] = await Promise.all([
         listOpenTeamBids(ctx, args.seasonId, teamId),
         ctx.db
           .query("rosterPlayers")
           .withIndex("by_team", (q) => q.eq("teamId", teamId))
           .collect(),
       ]);
-      const leading = await listLeadingTeamBids(ctx, args.seasonId, teamId, openBids);
-      const leadingIds = new Set(leading.map((row) => row.bid._id));
-
-      const listed =
-        context.storedList?.fpids.filter((fpid) => context.rosterFpids.has(fpid)) ?? [];
-      const listedSet = new Set(listed);
-      const reserveSet = new Set(roster.filter((row) => row.reserve).map((row) => row.fpid));
-      const ordered = [
-        ...listed,
-        ...roster.map((row) => row.fpid).filter((fpid) => !listedSet.has(fpid)),
-      ];
+      const [context, leading] = await Promise.all([
+        loadDropContext(
+          ctx,
+          season,
+          teamId,
+          now,
+          openBids.map((row) => row.bid),
+        ),
+        listLeadingTeamBids(ctx, args.seasonId, teamId, openBids),
+      ]);
+      const lists = new Map(openBids.map(({ bid }) => [bid._id, bidDropList(bid, context)]));
+      const winning: CheckBid<Id<"faAuctionBids">>[] = leading.map((row) => ({
+        key: row.bid._id,
+        priority: leadingPriority(row),
+        list: lists.get(row.bid._id)!,
+      }));
+      const check = checkDrops(winning, context);
+      const plan = planTeamDrops(winning, context);
       const players = await Promise.all(
-        ordered.map((fpid) =>
+        roster.map((row) =>
           ctx.db
             .query("players")
-            .withIndex("by_fpid", (q) => q.eq("fpid", fpid))
+            .withIndex("by_fpid", (q) => q.eq("fpid", row.fpid))
             .first(),
         ),
       );
@@ -100,107 +161,294 @@ export const getMyDropList = query({
       result.push({
         teamId,
         teamName: team.name,
-        roster: ordered.map((fpid, index) => ({
-          fpid,
-          name: players[index]?.name ?? `Player #${fpid}`,
+        roster: roster.map((row, index) => ({
+          fpid: row.fpid,
+          name: players[index]?.name ?? `Player #${row.fpid}`,
           position: players[index]?.position ?? null,
-          reserve: reserveSet.has(fpid),
-          listed: listedSet.has(fpid),
+          reserve: row.reserve ?? false,
         })),
         openSpots: context.openSpots,
-        drops: dropCount(context),
         winningBids: leading.length,
-        bids: openBids.map(({ bid, cycle }) => ({
-          cycleId: cycle._id,
-          fpid: bid.fpid,
-          dropOrder: effectiveDropOrder(bid.dropOrder, context.listFpids),
-          leading: leadingIds.has(bid._id),
-          shortDrop: bid.shortDropAt !== undefined,
-        })),
+        needed: check.needed,
+        have: check.have,
+        bids: openBids.map(({ bid, cycle }) => {
+          const list = lists.get(bid._id)!;
+          const others = openBids
+            .filter((other) => other.bid._id !== bid._id)
+            .map((other) => ({ fpid: other.bid.fpid, list: lists.get(other.bid._id)! }));
+          return {
+            cycleId: cycle._id,
+            fpid: bid.fpid,
+            dropFpids: list,
+            shared: sharedWith(list, others),
+            leading: plan.has(bid._id),
+            shortDrop: bid.shortDropAt !== undefined,
+            plannedDrop: plan.get(bid._id) ?? null,
+          };
+        }),
       });
     }
     return result;
   },
 });
 
-// Saves the team's drop list (fpids first choice first) - adding, removing
-// or reordering. While the team is winning bids, it can't remove players
-// if that leaves fewer drops than winning bids (the count is locked, not
-// one player per bid); being outbid frees that drop. Adding a drop clears
-// any short-a-drop flags right away.
-export const setDropList = mutation({
-  args: { seasonId: v.id("seasons"), teamId: v.id("seasonTeams"), fpids: v.array(v.number()) },
-  handler: async (ctx, args): Promise<void> => {
-    const season = await requireOwnTeam(ctx, args.seasonId, args.teamId);
-    if (new Set(args.fpids).size !== args.fpids.length) {
-      throw new Error("A player can only be on your drop list once.");
-    }
-    const now = Date.now();
-    const context = await loadDropContext(ctx, season, args.teamId, now);
-    if (args.fpids.some((fpid) => !context.rosterFpids.has(fpid))) {
-      throw new Error("Only players on your roster can go on your drop list.");
-    }
+export interface BidDropPreview {
+  // The bid can be placed as is: every bid you're winning plus this one
+  // gets a different drop.
+  ok: boolean;
+  // This bid itself needs another player on its list.
+  thisBidShort: boolean;
+  // Your winning bids this bid would leave without a drop - the reconcile
+  // step's list ("Add a player" on each).
+  shortBids: Array<{ cycleId: Id<"faAuctionCycles">; fpid: number; playerName: string }>;
+  // Different drops needed for your winning bids plus this one, and the
+  // different usable players their lists hold.
+  needed: number;
+  have: number;
+  // For each player on this bid's list, your other open bids that list that player.
+  shared: Array<{ fpid: number; alsoOnBids: Array<{ fpid: number; playerName: string }> }>;
+}
 
-    const roster = await ctx.db
-      .query("rosterPlayers")
-      .withIndex("by_team", (q) => q.eq("teamId", args.teamId))
-      .collect();
-    const active = new Set(roster.filter((row) => !row.reserve).map((row) => row.fpid));
-    const dropsAfter = context.openSpots + args.fpids.filter((fpid) => active.has(fpid)).length;
-    if (dropsAfter < dropCount(context)) {
-      const winning = (await listLeadingTeamBids(ctx, args.seasonId, args.teamId)).length;
-      if (dropsAfter < winning) {
-        const bids = winning === 1 ? "1 bid" : `${winning} bids`;
-        const drops = winning === 1 ? "1 drop" : `${winning} drops`;
-        throw new Error(
-          `You're winning ${bids}, so you need at least ${drops}. Add another player before removing this one.`,
-        );
-      }
-    }
+export interface DraftDrops {
+  // The bid being placed and its list - absent keeps the list an existing
+  // bid already has (none for a new bid).
+  fpid: number;
+  maxBid: number;
+  dropFpids?: number[] | undefined;
+  // Players being added to the team's other bids in the same call.
+  addDrops?: Array<{ fpid: number; fpids: number[] }> | undefined;
+}
 
-    if (context.storedList) {
-      await ctx.db.patch(context.storedList._id, { fpids: args.fpids, updatedAt: now });
-    } else {
-      await ctx.db.insert("faAuctionDropLists", {
-        seasonId: args.seasonId,
-        teamId: args.teamId,
-        fpids: args.fpids,
-        updatedAt: now,
-      });
-    }
-    await revalidateTeamDrops(ctx, season, args.teamId, now);
-  },
-});
+export interface DraftCheck {
+  check: ReturnType<typeof checkDrops<string>>;
+  thisKey: string;
+  // The list the bid being placed ends up with.
+  thisList: number[];
+  // The team's open bids, keyed by player bid on, with their lists after
+  // the additions.
+  lists: Map<number, number[]>;
+  openBids: OpenTeamBid[];
+  leading: OpenTeamBid[];
+  context: DropContext;
+}
 
-// Reorders the drop list for one bid, any time while its run is open - so
-// the same preferred drop can be first for two bids in case only one wins.
-// `order` is listed players, first choice first; any left out keep their
-// list order after them.
-export const setBidDropOrder = mutation({
+const THIS_BID = "this";
+
+// The check behind placeBid and the preview: the team's winning bids (this
+// auction left out) plus the bid being placed, each with its list after
+// `draft`'s additions, in priority order.
+export async function checkDraftDrops(
+  ctx: QueryCtx,
+  season: Doc<"seasons">,
+  teamId: Id<"seasonTeams">,
+  cycle: Doc<"faAuctionCycles">,
+  draft: DraftDrops,
+  now: number,
+): Promise<DraftCheck> {
+  const openBids = await listOpenTeamBids(ctx, season._id, teamId);
+  const [context, leadingAll, state] = await Promise.all([
+    loadDropContext(
+      ctx,
+      season,
+      teamId,
+      now,
+      openBids.map((row) => row.bid),
+    ),
+    listLeadingTeamBids(ctx, season._id, teamId, openBids),
+    ctx.db
+      .query("faAuctionState")
+      .withIndex("by_cycle_fpid", (q) => q.eq("cycleId", cycle._id).eq("fpid", draft.fpid))
+      .unique(),
+  ]);
+  if (draft.dropFpids !== undefined) assertValidDropList(draft.dropFpids, context);
+
+  const lists = new Map<number, number[]>();
+  for (const { bid } of openBids) lists.set(bid.fpid, bidDropList(bid, context));
+  for (const addition of draft.addDrops ?? []) {
+    const current = lists.get(addition.fpid);
+    if (current === undefined || addition.fpid === draft.fpid) {
+      throw new Error("You can only add players to your other open bids.");
+    }
+    assertValidDropList(addition.fpids, context);
+    lists.set(addition.fpid, [...new Set([...current, ...addition.fpids])]);
+  }
+  const thisList = draft.dropFpids ?? lists.get(draft.fpid) ?? [];
+  lists.set(draft.fpid, thisList);
+
+  const leading = leadingAll.filter(
+    ({ bid }) => !(bid.cycleId === cycle._id && bid.fpid === draft.fpid),
+  );
+  const bids: CheckBid<string>[] = [
+    ...leading.map((row) => ({
+      key: row.bid._id as string,
+      priority: leadingPriority(row),
+      list: lists.get(row.bid.fpid)!,
+    })),
+    {
+      key: THIS_BID,
+      priority: newBidPriority(cycle, draft.fpid, draft.maxBid, state, teamId),
+      list: thisList,
+    },
+  ];
+  return {
+    check: checkDrops(bids, context),
+    thisKey: THIS_BID,
+    thisList,
+    lists,
+    openBids,
+    leading,
+    context,
+  };
+}
+
+// The bid sheet's live check for a bid you're about to place (nothing is
+// saved): whether it can go in, the callout for each player you listed,
+// and - for the reconcile step - your winning bids it would leave without a
+// drop.
+export const previewBidDrops = query({
   args: {
     seasonId: v.id("seasons"),
     teamId: v.id("seasonTeams"),
     fpid: v.number(),
-    order: v.array(v.number()),
+    maxBid: v.number(),
+    dropFpids: v.array(v.number()),
+    addDrops: v.optional(v.array(v.object({ fpid: v.number(), fpids: v.array(v.number()) }))),
+  },
+  handler: async (ctx, args): Promise<BidDropPreview | null> => {
+    const season = await requireOwnTeam(ctx, args.seasonId, args.teamId);
+    const now = Date.now();
+    const cycle = await resolveOpenCycleForFpid(ctx, season, args.fpid);
+    if (!cycle || cycle.closesAt <= now) return null;
+    const draft = await checkDraftDrops(ctx, season, args.teamId, cycle, args, now);
+    const shortIds = new Set(draft.check.short);
+    const shortBids = draft.leading.filter(({ bid }) => shortIds.has(bid._id));
+    const others = draft.openBids
+      .filter(({ bid }) => bid.fpid !== args.fpid)
+      .map(({ bid }) => ({ fpid: bid.fpid, list: draft.lists.get(bid.fpid)! }));
+    const shared = sharedWith(args.dropFpids, others);
+    const names = await playerNames(ctx, [
+      ...shortBids.map(({ bid }) => bid.fpid),
+      ...shared.flatMap((row) => row.alsoOnBids),
+    ]);
+    return {
+      ok: draft.check.short.length === 0,
+      thisBidShort: shortIds.has(draft.thisKey),
+      shortBids: shortBids.map(({ bid, cycle: bidCycle }) => ({
+        cycleId: bidCycle._id,
+        fpid: bid.fpid,
+        playerName: names.get(bid.fpid)!,
+      })),
+      needed: draft.check.needed,
+      have: draft.check.have,
+      shared: shared.map((row) => ({
+        fpid: row.fpid,
+        alsoOnBids: row.alsoOnBids.map((fpid) => ({ fpid, playerName: names.get(fpid)! })),
+      })),
+    };
+  },
+});
+
+// Saves one open bid's drop list (fpids first choice first) - adding,
+// removing or reordering, any time while its run is open. Removing players
+// is refused only when it would leave a bid you're winning without a drop,
+// and the error names that bid; being outbid frees a player for your other
+// bids. Adding a drop clears short-a-drop flags right away.
+export const setBidDropList = mutation({
+  args: {
+    seasonId: v.id("seasons"),
+    teamId: v.id("seasonTeams"),
+    fpid: v.number(),
+    fpids: v.array(v.number()),
   },
   handler: async (ctx, args): Promise<number[]> => {
     const season = await requireOwnTeam(ctx, args.seasonId, args.teamId);
     const now = Date.now();
-    const found = (await listOpenTeamBids(ctx, args.seasonId, args.teamId)).find(
+    const openBids = await listOpenTeamBids(ctx, args.seasonId, args.teamId);
+    const found = openBids.find(
       ({ bid, cycle }) => bid.fpid === args.fpid && cycle.closesAt > now,
     );
     if (!found) {
       throw new Error("You don't have an open bid on this player.");
     }
-    if (new Set(args.order).size !== args.order.length) {
-      throw new Error("A player can only appear once in a drop order.");
+    const [context, leading] = await Promise.all([
+      loadDropContext(
+        ctx,
+        season,
+        args.teamId,
+        now,
+        openBids.map((row) => row.bid),
+      ),
+      listLeadingTeamBids(ctx, args.seasonId, args.teamId, openBids),
+    ]);
+    assertValidDropList(args.fpids, context);
+
+    const winning = (list: (row: (typeof leading)[number]) => number[]) =>
+      leading.map((row) => ({
+        key: row.bid._id,
+        priority: leadingPriority(row),
+        list: list(row),
+      }));
+    const before = checkDrops(
+      winning((row) => bidDropList(row.bid, context)),
+      context,
+    );
+    const after = checkDrops(
+      winning((row) => (row.bid._id === found.bid._id ? args.fpids : bidDropList(row.bid, context))),
+      context,
+    );
+    const wasShort = new Set(before.short);
+    const newlyShort = after.short.filter((id) => !wasShort.has(id));
+    if (newlyShort.length > 0) {
+      const fpids = newlyShort.map((id) => leading.find((row) => row.bid._id === id)!.bid.fpid);
+      const names = await playerNames(ctx, fpids);
+      const list = fpids.map((fpid) => names.get(fpid)!).join(" and ");
+      throw new Error(
+        `That would leave your winning bid on ${list} without a drop. Add another player before removing this one.`,
+      );
     }
-    const context = await loadDropContext(ctx, season, args.teamId, now);
-    const listed = new Set(context.storedList?.fpids ?? []);
-    if (args.order.some((fpid) => !listed.has(fpid))) {
-      throw new Error("Only players on your drop list can be ordered for a bid.");
+
+    await ctx.db.patch(found.bid._id, { dropFpids: args.fpids });
+    await revalidateTeamDrops(ctx, season, args.teamId, now);
+    return usableDrops(args.fpids, context);
+  },
+});
+
+// One-off migration for story 301: every open bid from before then gets
+// its current effective order of the old team list as its own list. Run
+// once via `npx convex run infinileague/auction/dropList:backfillBidDropLists`
+// after deploying; until it runs, those bids read the old list
+// (lib/dropList.ts's bidDropList), so nothing breaks in between. Safe to
+// re-run - a no-op once every open bid has a list.
+export const backfillBidDropLists = internalMutation({
+  args: {},
+  handler: async (ctx): Promise<{ patched: number }> => {
+    const openCycles = (await ctx.db.query("faAuctionCycles").collect()).filter(
+      (cycle) => cycle.status === "open",
+    );
+    let patched = 0;
+    for (const cycle of openCycles) {
+      const season = await ctx.db.get(cycle.seasonId);
+      if (!season) continue;
+      const bids = await ctx.db
+        .query("faAuctionBids")
+        .withIndex("by_cycle_team", (q) => q.eq("cycleId", cycle._id))
+        .collect();
+      const contexts = new Map<Id<"seasonTeams">, DropContext>();
+      for (const bid of bids) {
+        if (bid.dropFpids !== undefined) continue;
+        let context = contexts.get(bid.teamId);
+        if (!context) {
+          context = await loadDropContext(ctx, season, bid.teamId, Date.now(), [bid]);
+          contexts.set(bid.teamId, context);
+        }
+        // The order it resolved in before: its saved order, then the rest
+        // of the list, active players only.
+        await ctx.db.patch(bid._id, {
+          dropFpids: usableDrops(bidDropList(bid, context), context),
+        });
+        patched++;
+      }
     }
-    await ctx.db.patch(found.bid._id, { dropOrder: args.order });
-    return effectiveDropOrder(args.order, context.listFpids);
+    return { patched };
   },
 });

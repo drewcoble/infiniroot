@@ -152,8 +152,9 @@ async function carryFailedWins(
 // cycle actually closed, that player's result is voided (resolvedAt set,
 // resolvedWinnerTeamId left absent) instead of declaring a false winner.
 // Each win also takes its drop (dropList.ts's createDropResolver): an open
-// spot, else the first player in the bid's own drop order still on the team
-// and not used by an earlier win. A win with no drop left fails - no one
+// spot, else the highest player on the bid's own list that still leaves a
+// drop for each of the team's other winning bids (later wins in this run and
+// bids in runs still open). A win with no drop left fails - no one
 // gets the player, no FAAB is charged, second place is never awarded it -
 // and the player moves to the next run (carryFailedWins).
 // A platform-linked league whose sync right before close didn't work (see
@@ -200,7 +201,7 @@ export async function closeCycleHandler(
   }
   const faabMode = await readFaabMode(ctx, season._id);
   const checkMoves = supportsMoveChecks(season);
-  const drops = createDropResolver(ctx, season, now);
+  const drops = createDropResolver(ctx, season, cycleId, now);
   const failed: Array<{ fpid: number; teamId: Id<"seasonTeams"> }> = [];
   const playerName = async (fpid: number) =>
     (
@@ -247,6 +248,8 @@ export async function closeCycleHandler(
     // earlier in this run may have moved two applied waivers' spots.
     const ranked = rankBids(bidsByFpid.get(state.fpid) ?? [], positions);
     const winner = ranked.sorted[0];
+    // Settled either way below: whoever led it stops holding a drop for it.
+    drops.done(state.fpid);
 
     const drop = stillEligible && winner ? await drops.resolve(winner) : null;
     if (stillEligible && winner && !drop) {

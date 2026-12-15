@@ -1662,15 +1662,21 @@ export default defineSchema({
     // leading, which frees the team's one waiver (one winning auction at a
     // time, across every open run) for another player.
     waiverAppliedAt: v.optional(v.number()),
-    // This bid's own order of the team's drop list (faAuctionDropLists),
-    // fpids first choice first. Absent = the list's own order. Players
-    // since taken off the list are skipped and players added since go at
-    // the end (dropList.ts's effectiveDropOrder). Private like maxBid.
+    // This bid's own drop list (story 301): fpids of the team's rostered
+    // players, first choice first. A player can be on any number of bids'
+    // lists, as long as the team's winning bids can each get a different
+    // one (lib/dropList.ts). Private like maxBid. Absent only on bids from
+    // before story 301, which read their order of the old team list until
+    // backfillBidDropLists has run.
+    dropFpids: v.optional(v.array(v.number())),
+    // Before story 301: this bid's order of the team's list
+    // (faAuctionDropLists). Read only for bids with no dropFpids; remove
+    // once every deployment has run backfillBidDropLists.
     dropOrder: v.optional(v.array(v.number())),
-    // Set while this bid leads but the team is short a drop for it
-    // (dropList.ts's revalidateTeamDrops). The bid stays in place, keeps
-    // leading and keeps its max held against the team's FAAB; the win
-    // fails at close if it isn't fixed.
+    // Set while this bid leads but the assignment of drops leaves it
+    // without one (dropList.ts's revalidateTeamDrops). The bid stays in
+    // place, keeps leading and keeps its max held against the team's FAAB;
+    // the win fails at close if it isn't fixed.
     shortDropAt: v.optional(v.number()),
   })
     .index("by_cycle_fpid_team", ["cycleId", "fpid", "teamId"])
@@ -1740,13 +1746,10 @@ export default defineSchema({
     // run (story 238). A handful of rows per player.
     .index("by_season_fpid", ["seasonId", "fpid"]),
 
-  // One team's ordered drop list, shared across every open run (weekly,
-  // daily, manual) the same way the FAAB cap is: fpids of its own rostered
-  // players, first choice first. Each bid can keep its own order of it
-  // (faAuctionBids.dropOrder). Secret, like a max bid: only the team's own
-  // managers ever read it while a run is open - never another team, never
-  // the commissioner (dropList.ts). Pruned to the roster on every sync; a
-  // win's drop leaves the list at close.
+  // Before story 301: one team's ordered drop list, shared by every bid.
+  // Bids now keep their own list (faAuctionBids.dropFpids); this is read
+  // only for bids from before then, until backfillBidDropLists has run,
+  // and can be removed after that. Secret like a max bid.
   faAuctionDropLists: defineTable({
     seasonId: v.id("seasons"),
     teamId: v.id("seasonTeams"),

@@ -135,6 +135,7 @@ import type * as lib_auctionClose from "../lib/auctionClose.js";
 import type * as lib_auctionCorrections from "../lib/auctionCorrections.js";
 import type * as lib_dataFetch from "../lib/dataFetch.js";
 import type * as lib_dropList from "../lib/dropList.js";
+import type * as lib_dropMatching from "../lib/dropMatching.js";
 import type * as lib_dstScoring from "../lib/dstScoring.js";
 import type * as lib_email from "../lib/email.js";
 import type * as lib_entitlements from "../lib/entitlements.js";
@@ -340,6 +341,7 @@ declare const fullApi: ApiFromModules<{
   "lib/auctionCorrections": typeof lib_auctionCorrections;
   "lib/dataFetch": typeof lib_dataFetch;
   "lib/dropList": typeof lib_dropList;
+  "lib/dropMatching": typeof lib_dropMatching;
   "lib/dstScoring": typeof lib_dstScoring;
   "lib/email": typeof lib_email;
   "lib/entitlements": typeof lib_entitlements;

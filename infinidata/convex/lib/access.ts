@@ -235,15 +235,22 @@ export async function requireTeamAccess(
   ctx: QueryCtx | MutationCtx,
   seasonId: Id<"seasons">,
   teamId: Id<"seasonTeams">,
-): Promise<{ season: Doc<"seasons">; league: Doc<"leagues"> }> {
-  const { season, league, teamIds } = await requireSeasonParticipant(
+): Promise<{
+  season: Doc<"seasons">;
+  league: Doc<"leagues">;
+  // The caller manages this team themselves (displayTeamIds), rather than
+  // acting for it as the commissioner - only they may see its secrets, like
+  // its drop lists.
+  ownTeam: boolean;
+}> {
+  const { season, league, teamIds, displayTeamIds } = await requireSeasonParticipant(
     ctx,
     seasonId,
   );
   if (!teamIds.includes(teamId)) {
     throw new Error("Not authorized to act for this team.");
   }
-  return { season, league };
+  return { season, league, ownTeam: displayTeamIds.includes(teamId) };
 }
 
 // infiniyoffs' access boundary - read-only, league-wide. The commissioner
