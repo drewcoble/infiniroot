@@ -116,6 +116,22 @@ export function platformReadState(
   return checking ? "reading" : "notRead";
 }
 
+// Whether a screen that reads the platform counts as reading: a read is on
+// its way, the read on open hasn't started or come back yet, or a read went
+// through but its readings haven't reached the screen (a Convex action
+// comes back before the queries it changed do).
+export function platformReadPending(read: {
+  inFlight: boolean;
+  readOnOpen: boolean;
+  openReadDone: boolean;
+  readOk: boolean;
+  readAt: number | null | undefined;
+}): boolean {
+  if (read.inFlight) return true;
+  if (read.readOnOpen && !read.openReadDone) return true;
+  return read.readOk && read.readAt === null;
+}
+
 export interface PlatformSettingSummaryInput {
   key: string;
   label: string;

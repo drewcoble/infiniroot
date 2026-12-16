@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { GenericId as Id } from "convex/values";
 import { getErrorMessage } from "@shared/errors";
 import { useRecheckPlatformSettings } from "@shared-core/useCommissionerSetup";
+import { platformReadPending } from "../../lib/setup";
 
 export interface PlatformRead {
   // A read is on its way.
@@ -19,11 +20,14 @@ export interface PlatformRead {
 // the scheduled syncs, which only cover leagues whose auction is on, so
 // without this its readings stay empty and every setting shows as "check
 // by hand". The settings check (useWaiverSettingsCheck) updates on its own
-// once the read is stored.
+// once the read is stored. readAt is that check's readAt: a Convex action
+// comes back before the queries it changed do, so a first read counts as
+// on its way until its readings show up.
 export function usePlatformRead(
   seasonId: Id<"seasons">,
   platform: string | null,
   readOnOpen: boolean,
+  readAt: number | null | undefined,
 ): PlatformRead {
   const recheck = useRecheckPlatformSettings();
   const [checking, setChecking] = useState(false);
@@ -32,9 +36,11 @@ export function usePlatformRead(
   // Until the read on open is back, the screen counts as reading, also on
   // the first paint before the effect below starts it.
   const [openReadDone, setOpenReadDone] = useState(false);
-  // One read on open per screen, also when React runs effects twice in
-  // development.
-  const readOnce = useRef(false);
+  // A read went through on this screen.
+  const [readOk, setReadOk] = useState(false);
+  // One read on open per screen and league, also when React runs effects
+  // twice in development.
+  const readOnOpenFor = useRef<Id<"seasons"> | null>(null);
 
   const read = useCallback(async (): Promise<boolean> => {
     setChecking(true);
@@ -42,6 +48,7 @@ export function usePlatformRead(
     try {
       const result = await recheck({ seasonId });
       setCheckedAt(result.checkedAt);
+      setReadOk(true);
       return true;
     } catch (err) {
       setError(
@@ -59,10 +66,23 @@ export function usePlatformRead(
   }, [recheck, seasonId, platform]);
 
   useEffect(() => {
-    if (!readOnOpen || readOnce.current) return;
-    readOnce.current = true;
+    if (!readOnOpen || readOnOpenFor.current === seasonId) return;
+    readOnOpenFor.current = seasonId;
     void read().finally(() => setOpenReadDone(true));
-  }, [readOnOpen, read]);
+  }, [readOnOpen, read, seasonId]);
 
-  return { checking: checking || (readOnOpen && !openReadDone), checkedAt, error, read };
+  return {
+    // A read that went through always stores the league's readings
+    // (settingsCheck.ts's recordWaiverReadings), so this can't stay on.
+    checking: platformReadPending({
+      inFlight: checking,
+      readOnOpen,
+      openReadDone,
+      readOk,
+      readAt,
+    }),
+    checkedAt,
+    error,
+    read,
+  };
 }

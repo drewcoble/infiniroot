@@ -211,7 +211,13 @@ function SetupPage() {
       .length ?? 0;
   const summaries: Partial<Record<number, string>> = {
     1: `${platform} · ${state.teamCount} teams`,
-    2: check ? (toChange > 0 ? `${toChange} to change` : "Lined up") : undefined,
+    // Nothing read yet means nothing known, not lined up (story 307).
+    2:
+      check && check.readAt !== null
+        ? toChange > 0
+          ? `${toChange} to change`
+          : "Lined up"
+        : undefined,
     3: `${weekdayName(settings.closeWeekday)} ${formatCloseTime(settings.closeHour, settings.closeMinute)} ET`,
     4: state.faabBudget !== null ? `$${state.faabBudget} per team` : undefined,
     5: invites ? `${invites.filter(inviteJoined).length} of ${invites.length} joined` : undefined,

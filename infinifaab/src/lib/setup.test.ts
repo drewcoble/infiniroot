@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  platformReadPending,
   platformReadState,
   reviewSettingsSummary,
   setupGuideStatusText,
@@ -110,4 +111,21 @@ test("Settings card claims a match only after a read", () => {
   assert.equal(setupGuideStatusText("Yahoo", "reading"), "Reading your settings on Yahoo…");
   assert.match(setupGuideStatusText("Yahoo", "notRead"), /hasn't read your settings on Yahoo yet/);
   assert.equal(setupGuideStatusText(null, "none"), "Go back through the league's setup any time.");
+});
+
+test("a first read counts as on its way until its readings show up", () => {
+  const base = { inFlight: false, readOnOpen: true, openReadDone: true, readOk: false };
+  // Before the effect starts the read on open.
+  assert.equal(platformReadPending({ ...base, openReadDone: false, readAt: null }), true);
+  assert.equal(platformReadPending({ ...base, inFlight: true, readAt: null }), true);
+  // The action came back, the check query hasn't caught up yet.
+  assert.equal(platformReadPending({ ...base, readOk: true, readAt: null }), true);
+  assert.equal(platformReadPending({ ...base, readOk: true, readAt: 5 }), false);
+  // A failed read: nothing on its way, so "not read yet" can show.
+  assert.equal(platformReadPending({ ...base, readAt: null }), false);
+  // No read on open, check still loading.
+  assert.equal(
+    platformReadPending({ ...base, readOnOpen: false, openReadDone: false, readAt: undefined }),
+    false,
+  );
 });

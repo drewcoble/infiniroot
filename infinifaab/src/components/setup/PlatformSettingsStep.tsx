@@ -47,7 +47,12 @@ export function PlatformSettingsStep({
   nav: SetupNav;
 }) {
   const check = useWaiverSettingsCheck(seasonId, true);
-  const platformRead = usePlatformRead(seasonId, platform, state.provider !== null);
+  const platformRead = usePlatformRead(
+    seasonId,
+    platform,
+    state.provider !== null,
+    check?.readAt,
+  );
   const { checking, checkedAt } = platformRead;
   const setHandCheck = useSetSetupHandCheck();
 

@@ -93,8 +93,12 @@ export function ReviewStep({
     seasonId,
     platform,
     state.provider !== null && !state.auctionEnabled,
+    check?.readAt,
   );
   const [warnOpen, setWarnOpen] = useState(false);
+  // Why the warning opened, fixed when it opens so a read landing behind
+  // it can't change what it asks.
+  const [warnReason, setWarnReason] = useState<"notRead" | "toChange">("toChange");
   const [turningOn, setTurningOn] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -135,8 +139,13 @@ export function ReviewStep({
       void nav.exit(6);
       return;
     }
-    if (toChange.length > 0 || readState === "notRead") setWarnOpen(true);
-    else void turnOn();
+    if (toChange.length > 0) {
+      setWarnReason("toChange");
+      setWarnOpen(true);
+    } else if (readState === "notRead") {
+      setWarnReason("notRead");
+      setWarnOpen(true);
+    } else void turnOn();
   };
 
   return (
@@ -239,14 +248,14 @@ export function ReviewStep({
         opened={warnOpen}
         onClose={() => setWarnOpen(false)}
         title={
-          readState === "notRead"
+          warnReason === "notRead"
             ? `Turn on before InfiniFaab reads ${platform}?`
             : "Turn on with a setting still different?"
         }
         centered
       >
         <Stack gap="sm">
-          {readState === "notRead" ? (
+          {warnReason === "notRead" ? (
             <Text size="sm">
               InfiniFaab couldn&apos;t read your league&apos;s settings on {platform} yet, so it
               can&apos;t tell whether they line up with the auction.
@@ -268,7 +277,7 @@ export function ReviewStep({
             </>
           )}
           <Text size="sm" c="dimmed">
-            {readState === "notRead"
+            {warnReason === "notRead"
               ? `The auction works either way. Once it's on, InfiniFaab reads ${platform} every 30 minutes and warns you in Settings about any setting that doesn't match.`
               : `The auction works either way, but some results may not line up on ${platform}. InfiniFaab keeps warning you in Settings until it matches.`}
           </Text>
@@ -280,7 +289,7 @@ export function ReviewStep({
                 nav.goTo(2);
               }}
             >
-              {readState === "notRead" ? `Back to ${setupStepTitle(2, platform)}` : "Fix it first"}
+              {warnReason === "notRead" ? `Back to ${setupStepTitle(2, platform)}` : "Fix it first"}
             </Button>
             <Button color="green" onClick={() => void turnOn()}>
               Turn on anyway

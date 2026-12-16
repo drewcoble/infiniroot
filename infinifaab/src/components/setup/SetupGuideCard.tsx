@@ -21,6 +21,7 @@ export function SetupGuideCard({ seasonId }: { seasonId: Id<"seasons"> }) {
     seasonId,
     platform,
     check !== undefined && check !== null && check.readAt === null,
+    check?.readAt,
   );
 
   if (check === undefined) return null;
