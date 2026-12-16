@@ -91,7 +91,7 @@ export function possessive(name: string): string {
   return name.endsWith("s") ? `${name}'` : `${name}'s`;
 }
 
-export function howWonNote(row: AuctionResultRow): string | null {
+function howWonNote(row: AuctionResultRow): string | null {
   if (row.howWon === "tieWaiver") {
     return row.waiverPosition !== null ? `tie, waiver #${row.waiverPosition}` : "tie, waiver";
   }

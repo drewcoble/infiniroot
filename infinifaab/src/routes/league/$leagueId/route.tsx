@@ -220,23 +220,25 @@ function LeagueLayout() {
             </Tabs.List>
           </Tabs>
         </Box>
-        {showRail ? (
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: `${RAIL_WIDTH}px minmax(0, 1fr)`,
-              gap: 24,
-              alignItems: "start",
-            }}
-          >
-            <FaabRail seasonId={seasonId} />
-            <div style={{ minWidth: 0 }}>
-              <Outlet />
-            </div>
+        {/* Same tree either way, so crossing the rail's breakpoint keeps the
+            tab's state (an open bid sheet, the chosen run, a sort). */}
+        <div
+          style={
+            showRail
+              ? {
+                  display: "grid",
+                  gridTemplateColumns: `${RAIL_WIDTH}px minmax(0, 1fr)`,
+                  gap: 24,
+                  alignItems: "start",
+                }
+              : undefined
+          }
+        >
+          {showRail && <FaabRail seasonId={seasonId} />}
+          <div style={{ minWidth: 0 }}>
+            <Outlet />
           </div>
-        ) : (
-          <Outlet />
-        )}
+        </div>
       </Stack>
       <BottomNav
         items={tabs.slice(0, BOTTOM_NAV_DIRECT_COUNT)}

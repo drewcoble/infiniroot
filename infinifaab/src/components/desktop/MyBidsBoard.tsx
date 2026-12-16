@@ -119,6 +119,7 @@ export function MyBidsBoard({
                 <WinningTable
                   rows={split.winning}
                   committed={split.committed}
+                  invalidCount={split.counts.invalid}
                   multiTeam={multiTeam}
                   rookieFpids={rookieFpids}
                   dropFor={(row) => {
@@ -187,7 +188,7 @@ function RunBar({
 }: {
   label: string;
   closesAt: number;
-  counts: { winning: number; outbid: number; tied: number };
+  counts: { winning: number; outbid: number; tied: number; invalid: number };
 }) {
   return (
     <Card padding="md">
@@ -202,9 +203,14 @@ function RunBar({
           </Text>
         </Stack>
         <Group gap={6}>
-          {counts.winning > 0 && (
+          {counts.winning - counts.invalid > 0 && (
             <span className={glass.pill} style={pillStyle("green")}>
-              {counts.winning} winning
+              {counts.winning - counts.invalid} winning
+            </span>
+          )}
+          {counts.invalid > 0 && (
+            <span className={glass.pill} style={pillStyle("red")}>
+              {counts.invalid} invalid
             </span>
           )}
           {counts.outbid > 0 && (
@@ -243,12 +249,7 @@ function Th({ children, w, right }: { children?: ReactNode; w: string; right?: b
 
 function Sub({ children, color }: { children: ReactNode; color?: string }) {
   return (
-    <Text
-      size="xs"
-      lh={1.3}
-      truncate
-      {...(color ? { style: { color } } : { c: "dimmed" })}
-    >
+    <Text size="xs" lh={1.3} truncate {...(color ? { style: { color } } : { c: "dimmed" })}>
       {children}
     </Text>
   );
@@ -440,6 +441,7 @@ function NeedYouTable({
 function WinningTable({
   rows,
   committed,
+  invalidCount,
   multiTeam,
   rookieFpids,
   dropFor,
@@ -447,7 +449,9 @@ function WinningTable({
   onOpen,
 }: {
   rows: BidBoardRow[];
+  // Includes the max of each invalid bid, which stays held until close.
   committed: number;
+  invalidCount: number;
   multiTeam: boolean;
   rookieFpids: Set<number>;
   dropFor: (row: BidBoardRow) => { text: string; fails: boolean };
@@ -542,7 +546,9 @@ function WinningTable({
               <Table.Td colSpan={6}>
                 <Group justify="space-between">
                   <Text size="sm" c="dimmed">
-                    Committed to {plural(rows.length, "winning bid", "winning bids")} in this run
+                    {invalidCount > 0
+                      ? `Committed in this run, with ${plural(invalidCount, "invalid bid", "invalid bids")} still held`
+                      : `Committed to ${plural(rows.length, "winning bid", "winning bids")} in this run`}
                   </Text>
                   <Text size="sm" fw={600}>
                     ${committed}

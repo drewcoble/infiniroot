@@ -266,12 +266,13 @@ function BidsTab() {
 }
 
 function NoBidsCard({ title, onBrowse }: { title: string; onBrowse: () => void }) {
+  const isDesktop = useIsDesktop();
   return (
     <Card padding="md" radius="md">
       <Stack gap="xs" align="flex-start">
         <Text fw={700}>{title}</Text>
         <Text size="sm" c="dimmed">
-          Pick a player on the Players tab to bid. Bidding starts at $0.
+          {isDesktop ? "Pick" : "Tap"} a player on the Players tab to bid. Bidding starts at $0.
         </Text>
         <Button size="xs" variant="light" onClick={onBrowse}>
           Browse players

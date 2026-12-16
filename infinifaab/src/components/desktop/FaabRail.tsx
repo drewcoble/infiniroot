@@ -361,8 +361,8 @@ function NextCloseCard({
         )}
         {settings && settings.antiSnipeMinutes > 0 && (
           <Text size="xs" c="dimmed">
-            A new leading bid in the last {settings.antiSnipeMinutes} minutes pushes that
-            player&apos;s close back {settings.antiSnipeMinutes} minutes.
+            A new leading bid in the last {settings.antiSnipeMinutes} minutes moves the close to{" "}
+            {settings.antiSnipeMinutes} minutes from then.
           </Text>
         )}
       </Stack>
