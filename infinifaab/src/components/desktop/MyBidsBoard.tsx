@@ -238,11 +238,13 @@ function SectionTitle({ title, color }: { title: string; color: string }) {
 }
 
 // Column widths for both tables (story 427). The number, close and button
-// columns get fixed widths that fit their header and values on one line
-// ("Your max", "Wed 10:30 PM", "Bid again"), so they don't wrap beside the
-// docked bid panel (about 680px of table at 1440px wide) or next to the
-// rail at 992px; the player column takes whatever is left.
-const COL = { price: 72, max: 100, closes: 120 } as const;
+// columns get fixed widths just wide enough for their header and values on
+// one line ("Your max", "Wed 10:30 PM", "Bid again", in Barlow plus 32px of
+// cell padding), so they don't wrap beside the docked bid panel (about
+// 680px of table at 1440px wide) or next to the rail at 992px (about
+// 656px). Leader and Drop take a small share and truncate; the player
+// column takes the rest, about 165-190px at those widths.
+const COL = { price: 72, max: 92, closes: 120 } as const;
 
 function Th({
   children,
@@ -369,9 +371,9 @@ function NeedYouTable({
               <Th w={COL.max} right>
                 Your max
               </Th>
-              <Th w="18%">Leader</Th>
+              <Th w="15%">Leader</Th>
               <Th w={COL.closes}>Closes</Th>
-              <Th w={120} />
+              <Th w={108} />
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
@@ -498,7 +500,7 @@ function WinningTable({
               <Th w={COL.max} right>
                 Your max
               </Th>
-              <Th w="24%" wrap>
+              <Th w="20%" wrap>
                 Drop if it closed now
               </Th>
               <Th w={COL.closes}>Closes</Th>

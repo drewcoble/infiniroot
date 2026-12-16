@@ -21,9 +21,10 @@ const OUT_COLOR = "light-dark(var(--mantine-color-red-7), var(--mantine-color-re
 
 // Story 104 (design: story 100): the FAAB rail on the left of every league
 // tab on a desktop-width window. Your own team only - FAAB left, what your
-// winning maxes hold, bidding power, your winning and outbid players, what
-// a close would drop, and when bidding closes next (the soonest open run,
-// whether or not you have a bid in it - story 427). getMyDropList and
+// winning maxes hold, bidding power, the players you're winning and not
+// winning (tied or outbid), what a close would drop, and when bidding
+// closes next (the soonest open run, whether or not you have a bid in it -
+// story 427). getMyDropList and
 // getBidsBoard only ever return your own teams' maxes and drop lists; the
 // commissioner, who may bid for any team, sees just their own team here.
 //
@@ -360,7 +361,7 @@ function NextCloseCard({
         </Text>
         {run !== null && (
           <Text size="xs" c="dimmed">
-            in {formatCountdown(run.closesAt)}
+            {countdownLine(run.closesAt)}
           </Text>
         )}
         {settings && settings.antiSnipeMinutes > 0 && (
@@ -372,4 +373,10 @@ function NextCloseCard({
       </Stack>
     </Card>
   );
+}
+
+// "in 2h 5m", or "Closing now" once the close time has passed.
+function countdownLine(closesAt: number): string {
+  const left = formatCountdown(closesAt);
+  return left === "closing now" ? "Closing now" : `in ${left}`;
 }
