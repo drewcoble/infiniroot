@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "../../_generated/api";
 import type { Id } from "../../_generated/dataModel";
-import { computeRemainingFaab, matchPlatformSpend } from "../../lib/faabLedger";
+import { computeRemainingFaab, computeSpentFaab, matchPlatformSpend } from "../../lib/faabLedger";
 import { HOUR, setupAuction, type AuctionSetup } from "./auction.testkit";
 
 afterEach(() => {
@@ -27,6 +27,29 @@ describe("computeRemainingFaab", () => {
     expect(
       computeRemainingFaab({ mode: "mirrored", budget: 100, platformSpent: 35, entries }),
     ).toBe(100 - 35 - 15 + 10);
+  });
+});
+
+describe("computeSpentFaab", () => {
+  const entries = [
+    { kind: "award" as const, amount: -30, platformStatus: "settled" as const },
+    { kind: "award" as const, amount: -15, platformStatus: "pending" as const },
+    { kind: "award" as const, amount: -12 },
+    { kind: "awardVoid" as const, amount: 12 },
+    { kind: "adjustment" as const, amount: 10 },
+    { kind: "trade" as const, amount: -8 },
+  ];
+
+  it("InfiniFaab only: every award less voids, never adjustments or trades", () => {
+    expect(computeSpentFaab({ mode: "infinifaab", platformSpent: 70, entries })).toBe(45);
+  });
+
+  it("mirrored: the platform's spent plus awards it hasn't seen yet", () => {
+    expect(computeSpentFaab({ mode: "mirrored", platformSpent: 35, entries })).toBe(50);
+  });
+
+  it("is 0, not -0, with nothing spent", () => {
+    expect(Object.is(computeSpentFaab({ mode: "infinifaab", platformSpent: 0, entries: [] }), 0)).toBe(true);
   });
 });
 
@@ -238,6 +261,34 @@ describe("dashboard", () => {
     await a.advance(HOUR);
     expect(await a.dashboard("A")).toBe(70);
     expect(await a.dashboard("B")).toBe(100);
+  });
+
+  it("shows each team's spent and waiver spot, which never move with bids", async () => {
+    const a = await setupLedger({ weeklyMinutes: 60 });
+    await a.t.run(async (ctx) => {
+      await ctx.db.patch(a.teams.A!, { auctionWaiverPosition: 2 });
+      // A team with no InfiniFaab waiver spot yet shows none.
+      await ctx.db.patch(a.teams.B!, { auctionWaiverPosition: undefined });
+    });
+    await a.bid("A", 1, 30);
+    await a.bid("B", 1, 19);
+    await a.advance(HOUR);
+    await a.openDailyCycle([7], 60);
+    await a.bid("A", 7, 50);
+
+    const rows = await a.owner.query(api.infinileague.auction.bids.getAuctionDashboard, {
+      seasonId: a.seasonId,
+    });
+    expect(rows.find((row) => row.teamId === a.teams.A)).toMatchObject({
+      faabRemaining: 80,
+      faabSpent: 20,
+      activeWinningBids: 1,
+      waiverPosition: 2,
+    });
+    expect(rows.find((row) => row.teamId === a.teams.B)).toMatchObject({
+      faabSpent: 0,
+      waiverPosition: null,
+    });
   });
 
   it("never moves as bids come in while a run is open", async () => {

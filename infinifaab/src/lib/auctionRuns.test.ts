@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { AuctionResultRow } from "@shared-core/useAuctionResults";
-import { possessive, resultDetail } from "./auctionRuns.ts";
+import { possessive, resultDetail, resultWinner } from "./auctionRuns.ts";
 
 // Runs with Node's own test runner (`npm test -w infinifaab`), no extra
 // packages: Node strips the types, and the only alias import is type-only.
@@ -90,5 +90,36 @@ describe("possessive", () => {
   test("adds an apostrophe alone after a final s", () => {
     assert.equal(possessive("Train Enthusiasts"), "Train Enthusiasts'");
     assert.equal(possessive("Gridiron"), "Gridiron's");
+  });
+});
+
+describe("resultWinner", () => {
+  test("names the winner and how they won", () => {
+    assert.deepEqual(
+      resultWinner(
+        row({ winnerTeamName: "Tomb", price: 12, howWon: "tieWaiver", waiverPosition: 3 }),
+      ),
+      { winner: "Tomb", note: "tie, waiver #3" },
+    );
+    assert.deepEqual(resultWinner(row({ winnerTeamName: "Tomb", price: 12, howWon: "outbid" })), {
+      winner: "Tomb",
+      note: null,
+    });
+  });
+
+  test("says why no one won", () => {
+    assert.deepEqual(resultWinner(row({ voidedTeamName: "Train Enthusiasts" })), {
+      winner: null,
+      note: "The commissioner voided Train Enthusiasts' win",
+    });
+    assert.deepEqual(resultWinner(row({ failedTeamName: "Tomb", failure: "noDrop" })), {
+      winner: null,
+      note: "Move failed · back in the next run",
+    });
+    assert.deepEqual(resultWinner(row({ clearedEarly: true })), {
+      winner: null,
+      note: "Cleared waivers before close",
+    });
+    assert.deepEqual(resultWinner(row({})), { winner: null, note: null });
   });
 });

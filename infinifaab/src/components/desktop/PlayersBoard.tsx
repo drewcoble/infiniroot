@@ -9,7 +9,6 @@ import {
 } from "react";
 import type { GenericId as Id } from "convex/values";
 import { Card, Group, Kbd, Stack, Table, Text, UnstyledButton } from "@mantine/core";
-import { useMediaQuery } from "@mantine/hooks";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDownUp } from "lucide-react";
 import { GlassPositionFilter } from "@shared/glass/GlassPositionFilter";
@@ -35,18 +34,17 @@ import type { WaiverPlayerRow } from "@shared-core/useWaiverEligiblePlayers";
 import type { CycleType } from "@shared-core/CycleType";
 import { BidModal, type BidModalTarget } from "../BidModal";
 import { BidPanel } from "./BidPanel";
+import { useDocked } from "../../lib/desktop";
 
 // Story 103 (design: story 100, approved Dec 15): the Players tab on a
 // desktop-width window. A wide, sortable table of every waiver player in
 // place of the phone's card list. Opening a player docks the bid sheet
-// beside the table on windows DOCK_QUERY wide and up; narrower desktop
+// beside the table on windows DOCK_QUERY (lib/desktop) wide and up; narrower desktop
 // windows open the same sheet in BidModal, as phones do.
 //
 // What the table shows is the public board only (price, leader, bid count,
 // close time) plus your own status and max on the players you've bid on.
 // Never another team's max or drop list.
-
-const DOCK_QUERY = "(min-width: 1440px)";
 
 const POSITIONS: readonly Position[] = ["QB", "RB", "WR", "TE", "K", "DST"];
 
@@ -158,7 +156,7 @@ export function PlayersBoard({
   minIncrement,
   antiSnipeMinutes,
 }: PlayersBoardProps) {
-  const docked = useMediaQuery(DOCK_QUERY, false, { getInitialValueInEffect: false });
+  const docked = useDocked();
 
   const [search, setSearch] = useState("");
   const [show, setShow] = useState<Show>("all");

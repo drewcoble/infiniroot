@@ -7,7 +7,11 @@ export interface AuctionDashboardRow {
   teamId: string;
   teamName: string;
   faabRemaining: number;
+  // Paid for wins this season; never counts open bids.
+  faabSpent: number;
   activeWinningBids: number;
+  // Spot in InfiniFaab's waiver order (1 = first), or null before it's set.
+  waiverPosition: number | null;
 }
 
 // Team FAAB standings for a season's current auction cycle, already sorted
