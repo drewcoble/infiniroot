@@ -85,3 +85,33 @@ export function sortResults(rows: AuctionResultRow[]): AuctionResultRow[] {
     return (b.price ?? 0) - (a.price ?? 0);
   });
 }
+
+// "Train Enthusiasts'" or "Gridiron's".
+export function possessive(name: string): string {
+  return name.endsWith("s") ? `${name}'` : `${name}'s`;
+}
+
+function howWonNote(row: AuctionResultRow): string | null {
+  if (row.howWon === "tieWaiver") {
+    return row.waiverPosition !== null ? `tie, waiver #${row.waiverPosition}` : "tie, waiver";
+  }
+  if (row.howWon === "tieBidFirst") return "tie, bid first";
+  return null;
+}
+
+// The detail line of one "All results" row: the winner (or why there's no
+// winner), then the bid count, which every row shows (bug 414).
+export function resultDetail(row: AuctionResultRow): string {
+  const bids = bidCountLabel(row.bidCount);
+  if (row.winnerTeamName) {
+    return [row.winnerTeamName, howWonNote(row), bids].filter(Boolean).join(" · ");
+  }
+  const reason = row.voidedTeamName
+    ? `No winner - the commissioner voided ${possessive(row.voidedTeamName)} win`
+    : row.failedTeamName
+      ? "Move failed · back in the next run"
+      : row.clearedEarly
+        ? "No winner - cleared waivers before close"
+        : "No winner";
+  return `${reason} · ${bids}`;
+}
