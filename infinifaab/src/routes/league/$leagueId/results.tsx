@@ -10,6 +10,8 @@ import { useMyParticipation } from "@shared-core/useMyParticipation";
 import { PlatformClaimsAlert, RunMoveChecks } from "../../../components/PlatformMoveAlerts";
 import { RunCorrections } from "../../../components/RunCorrections";
 import { MyRunResultsCard, ResultRow } from "../../../components/bidding/RunResults";
+import { ResultsDesktop, type ResultsRun } from "../../../components/desktop/ResultsDesktop";
+import { useIsDesktop } from "../../../lib/desktop";
 import { formatRunDate, runLabel, sortResults } from "../../../lib/auctionRuns";
 import { seasonPlace } from "../../../lib/leagueSeasons";
 
@@ -33,6 +35,8 @@ function ResultsTab() {
   // Who can correct results (story 97): one small query, shared with the
   // other tabs.
   const participation = useMyParticipation(seasonId);
+  // Story 104: one run at a time in a table on a desktop-width window.
+  const isDesktop = useIsDesktop();
 
   if (results === undefined || reports === undefined) {
     return (
@@ -86,10 +90,56 @@ function ResultsTab() {
     checksByCycle.set(check.cycleId, list);
   }
 
+  // Under each run: the roster warning, and the commissioner's move checks,
+  // corrections and run warnings.
+  const runExtras = ({ cycleId, rows }: ResultsRun) => {
+    const report = reportByCycle.get(cycleId);
+    return (
+      <>
+        {report && !report.rostersConfirmed && (
+          <Alert color="yellow" variant="light">
+            Rosters not confirmed: InfiniFaab couldn't sync rosters right before this run closed.
+            Check each winner is still a free agent before adding them.
+          </Alert>
+        )}
+        <RunMoveChecks seasonId={seasonId} rows={rows} checks={checksByCycle.get(cycleId) ?? []} />
+        <RunCorrections
+          seasonId={seasonId}
+          cycleId={cycleId}
+          rows={rows}
+          corrections={report?.corrections ?? []}
+          isCommissioner={participation?.isCommissioner ?? false}
+          teams={participation?.teams ?? []}
+        />
+        {report?.warnings.map((warning) => (
+          <Alert key={warning} color="yellow" variant="light">
+            {warning}
+          </Alert>
+        ))}
+      </>
+    );
+  };
+
+  const runs: ResultsRun[] = [...cycles.entries()].map(([cycleId, { closesAt, rows }]) => ({
+    cycleId,
+    closesAt,
+    rows,
+  }));
+
+  if (isDesktop) {
+    return (
+      <Stack gap="lg">
+        {topNotes}
+        <ResultsDesktop runs={runs} reportByCycle={reportByCycle} extras={runExtras} />
+      </Stack>
+    );
+  }
+
   return (
     <Stack gap="lg">
       {topNotes}
-      {[...cycles.entries()].map(([cycleId, { closesAt, rows }]) => {
+      {runs.map((run) => {
+        const { cycleId, closesAt, rows } = run;
         const report = reportByCycle.get(cycleId);
         return (
           <Stack key={cycleId} gap={8}>
@@ -107,30 +157,7 @@ function ResultsTab() {
                 {report.waiverOrderBefore.join(", ")}). Only a win on waiver moves the order.
               </Text>
             )}
-            {report && !report.rostersConfirmed && (
-              <Alert color="yellow" variant="light">
-                Rosters not confirmed: InfiniFaab couldn't sync rosters right before this run
-                closed. Check each winner is still a free agent before adding them.
-              </Alert>
-            )}
-            <RunMoveChecks
-              seasonId={seasonId}
-              rows={rows}
-              checks={checksByCycle.get(cycleId) ?? []}
-            />
-            <RunCorrections
-              seasonId={seasonId}
-              cycleId={cycleId}
-              rows={rows}
-              corrections={report?.corrections ?? []}
-              isCommissioner={participation?.isCommissioner ?? false}
-              teams={participation?.teams ?? []}
-            />
-            {report?.warnings.map((warning) => (
-              <Alert key={warning} color="yellow" variant="light">
-                {warning}
-              </Alert>
-            ))}
+            {runExtras(run)}
           </Stack>
         );
       })}

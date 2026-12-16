@@ -6,7 +6,7 @@ import type { Doc, Id } from "../../_generated/dataModel";
 import { requireSeasonParticipant, requireTeamAccess } from "../../lib/access";
 import { scheduleCycleClose } from "../../lib/auctionClose";
 import { scheduleInvalidBidCleared, scheduleOutbidAlert } from "../../lib/alerts";
-import { leagueRemainingFaab, readFaabMode, teamRemainingFaab } from "../../lib/faabLedger";
+import { leagueFaab, readFaabMode, teamRemainingFaab } from "../../lib/faabLedger";
 import type { CycleType } from "./eligibility";
 import { listOpenCyclesForSeason, resolveOpenCycleForFpid } from "./cycleScope";
 import {
@@ -1048,13 +1048,18 @@ export interface AuctionDashboardRow {
   teamId: Id<"seasonTeams">;
   teamName: string;
   faabRemaining: number;
+  // Paid for wins this season (lib/faabLedger.ts computeSpentFaab).
+  faabSpent: number;
   activeWinningBids: number;
+  // The team's spot in InfiniFaab's waiver order (1 = first), or null
+  // before the commissioner sets one.
+  waiverPosition: number | null;
 }
 
-// infinifaab's Dashboard tab - exactly the three fields asked for: team
-// name, FAAB remaining, and how many players this team is currently
-// leading on, across every currently-open cycle. Sorted FAAB-remaining
-// descending.
+// infinifaab's Dashboard tab: team name, FAAB remaining and spent, how
+// many players this team is currently leading on across every
+// currently-open cycle, and its waiver spot - all things the league can
+// already see. Sorted FAAB-remaining descending.
 //
 // faabRemaining is deliberately the ledger's remaining FAAB ONLY (lib/
 // faabLedger.ts - it moves when a run closes, the commissioner adjusts, or
@@ -1095,7 +1100,7 @@ export const getAuctionDashboard = query({
 
     // The whole league's ledger in one read (lib/faabLedger.ts) - the same
     // number InfiniLeague's standings and FAAB suggestions show.
-    const remainingByTeam = await leagueRemainingFaab(
+    const faabByTeam = await leagueFaab(
       ctx,
       season,
       teams,
@@ -1105,8 +1110,10 @@ export const getAuctionDashboard = query({
     const rows: AuctionDashboardRow[] = teams.map((team) => ({
       teamId: team._id,
       teamName: team.name,
-      faabRemaining: remainingByTeam.get(team._id) ?? 0,
+      faabRemaining: faabByTeam.get(team._id)?.remaining ?? 0,
+      faabSpent: faabByTeam.get(team._id)?.spent ?? 0,
       activeWinningBids: winningCountByTeam.get(team._id) ?? 0,
+      waiverPosition: team.auctionWaiverPosition ?? null,
     }));
 
     rows.sort((a, b) => b.faabRemaining - a.faabRemaining);

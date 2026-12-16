@@ -4,6 +4,8 @@ import { createFileRoute, Link, Navigate, Outlet, useLocation, useNavigate } fro
 import type { LucideIcon } from "lucide-react";
 import { Gavel, LayoutGrid, ListChecks, Settings, UserSearch } from "lucide-react";
 import { AppHeader } from "../../../components/AppHeader";
+import { FaabRail } from "../../../components/desktop/FaabRail";
+import { RAIL_WIDTH, useShowRail } from "../../../lib/desktop";
 import { seasonPlace } from "../../../lib/leagueSeasons";
 import { BottomNav } from "@shared/BottomNav";
 import { useLoadingSplash } from "@shared/LoadingSplash";
@@ -57,6 +59,8 @@ function LeagueLayout() {
   // league has started a newer one, story 114) apart from one whose auction
   // just isn't on yet.
   const seasons = useMyAuctionSeasons();
+  // Story 104: the FAAB rail beside every tab on a wide window.
+  const showRail = useShowRail();
 
   const tabs: TabItem[] = [
     {
@@ -216,7 +220,23 @@ function LeagueLayout() {
             </Tabs.List>
           </Tabs>
         </Box>
-        <Outlet />
+        {showRail ? (
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: `${RAIL_WIDTH}px minmax(0, 1fr)`,
+              gap: 24,
+              alignItems: "start",
+            }}
+          >
+            <FaabRail seasonId={seasonId} />
+            <div style={{ minWidth: 0 }}>
+              <Outlet />
+            </div>
+          </div>
+        ) : (
+          <Outlet />
+        )}
       </Stack>
       <BottomNav
         items={tabs.slice(0, BOTTOM_NAV_DIRECT_COUNT)}

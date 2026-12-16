@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import type { GenericId as Id } from "convex/values";
 import { Button, Card, Center, Loader, Stack, Text } from "@mantine/core";
@@ -9,6 +9,8 @@ import { FaabSummaryCard } from "../../../components/bidding/FaabSummaryCard";
 import { InvalidBidWarning } from "../../../components/bidding/InvalidBidWarning";
 import { RunSectionHeader } from "../../../components/bidding/RunSectionHeader";
 import { GlassAuctionPlayerRow } from "../../../components/cards/GlassAuctionPlayerRow";
+import { MyBidsBoard } from "../../../components/desktop/MyBidsBoard";
+import { useIsDesktop, useShowRail } from "../../../lib/desktop";
 import { auctionNote } from "../../../lib/auctionNotes";
 import { bidCountLabel, groupByRun, runLabel } from "../../../lib/auctionRuns";
 import { useAuctionSettings } from "@shared-core/useAuctionSettings";
@@ -49,8 +51,13 @@ function BidsTab() {
   const settings = useAuctionSettings(seasonId);
   const rookieFpidSet = useRookieFpids();
   const dropLists = useMyDropList(seasonId);
+  // Story 104: tables on a desktop-width window; the FAAB and drop cards
+  // move to the rail once it shows.
+  const isDesktop = useIsDesktop();
+  const showRail = useShowRail();
 
   const [bidTarget, setBidTarget] = useState<BidModalTarget | null>(null);
+  const closeBid = useCallback(() => setBidTarget(null), []);
   // The alert's player whose sheet this already opened.
   const [openedPlayer, setOpenedPlayer] = useState<number | undefined>(undefined);
 
@@ -108,20 +115,52 @@ function BidsTab() {
   );
   const ownTeams = dropLists ?? [];
   const runs = groupByRun(rows);
+  const browsePlayers = () =>
+    void navigate({ to: "/league/$leagueId/players", params: { leagueId } });
+
+  const summaryCards =
+    !showRail &&
+    ownTeams.map((team) => (
+      <Stack key={team.teamId} gap="sm">
+        <FaabSummaryCard team={team} showTeamName={ownTeams.length > 1} />
+        <DropPlanCard
+          team={team}
+          showTeamName={ownTeams.length > 1}
+          nameOf={nameOf}
+          onEdit={canBid ? (fpid) => openByFpid(fpid, team.teamId) : undefined}
+        />
+      </Stack>
+    ));
+
+  if (isDesktop) {
+    return (
+      <Stack gap="lg">
+        {summaryCards}
+        <MyBidsBoard
+          seasonId={seasonId}
+          rows={rows}
+          dropLists={ownTeams}
+          teams={participation.teams}
+          rookieFpids={rookieFpidSet}
+          minIncrement={settings.minIncrement}
+          antiSnipeMinutes={settings.antiSnipeMinutes}
+          target={bidTarget}
+          onOpen={canBid ? openBidModal : undefined}
+          onClose={closeBid}
+          empty={
+            <NoBidsCard
+              title={runs.length === 0 ? "No one has bid yet" : "You don't have any open bids"}
+              onBrowse={browsePlayers}
+            />
+          }
+        />
+      </Stack>
+    );
+  }
 
   return (
     <Stack gap="lg">
-      {ownTeams.map((team) => (
-        <Stack key={team.teamId} gap="sm">
-          <FaabSummaryCard team={team} showTeamName={ownTeams.length > 1} />
-          <DropPlanCard
-            team={team}
-            showTeamName={ownTeams.length > 1}
-            nameOf={nameOf}
-            onEdit={canBid ? (fpid) => openByFpid(fpid, team.teamId) : undefined}
-          />
-        </Stack>
-      ))}
+      {summaryCards}
 
       {runs.length === 0 ? (
         <NoBidsCard
@@ -217,7 +256,7 @@ function BidsTab() {
       <BidModal
         seasonId={seasonId}
         target={bidTarget}
-        onClose={() => setBidTarget(null)}
+        onClose={closeBid}
         teams={participation.teams}
         minIncrement={settings.minIncrement}
         antiSnipeMinutes={settings.antiSnipeMinutes}
@@ -232,7 +271,7 @@ function NoBidsCard({ title, onBrowse }: { title: string; onBrowse: () => void }
       <Stack gap="xs" align="flex-start">
         <Text fw={700}>{title}</Text>
         <Text size="sm" c="dimmed">
-          Tap a player on the Players tab to bid. Bidding starts at $0.
+          Pick a player on the Players tab to bid. Bidding starts at $0.
         </Text>
         <Button size="xs" variant="light" onClick={onBrowse}>
           Browse players

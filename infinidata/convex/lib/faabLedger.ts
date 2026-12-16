@@ -49,6 +49,26 @@ export function computeRemainingFaab(input: {
   return remaining;
 }
 
+// What a team has paid for wins this season (the Dashboard's Spent):
+// awards less the wins voided since. Adjustments and FAAB trades move a
+// team's budget, not its spending, so they stay out. While mirrored, the
+// platform's spent is the record plus any award (or void) it hasn't caught
+// up to yet - the same entries computeRemainingFaab counts. Like remaining
+// FAAB, it never counts open bids.
+export function computeSpentFaab(input: {
+  mode: FaabMode;
+  platformSpent: number;
+  entries: LedgerAmount[];
+}): number {
+  let spent = input.mode === "mirrored" ? input.platformSpent : 0;
+  for (const entry of input.entries) {
+    if (entry.kind !== "award" && entry.kind !== "awardVoid") continue;
+    if (input.mode === "infinifaab" || countsWhileMirrored(entry)) spent -= entry.amount;
+  }
+  // 0 - x stores no -0 when nothing was spent.
+  return spent === 0 ? 0 : spent;
+}
+
 // Mirrored: adjustments always count; an award only while it's pending on
 // the platform, and a void only while its refund is (story 97). One written
 // before the league mirrored (no platformStatus) was never the platform's
@@ -133,6 +153,18 @@ export async function leagueRemainingFaab(
   teams: Doc<"seasonTeams">[],
   mode: FaabMode,
 ): Promise<Map<Id<"seasonTeams">, number>> {
+  const faab = await leagueFaab(ctx, season, teams, mode);
+  return new Map([...faab].map(([teamId, { remaining }]) => [teamId, remaining]));
+}
+
+// leagueRemainingFaab plus what each team has spent on wins (computeSpent
+// Faab), from the same single read of the league's ledger.
+export async function leagueFaab(
+  ctx: QueryCtx,
+  season: Doc<"seasons">,
+  teams: Doc<"seasonTeams">[],
+  mode: FaabMode,
+): Promise<Map<Id<"seasonTeams">, { remaining: number; spent: number }>> {
   const ledger = await ctx.db
     .query("faAuctionLedger")
     .withIndex("by_season_team", (q) => q.eq("seasonId", season._id))
@@ -144,15 +176,22 @@ export async function leagueRemainingFaab(
     entriesByTeam.set(entry.teamId, entries);
   }
   return new Map(
-    teams.map((team) => [
-      team._id,
-      computeRemainingFaab({
-        mode,
-        budget: teamBudget(season, team),
-        platformSpent: team.faabSpent ?? 0,
-        entries: entriesByTeam.get(team._id) ?? [],
-      }),
-    ]),
+    teams.map((team) => {
+      const platformSpent = team.faabSpent ?? 0;
+      const entries = entriesByTeam.get(team._id) ?? [];
+      return [
+        team._id,
+        {
+          remaining: computeRemainingFaab({
+            mode,
+            budget: teamBudget(season, team),
+            platformSpent,
+            entries,
+          }),
+          spent: computeSpentFaab({ mode, platformSpent, entries }),
+        },
+      ];
+    }),
   );
 }
 

@@ -91,7 +91,7 @@ export function possessive(name: string): string {
   return name.endsWith("s") ? `${name}'` : `${name}'s`;
 }
 
-function howWonNote(row: AuctionResultRow): string | null {
+export function howWonNote(row: AuctionResultRow): string | null {
   if (row.howWon === "tieWaiver") {
     return row.waiverPosition !== null ? `tie, waiver #${row.waiverPosition}` : "tie, waiver";
   }
@@ -114,4 +114,21 @@ export function resultDetail(row: AuctionResultRow): string {
         ? "No winner - cleared waivers before close"
         : "No winner";
   return `${reason} · ${bids}`;
+}
+
+// Who a closed player went to, for the desktop Results table (story 104):
+// the winner and how they won, or why no one did.
+export function resultWinner(row: AuctionResultRow): {
+  winner: string | null;
+  note: string | null;
+} {
+  if (row.winnerTeamName) return { winner: row.winnerTeamName, note: howWonNote(row) };
+  const note = row.voidedTeamName
+    ? `The commissioner voided ${possessive(row.voidedTeamName)} win`
+    : row.failedTeamName
+      ? "Move failed · back in the next run"
+      : row.clearedEarly
+        ? "Cleared waivers before close"
+        : null;
+  return { winner: null, note };
 }

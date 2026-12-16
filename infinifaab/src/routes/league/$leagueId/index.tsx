@@ -10,6 +10,8 @@ import { FaabLedgerCard } from "../../../components/FaabLedgerCard";
 import { PlatformSyncNotice } from "../../../components/PlatformSyncNotice";
 import { AuctionJobsNotice } from "../../../components/AuctionJobsNotice";
 import { HowInfiniFaabWorksModal, WelcomeCard } from "../../../components/HowInfiniFaabWorks";
+import { LeagueFaabTable } from "../../../components/desktop/LeagueFaabTable";
+import { useIsDesktop } from "../../../lib/desktop";
 
 // ?welcome=1 is set by the invite page (routes/join/$token.tsx) on a
 // manager's first join, so the Dashboard opens with the how-it-works card.
@@ -41,6 +43,8 @@ function DashboardTab() {
 
   const rows = useAuctionDashboard(seasonId);
   const participation = useMyParticipation(seasonId);
+  // Story 104: a desktop-width window gets one table of every team's FAAB.
+  const isDesktop = useIsDesktop();
 
   const dismissWelcome = () =>
     void navigate({
@@ -71,35 +75,39 @@ function DashboardTab() {
       {welcome && <WelcomeCard seasonId={seasonId} onDismiss={dismissWelcome} />}
       {participation.isCommissioner && <PlatformSyncNotice seasonId={seasonId} />}
       {participation.isCommissioner && <AuctionJobsNotice seasonId={seasonId} />}
-      <Stack gap={8}>
-        {rows.map((row, index) => (
-          <div key={row.teamId} className={glass.rosterRow}>
-            <span
-              className={`${glass.pill} ${glass.slotChip} ${glass.rankChip}`}
-              style={rankPillStyle(false)}
-              aria-hidden
-            >
-              {index + 1}
-            </span>
-            <div className={`${glass.card} ${glass.wide} ${glass.playerRow}`}>
-              <div className={`${glass.wideName} ${glass.teamCardName}`}>
-                <span className={glass.name}>{row.teamName}</span>
+      {isDesktop ? (
+        <LeagueFaabTable seasonId={seasonId} rows={rows} />
+      ) : (
+        <Stack gap={8}>
+          {rows.map((row, index) => (
+            <div key={row.teamId} className={glass.rosterRow}>
+              <span
+                className={`${glass.pill} ${glass.slotChip} ${glass.rankChip}`}
+                style={rankPillStyle(false)}
+                aria-hidden
+              >
+                {index + 1}
+              </span>
+              <div className={`${glass.card} ${glass.wide} ${glass.playerRow}`}>
+                <div className={`${glass.wideName} ${glass.teamCardName}`}>
+                  <span className={glass.name}>{row.teamName}</span>
+                </div>
+                <div className={`${glass.widePoints} ${glass.points}`}>${row.faabRemaining}</div>
+                <div className={glass.wideDetail}>
+                  {row.activeWinningBids > 0 ? (
+                    <span className={glass.pill} style={pillStyle("green")}>
+                      Winning {row.activeWinningBids}
+                    </span>
+                  ) : (
+                    <span className={glass.teamCardSecondary}>No winning bids</span>
+                  )}
+                </div>
+                <div className={glass.wideProj}>FAAB left</div>
               </div>
-              <div className={`${glass.widePoints} ${glass.points}`}>${row.faabRemaining}</div>
-              <div className={glass.wideDetail}>
-                {row.activeWinningBids > 0 ? (
-                  <span className={glass.pill} style={pillStyle("green")}>
-                    Winning {row.activeWinningBids}
-                  </span>
-                ) : (
-                  <span className={glass.teamCardSecondary}>No winning bids</span>
-                )}
-              </div>
-              <div className={glass.wideProj}>FAAB left</div>
             </div>
-          </div>
-        ))}
-      </Stack>
+          ))}
+        </Stack>
+      )}
       <FaabLedgerCard
         seasonId={seasonId}
         isCommissioner={participation.isCommissioner}
