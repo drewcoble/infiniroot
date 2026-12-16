@@ -96,3 +96,102 @@ export function biddingStopText(calendar: {
 export function inviteJoined(row: TeamInviteRow): boolean {
   return row.isSelf || row.members.length > 0;
 }
+
+// How far InfiniFaab got reading the league's settings on its platform
+// (story 307). Readings stay empty until the first read, and the scheduled
+// syncs only read leagues whose auction is on, so setup reads the platform
+// itself when step 2 or the review opens.
+// - none: the league has no platform to read.
+// - reading: the first read is on its way.
+// - notRead: nothing read yet (the read failed, or hasn't started).
+// - read: readings on file.
+export type PlatformReadState = "none" | "reading" | "notRead" | "read";
+
+export function platformReadState(
+  check: { readAt: number | null } | null,
+  checking: boolean,
+): PlatformReadState {
+  if (check === null) return "none";
+  if (check.readAt !== null) return "read";
+  return checking ? "reading" : "notRead";
+}
+
+export interface PlatformSettingSummaryInput {
+  key: string;
+  label: string;
+  status: "ok" | "needsChange" | "confirmByHand";
+}
+
+export interface ReviewSettingsSummary {
+  value: string;
+  warning: boolean;
+  // fix and edit go back to step 2; check reads the platform again.
+  action: "fix" | "edit" | "check";
+}
+
+// The review step's line for the platform settings. Until the platform
+// has been read, every setting would show as "check by hand", which hides
+// a setting that's wrong, so it says it hasn't been read instead.
+export function reviewSettingsSummary(
+  check: { readAt: number | null; settings: PlatformSettingSummaryInput[] } | null,
+  handCheckKeys: readonly string[],
+  platform: string,
+  checking: boolean,
+): ReviewSettingsSummary {
+  const readState = platformReadState(check, checking);
+  if (check === null || readState === "none") {
+    return { value: "Nothing to line up", warning: false, action: "edit" };
+  }
+  if (readState === "reading") {
+    return { value: `Reading your settings on ${platform}…`, warning: false, action: "edit" };
+  }
+  if (readState === "notRead") {
+    return {
+      value: `InfiniFaab hasn't read your settings on ${platform} yet`,
+      warning: true,
+      action: "check",
+    };
+  }
+  const settings = check.settings.filter((s) => s.key !== BUDGET_CHECK_KEY);
+  const toChange = settings.filter((s) => s.status === "needsChange");
+  if (toChange.length === 1) {
+    return {
+      value: `${toChange[0]!.label} is still different on ${platform}`,
+      warning: true,
+      action: "fix",
+    };
+  }
+  if (toChange.length > 1) {
+    return {
+      value: `${toChange.length} settings are still different on ${platform}`,
+      warning: true,
+      action: "fix",
+    };
+  }
+  const byHandLeft = settings.filter(
+    (s) => s.status === "confirmByHand" && !handCheckKeys.includes(s.key),
+  ).length;
+  if (byHandLeft > 0) {
+    return { value: `${byHandLeft} to check by hand`, warning: false, action: "edit" };
+  }
+  return { value: "All set", warning: false, action: "edit" };
+}
+
+// The Settings page's Setup guide card when nothing needs a change. It
+// says everything matches only once the platform has been read.
+export function setupGuideStatusText(
+  platform: string | null,
+  readState: PlatformReadState,
+): string {
+  if (platform === null || readState === "none") {
+    return "Go back through the league's setup any time.";
+  }
+  switch (readState) {
+    case "reading":
+      return `Reading your settings on ${platform}…`;
+    case "notRead":
+      return `InfiniFaab hasn't read your settings on ${platform} yet. Check again reads them now.`;
+    case "read":
+      return `Every ${platform} setting InfiniFaab can read matches.`;
+  }
+}

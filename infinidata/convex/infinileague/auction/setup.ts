@@ -19,9 +19,12 @@ import { readPlatformWaiverSettings } from "./settingsCheck";
  *   that turns the auction on (the one way setup does it - story 114's note).
  * - That state lives on the league's faAuctionSettings row (its `setup`
  *   field), so any device picks up where the commissioner stopped.
- * - "I've changed it" re-reads the platform's settings straight away
+ * - Step 2 and the review read the platform's settings as they open, and
+ *   "I've changed it" and Check again re-read them straight away
  *   (recheckPlatformSettings), through the same read and store as the
- *   settings check (story 86, settingsCheck.ts).
+ *   settings check (story 86, settingsCheck.ts). A league in setup has no
+ *   other read: the scheduled syncs only cover leagues whose auction is on
+ *   (story 307).
  */
 
 // Step 1, connecting the league, happens before setup opens.
@@ -192,9 +195,11 @@ export interface RecheckResult {
   checkedAt: number;
 }
 
-// "I've changed it": reads the league's settings from its platform now,
-// instead of waiting for the next 30-minute sync. Commissioner only. The
-// check (settingsCheck.ts's getWaiverSettingsCheck) updates on its own.
+// Reads the league's settings from its platform now: when setup's step 2
+// or review opens, on "I've changed it" and on Check again, instead of
+// waiting for the next 30-minute sync (which skips a league whose auction
+// is off). Commissioner only. The check (settingsCheck.ts's
+// getWaiverSettingsCheck) updates on its own.
 export const recheckPlatformSettings = action({
   args: { seasonId: v.id("seasons") },
   handler: async (ctx, args): Promise<RecheckResult> => {

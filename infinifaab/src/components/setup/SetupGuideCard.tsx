@@ -1,42 +1,31 @@
-import { useState } from "react";
 import type { GenericId as Id } from "convex/values";
 import { Alert, Badge, Button, Card, Group, Stack, Text, Title } from "@mantine/core";
 import { Link } from "@tanstack/react-router";
-import { getErrorMessage } from "@shared/errors";
-import { useRecheckPlatformSettings } from "@shared-core/useCommissionerSetup";
 import {
   useWaiverSettingsCheck,
   WAIVER_PROVIDER_NAMES,
 } from "@shared-core/useWaiverSettingsCheck";
-import { formatClock } from "../../lib/setup";
+import { formatClock, platformReadState, setupGuideStatusText } from "../../lib/setup";
+import { usePlatformRead } from "./usePlatformRead";
 
 // The commissioner's way back into setup from Settings (story 88), and the
 // warning when the league's waiver settings on its platform drifted from
 // InfiniFaab's recommendations (story 86's settings check) - for example
 // someone turned FAAB off. Lists only the settings that need a change.
+// It says everything matches only once the platform has been read (story
+// 307), and reads it straight away if it never has been.
 export function SetupGuideCard({ seasonId }: { seasonId: Id<"seasons"> }) {
   const check = useWaiverSettingsCheck(seasonId, true);
-  const recheck = useRecheckPlatformSettings();
-  const [checking, setChecking] = useState(false);
-  const [checkedAt, setCheckedAt] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const platform = check ? WAIVER_PROVIDER_NAMES[check.provider] : null;
+  const { checking, checkedAt, error, read } = usePlatformRead(
+    seasonId,
+    platform,
+    check !== undefined && check !== null && check.readAt === null,
+  );
 
   if (check === undefined) return null;
-  const platform = check ? WAIVER_PROVIDER_NAMES[check.provider] : null;
   const toChange = check?.settings.filter((s) => s.status === "needsChange") ?? [];
-
-  const handleCheck = async () => {
-    setChecking(true);
-    setError(null);
-    try {
-      const result = await recheck({ seasonId });
-      setCheckedAt(result.checkedAt);
-    } catch (err) {
-      setError(getErrorMessage(err, "Couldn't check just now. Try again in a minute."));
-    } finally {
-      setChecking(false);
-    }
-  };
+  const readState = platformReadState(check, checking);
 
   return (
     <Card padding="md" radius="md">
@@ -66,9 +55,7 @@ export function SetupGuideCard({ seasonId }: { seasonId: Id<"seasons"> }) {
           </Stack>
         ) : (
           <Text size="sm" c="dimmed">
-            {platform
-              ? `Every ${platform} setting InfiniFaab can read matches.`
-              : "Go back through the league's setup any time."}
+            {setupGuideStatusText(platform, readState)}
           </Text>
         )}
         {checkedAt !== null && (
@@ -84,7 +71,7 @@ export function SetupGuideCard({ seasonId }: { seasonId: Id<"seasons"> }) {
               <Link
                 to="/league/$leagueId/setup"
                 params={{ leagueId: seasonId }}
-                search={toChange.length > 0 ? { step: 2 } : {}}
+                search={toChange.length > 0 || readState === "notRead" ? { step: 2 } : {}}
                 {...props}
               />
             )}
@@ -92,7 +79,7 @@ export function SetupGuideCard({ seasonId }: { seasonId: Id<"seasons"> }) {
             Open setup guide
           </Button>
           {check && (
-            <Button size="xs" variant="subtle" loading={checking} onClick={() => void handleCheck()}>
+            <Button size="xs" variant="subtle" loading={checking} onClick={() => void read()}>
               Check again
             </Button>
           )}
