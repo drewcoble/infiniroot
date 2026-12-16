@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { AuctionResultRow } from "@shared-core/useAuctionResults";
-import { possessive, resultDetail, resultWinner } from "./auctionRuns.ts";
+import { possessive, resultDetail, resultWinner, soonestOpenRun } from "./auctionRuns.ts";
 
 // Runs with Node's own test runner (`npm test -w infinifaab`), no extra
 // packages: Node strips the types, and the only alias import is type-only.
@@ -121,5 +121,26 @@ describe("resultWinner", () => {
       note: "Cleared waivers before close",
     });
     assert.deepEqual(resultWinner(row({})), { winner: null, note: null });
+  });
+});
+
+describe("soonestOpenRun", () => {
+  const weekly = { id: "weekly", closesAt: 500 };
+  const daily = { id: "daily", closesAt: 200 };
+
+  test("picks the open run that closes first", () => {
+    assert.equal(soonestOpenRun([weekly, daily], 100)?.id, "daily");
+  });
+
+  test("skips a run past its close time while it's being closed", () => {
+    assert.equal(soonestOpenRun([weekly, daily], 300)?.id, "weekly");
+  });
+
+  test("falls back to the soonest past-due run when every run is past due", () => {
+    assert.equal(soonestOpenRun([weekly, daily], 600)?.id, "daily");
+  });
+
+  test("is null with no open run", () => {
+    assert.equal(soonestOpenRun([], 100), null);
   });
 });

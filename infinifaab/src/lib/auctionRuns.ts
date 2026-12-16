@@ -27,6 +27,25 @@ export function formatCloseTime(at: number): string {
   );
 }
 
+// The open run that closes next (story 427), for the FAAB rail's "Next
+// close": a run still open past its close time is being closed, so a run
+// that closes later wins over it. Null when no run is open.
+export function soonestOpenRun<T extends { closesAt: number }>(
+  runs: readonly T[],
+  now = Date.now(),
+): T | null {
+  let soonest: T | null = null;
+  let soonestPast: T | null = null;
+  for (const run of runs) {
+    if (run.closesAt > now) {
+      if (soonest === null || run.closesAt < soonest.closesAt) soonest = run;
+    } else if (soonestPast === null || run.closesAt < soonestPast.closesAt) {
+      soonestPast = run;
+    }
+  }
+  return soonest ?? soonestPast;
+}
+
 // "Tue, Dec 8".
 export function formatRunDate(at: number): string {
   return new Date(at).toLocaleDateString("en-US", {

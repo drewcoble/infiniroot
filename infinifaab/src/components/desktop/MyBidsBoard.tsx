@@ -237,10 +237,28 @@ function SectionTitle({ title, color }: { title: string; color: string }) {
   );
 }
 
-function Th({ children, w, right }: { children?: ReactNode; w: string; right?: boolean }) {
+// Column widths for both tables (story 427). The number, close and button
+// columns get fixed widths that fit their header and values on one line
+// ("Your max", "Wed 10:30 PM", "Bid again"), so they don't wrap beside the
+// docked bid panel (about 680px of table at 1440px wide) or next to the
+// rail at 992px; the player column takes whatever is left.
+const COL = { price: 72, max: 100, closes: 120 } as const;
+
+function Th({
+  children,
+  w,
+  right,
+  wrap,
+}: {
+  children?: ReactNode;
+  w?: string | number;
+  right?: boolean;
+  // Only a long header that can't fit at every width may wrap.
+  wrap?: boolean;
+}) {
   return (
     <Table.Th w={w} ta={right ? "right" : undefined}>
-      <Text size="sm" fw={600} c="dimmed">
+      <Text size="sm" fw={600} c="dimmed" {...(wrap ? {} : { style: { whiteSpace: "nowrap" } })}>
         {children}
       </Text>
     </Table.Th>
@@ -344,16 +362,16 @@ function NeedYouTable({
         >
           <Table.Thead>
             <Table.Tr>
-              <Th w="32%">Player</Th>
-              <Th w="10%" right>
+              <Th>Player</Th>
+              <Th w={COL.price} right>
                 Price
               </Th>
-              <Th w="11%" right>
+              <Th w={COL.max} right>
                 Your max
               </Th>
-              <Th w="19%">Leader</Th>
-              <Th w="13%">Closes</Th>
-              <Th w="15%" />
+              <Th w="18%">Leader</Th>
+              <Th w={COL.closes}>Closes</Th>
+              <Th w={120} />
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
@@ -410,7 +428,9 @@ function NeedYouTable({
                     <Sub>{leaderSub}</Sub>
                   </Table.Td>
                   <Table.Td>
-                    <Text size="sm">{formatCloseShort(row.closesAt)}</Text>
+                    <Text size="sm" style={{ whiteSpace: "nowrap" }}>
+                      {formatCloseShort(row.closesAt)}
+                    </Text>
                   </Table.Td>
                   <Table.Td ta="right">
                     {onOpen && (
@@ -471,16 +491,18 @@ function WinningTable({
         >
           <Table.Thead>
             <Table.Tr>
-              <Th w="32%">Player</Th>
-              <Th w="10%" right>
+              <Th>Player</Th>
+              <Th w={COL.price} right>
                 Price
               </Th>
-              <Th w="11%" right>
+              <Th w={COL.max} right>
                 Your max
               </Th>
-              <Th w="22%">Drop if it closed now</Th>
-              <Th w="13%">Closes</Th>
-              <Th w="12%" />
+              <Th w="24%" wrap>
+                Drop if it closed now
+              </Th>
+              <Th w={COL.closes}>Closes</Th>
+              <Th w={72} />
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
@@ -520,7 +542,9 @@ function WinningTable({
                     {row.onWaiver && <Sub>On waiver</Sub>}
                   </Table.Td>
                   <Table.Td>
-                    <Text size="sm">{formatCloseShort(row.closesAt)}</Text>
+                    <Text size="sm" style={{ whiteSpace: "nowrap" }}>
+                      {formatCloseShort(row.closesAt)}
+                    </Text>
                   </Table.Td>
                   <Table.Td ta="right">
                     {onOpen && (
