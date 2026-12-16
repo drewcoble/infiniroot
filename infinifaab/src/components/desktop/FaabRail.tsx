@@ -7,12 +7,13 @@ import glass from "@shared/glass/GlassMatchupCard.module.css";
 import { pillStyle } from "@shared/glass/pills";
 import { positionColorOrDefault } from "@shared/positionColors";
 import { formatCountdown } from "@shared-core/countdown";
+import { useAuctionBoardState, type AuctionCycle } from "@shared-core/useAuctionBoardState";
 import { useAuctionSettings } from "@shared-core/useAuctionSettings";
 import { useMyDropList, type MyDropList } from "@shared-core/useBidSheet";
 import { useBidsBoard, type BidBoardRow } from "@shared-core/useBidsBoard";
-import { formatCloseTime } from "../../lib/auctionRuns";
+import { formatCloseTime, runLabel, soonestOpenRun } from "../../lib/auctionRuns";
 import { RAIL_WIDTH } from "../../lib/desktop";
-import { bidDrops, dropsByBid, nextClose, plannedDropLabel, splitMyBids } from "../../lib/myBids";
+import { bidDrops, dropsByBid, plannedDropLabel, splitMyBids } from "../../lib/myBids";
 import { formatCloseTime as formatClockTime, weekdayName } from "../../lib/schedule";
 
 const WIN_COLOR = "light-dark(var(--mantine-color-green-7), var(--mantine-color-green-4))";
@@ -20,8 +21,10 @@ const OUT_COLOR = "light-dark(var(--mantine-color-red-7), var(--mantine-color-re
 
 // Story 104 (design: story 100): the FAAB rail on the left of every league
 // tab on a desktop-width window. Your own team only - FAAB left, what your
-// winning maxes hold, bidding power, your winning and outbid players, what
-// a close would drop, and when bidding closes. getMyDropList and
+// winning maxes hold, bidding power, the players you're winning and not
+// winning (tied or outbid), what a close would drop, and when bidding
+// closes next (the soonest open run, whether or not you have a bid in it -
+// story 427). getMyDropList and
 // getBidsBoard only ever return your own teams' maxes and drop lists; the
 // commissioner, who may bid for any team, sees just their own team here.
 //
@@ -31,6 +34,8 @@ export function FaabRail({ seasonId }: { seasonId: Id<"seasons"> }) {
   const teams = useMyDropList(seasonId);
   const rows = useBidsBoard(seasonId);
   const settings = useAuctionSettings(seasonId);
+  // The public list of open runs - the same query the Players tab uses.
+  const board = useAuctionBoardState(seasonId);
 
   return (
     <Stack
@@ -72,10 +77,9 @@ export function FaabRail({ seasonId }: { seasonId: Id<"seasons"> }) {
               showTeamName={teams.length > 1}
             />
           ))}
-          <NextCloseCard
-            closesAt={nextClose(rows.filter((row) => row.myTeamId !== null))}
-            settings={settings}
-          />
+          {board !== undefined && (
+            <NextCloseCard run={soonestOpenRun(board.openCycles)} settings={settings} />
+          )}
         </>
       )}
     </Stack>
@@ -96,7 +100,8 @@ function TeamRail({
   const drops = dropsByBid([team]);
   const { needYou, winning, counts } = splitMyBids(rows, drops);
   const invalid = needYou.filter((n) => n.reason === "invalid").map((n) => n.row);
-  const outbid = needYou.filter((n) => n.reason !== "invalid").map((n) => n.row);
+  // Tied-not-winning and outbid bids: neither is winning right now.
+  const notWinning = needYou.filter((n) => n.reason !== "invalid").map((n) => n.row);
   const leading = [...invalid, ...winning];
   const power = Math.max(0, team.faabRemaining - team.winningMaxTotal);
   const rosterName = new Map(team.roster.map((player) => [player.fpid, player.name]));
@@ -185,12 +190,12 @@ function TeamRail({
         )}
       />
 
-      {outbid.length > 0 && (
+      {notWinning.length > 0 && (
         <BidList
           seasonId={seasonId}
-          title={`Outbid · ${outbid.length}`}
+          title={`Not winning · ${notWinning.length}`}
           color={OUT_COLOR}
-          rows={outbid}
+          rows={notWinning}
           price={(row) => (
             <>
               <Text size="sm" fw={600} style={{ color: OUT_COLOR }}>
@@ -330,16 +335,16 @@ function PlayerLink({
 }
 
 function NextCloseCard({
-  closesAt,
+  run,
   settings,
 }: {
-  closesAt: number | null;
+  run: AuctionCycle | null;
   settings: ReturnType<typeof useAuctionSettings>;
 }) {
-  // With no bids of yours open, the weekly close from the league's settings.
+  // With no run open, the weekly close from the league's settings.
   const line =
-    closesAt !== null
-      ? `Bidding closes ${formatCloseTime(closesAt)}`
+    run !== null
+      ? `${runLabel(run.type ?? "weekly")} closes ${formatCloseTime(run.closesAt)}`
       : settings
         ? `Weekly bidding closes ${weekdayName(settings.closeWeekday)} ${formatClockTime(
             settings.closeHour,
@@ -354,9 +359,9 @@ function NextCloseCard({
         <Text size="sm" fw={600}>
           {line}
         </Text>
-        {closesAt !== null && (
+        {run !== null && (
           <Text size="xs" c="dimmed">
-            in {formatCountdown(closesAt)}
+            {countdownLine(run.closesAt)}
           </Text>
         )}
         {settings && settings.antiSnipeMinutes > 0 && (
@@ -368,4 +373,10 @@ function NextCloseCard({
       </Stack>
     </Card>
   );
+}
+
+// "in 2h 5m", or "Closing now" once the close time has passed.
+function countdownLine(closesAt: number): string {
+  const left = formatCountdown(closesAt);
+  return left === "closing now" ? "Closing now" : `in ${left}`;
 }
