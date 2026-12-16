@@ -537,6 +537,45 @@ describe("applyWaiver", () => {
       expect(await under.board(1)).toEqual({ price: 14, leader: "A", bidCount: 2 });
     });
 
+    // Bug 377: the bid sheet's "fix your other bids" additions go in with
+    // the all-in match, as they do with a plain bid. B has a full roster
+    // and leads player 2 at a $5 max with X as its only drop, so $81 used
+    // leaves $14 available. The $14 all-in on player 1 outranks the $5 bid,
+    // so listing X there too leaves player 2 without a drop unless Y is
+    // added to player 2's list in the same call.
+    it("takes additions to the team's other bids' drop lists", async () => {
+      const X = 901;
+      const Y = 902;
+      const a = await setupAuction({
+        teams: {
+          A: { waiverPosition: 2 },
+          B: { waiverPosition: 1, faabUsed: 81 },
+          C: { waiverPosition: 3 },
+        },
+      });
+      await a.bid("A", 1, 14);
+      await a.bid("C", 1, 13); // A leads at $14
+      await a.fillRoster("B", [X, Y]);
+      await a.bid("B", 2, 5, { drops: [X], manager: true });
+      expect(await a.allInOption("B", 1)).toMatchObject({ price: 14 });
+
+      await expect(
+        a.matchAndApplyWaiver("B", 1, 14, { drops: [X], manager: true }),
+      ).rejects.toThrow("leave your winning bid on");
+      expect(await a.board(1)).toEqual({ price: 14, leader: "A", bidCount: 2 });
+
+      expect(
+        await a.matchAndApplyWaiver("B", 1, 14, { drops: [X], add: { 2: [Y] }, manager: true }),
+      ).toEqual({ leading: true, matchedLeader: false, waiverApplied: true });
+      expect(await a.board(1)).toEqual({ price: 14, leader: "B", bidCount: 3 });
+      const bidOn2 = await a.t.run(async (ctx) =>
+        (await ctx.db.query("faAuctionBids").collect()).find(
+          (row) => row.fpid === 2 && row.teamId === a.teams.B,
+        ),
+      );
+      expect(bidOn2?.dropFpids).toEqual([X, Y]);
+    });
+
     it("is refused when the team's waiver is already on a winning bid", async () => {
       const a = await allInSetup(26); // $74 left, $40 on player 2
       // B also leads player 3 at $20, held on its waiver.

@@ -233,6 +233,20 @@ export function BidSheetBody({
   const inTie = step === "tie" || step === "confirmWaiver";
   const tieStatus = useTieStatus(inTie ? bidKey : null);
   const allInOption = useAllInOption(inTie || step === "result" ? null : bidKey);
+  // Match and apply waiver places the bid at the all-in price, not the
+  // typed amount, so its own check runs at that price (the price sets the
+  // bid's priority for drops), with the same list and additions it sends.
+  // It stays live through the confirm step so Back doesn't reload it.
+  const allInPreview = usePreviewBidDrops(
+    ready && (drafting || step === "confirmAllIn") && bidKey && allInOption
+      ? {
+          ...bidKey,
+          maxBid: allInOption.price,
+          ...(sendList && list ? { dropFpids: list } : {}),
+          ...(addDrops.length > 0 ? { addDrops } : {}),
+        }
+      : null,
+  );
 
   const rosterById = useMemo(
     () => new Map<number, BidSheetPlayer>((sheet?.roster ?? []).map((p) => [p.fpid, p])),
@@ -341,8 +355,11 @@ export function BidSheetBody({
         ...bidKey,
         maxBid: allInOption.price,
         ...(sendList && list ? { dropFpids: list } : {}),
+        ...(addDrops.length > 0 ? { addDrops } : {}),
       });
       setListChanged(false);
+      setAdditions({});
+      setReconcileBids([]);
       if (result.leading) {
         onClose();
       } else {
@@ -577,7 +594,7 @@ export function BidSheetBody({
         notice={notice}
         cancelable={cancelable}
         allIn={
-          allInOption && preview?.ok
+          allInOption && allInPreview?.ok
             ? { price: allInOption.price, myWaiverPosition: allInOption.myWaiverPosition }
             : null
         }

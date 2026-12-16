@@ -207,13 +207,29 @@ export async function setupAuction(opts: AuctionSetup = {}) {
     });
   }
 
-  async function matchAndApplyWaiver(team: string, fpid: number, maxBid: number) {
+  // `drops`, `add` and `manager` work as they do for bid().
+  async function matchAndApplyWaiver(
+    team: string,
+    fpid: number,
+    maxBid: number,
+    options: { drops?: number[]; add?: Record<number, number[]>; manager?: boolean } = {},
+  ) {
     vi.advanceTimersByTime(1000);
-    return await owner.mutation(api.infinileague.auction.bids.matchAndApplyWaiver, {
+    const caller = options.manager ? await manager(team) : owner;
+    return await caller.mutation(api.infinileague.auction.bids.matchAndApplyWaiver, {
       seasonId,
       teamId: teamId(team),
       fpid,
       maxBid,
+      ...(options.drops !== undefined ? { dropFpids: options.drops } : {}),
+      ...(options.add
+        ? {
+            addDrops: Object.entries(options.add).map(([bidFpid, fpids]) => ({
+              fpid: Number(bidFpid),
+              fpids,
+            })),
+          }
+        : {}),
     });
   }
 
