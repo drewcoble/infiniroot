@@ -4,7 +4,7 @@ import glass from "@shared/glass/GlassMatchupCard.module.css";
 import { pillStyle } from "@shared/glass/pills";
 import { positionColorOrDefault, type Position } from "@shared/positionColors";
 import type { AuctionResultRow } from "@shared-core/useAuctionResults";
-import { bidCountLabel, formatCloseTime, plural, runLabel } from "../../lib/auctionRuns";
+import { bidCountLabel, formatCloseTime, plural, resultDetail, runLabel } from "../../lib/auctionRuns";
 
 // Results for one closed run, as shown on the Results tab and in the
 // Players tab's "run closed" card (story 102). Only ever the viewer's own
@@ -143,26 +143,10 @@ export function MyRunResultsCard({ rows }: { rows: AuctionResultRow[] }) {
   );
 }
 
-function howWonNote(row: AuctionResultRow): string | null {
-  if (row.howWon === "tieWaiver") {
-    return row.waiverPosition !== null ? `tie, waiver #${row.waiverPosition}` : "tie, waiver";
-  }
-  if (row.howWon === "tieBidFirst") return "tie, bid first";
-  return null;
-}
-
 // One line of "All results": price, player, position, then winner and bid
 // count (or why there's no winner).
 export function ResultRow({ row }: { row: AuctionResultRow }) {
-  const detail = row.winnerTeamName
-    ? [row.winnerTeamName, howWonNote(row), bidCountLabel(row.bidCount)].filter(Boolean).join(" · ")
-    : row.voidedTeamName
-      ? `No winner - the commissioner voided ${row.voidedTeamName}'s win`
-      : row.failedTeamName
-        ? "Move failed · back in the next run"
-        : row.clearedEarly
-          ? "No winner - cleared waivers before close"
-          : `No winner · ${bidCountLabel(row.bidCount)}`;
+  const detail = resultDetail(row);
   const position = row.position as Position | null;
   return (
     <div className={`${glass.card} ${glass.wide} ${glass.playerRow}`}>
