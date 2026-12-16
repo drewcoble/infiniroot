@@ -11,10 +11,13 @@ import {
   BUDGET_CHECK_KEY,
   biddingStopText,
   inviteJoined,
+  platformReadState,
+  reviewSettingsSummary,
   setupStepTitle,
 } from "../../lib/setup";
 import { SetupFooter, SetupStepHeader } from "./SetupChrome";
 import type { SetupNav } from "./setupNav";
+import { usePlatformRead } from "./usePlatformRead";
 
 // One line of the review: what was set, and a button back to its step.
 function SetupSummaryRow({
@@ -65,6 +68,9 @@ function formatOpens(at: number): string {
 // turns the auction on. That's the last thing setup does (story 114's note
 // on 88): finishSetup turns it on through the same path as Settings. A
 // platform setting still different doesn't block it, but asks first.
+// Before the auction is on, the step reads the platform as it opens (story
+// 307), so that warning goes by what the league has now; a league
+// InfiniFaab couldn't read asks first too.
 export function ReviewStep({
   seasonId,
   state,
@@ -83,26 +89,28 @@ export function ReviewStep({
   const check = useWaiverSettingsCheck(seasonId, true);
   const invites = useTeamInvites(seasonId, true);
   const finishSetup = useFinishSetup();
+  const platformRead = usePlatformRead(
+    seasonId,
+    platform,
+    state.provider !== null && !state.auctionEnabled,
+    check?.readAt,
+  );
   const [warnOpen, setWarnOpen] = useState(false);
+  // Why the warning opened, fixed when it opens so a read landing behind
+  // it can't change what it asks.
+  const [warnReason, setWarnReason] = useState<"notRead" | "toChange">("toChange");
   const [turningOn, setTurningOn] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const platformSettings = (check?.settings ?? []).filter((s) => s.key !== BUDGET_CHECK_KEY);
   const toChange = platformSettings.filter((s) => s.status === "needsChange");
-  const byHandLeft = platformSettings.filter(
-    (s) => s.status === "confirmByHand" && !state.handChecks.some((h) => h.key === s.key),
+  const readState = platformReadState(check ?? null, platformRead.checking);
+  const summary = reviewSettingsSummary(
+    check ?? null,
+    state.handChecks.map((h) => h.key),
+    platform,
+    platformRead.checking,
   );
-
-  let settingsValue = "All set";
-  if (check === null) settingsValue = "Nothing to line up";
-  else if (toChange.length > 0) {
-    settingsValue =
-      toChange.length === 1
-        ? `${toChange[0]!.label} is still different on ${platform}`
-        : `${toChange.length} settings are still different on ${platform}`;
-  } else if (byHandLeft.length > 0) {
-    settingsValue = `${byHandLeft.length} to check by hand`;
-  }
 
   const joined = invites?.filter(inviteJoined).length ?? 0;
   const teamTotal = invites?.length ?? state.teamCount;
@@ -131,8 +139,13 @@ export function ReviewStep({
       void nav.exit(6);
       return;
     }
-    if (toChange.length > 0) setWarnOpen(true);
-    else void turnOn();
+    if (toChange.length > 0) {
+      setWarnReason("toChange");
+      setWarnOpen(true);
+    } else if (readState === "notRead") {
+      setWarnReason("notRead");
+      setWarnOpen(true);
+    } else void turnOn();
   };
 
   return (
@@ -148,10 +161,12 @@ export function ReviewStep({
         <Stack gap="sm">
           <SetupSummaryRow
             label={setupStepTitle(2, platform)}
-            value={settingsValue}
-            warning={toChange.length > 0}
-            action={toChange.length > 0 ? "Fix" : "Edit"}
-            onAction={() => nav.goTo(2)}
+            value={summary.value}
+            warning={summary.warning}
+            action={
+              summary.action === "fix" ? "Fix" : summary.action === "check" ? "Check again" : "Edit"
+            }
+            onAction={() => (summary.action === "check" ? void platformRead.read() : nav.goTo(2))}
           />
           <Divider />
           <SetupSummaryRow
@@ -212,12 +227,19 @@ export function ReviewStep({
           {error}
         </Alert>
       )}
+      {platformRead.error && (
+        <Alert color="red" variant="light">
+          {platformRead.error}
+        </Alert>
+      )}
 
+      {/* Turn on waits for the read on open, so the warning goes by what
+          the platform has now. */}
       <SetupFooter
         onBack={() => nav.goTo(5)}
         primaryLabel={state.auctionEnabled ? "Done" : "Turn on auction"}
         onPrimary={handlePrimary}
-        loading={turningOn || nav.saving}
+        loading={turningOn || nav.saving || (!state.auctionEnabled && platformRead.checking)}
         disabled={state.faabBudget === null && !state.auctionEnabled}
         primaryColor="green"
       />
@@ -225,25 +247,39 @@ export function ReviewStep({
       <Modal
         opened={warnOpen}
         onClose={() => setWarnOpen(false)}
-        title="Turn on with a setting still different?"
+        title={
+          warnReason === "notRead"
+            ? `Turn on before InfiniFaab reads ${platform}?`
+            : "Turn on with a setting still different?"
+        }
         centered
       >
         <Stack gap="sm">
-          <Text size="sm">
-            {toChange.length === 1
-              ? `This ${platform} setting still doesn't match:`
-              : `These ${platform} settings still don't match:`}
-          </Text>
-          <List size="sm">
-            {toChange.map((s) => (
-              <List.Item key={s.key}>
-                {s.label}: {s.current} (set it to {s.recommended})
-              </List.Item>
-            ))}
-          </List>
+          {warnReason === "notRead" ? (
+            <Text size="sm">
+              InfiniFaab couldn&apos;t read your league&apos;s settings on {platform} yet, so it
+              can&apos;t tell whether they line up with the auction.
+            </Text>
+          ) : (
+            <>
+              <Text size="sm">
+                {toChange.length === 1
+                  ? `This ${platform} setting still doesn't match:`
+                  : `These ${platform} settings still don't match:`}
+              </Text>
+              <List size="sm">
+                {toChange.map((s) => (
+                  <List.Item key={s.key}>
+                    {s.label}: {s.current} (set it to {s.recommended})
+                  </List.Item>
+                ))}
+              </List>
+            </>
+          )}
           <Text size="sm" c="dimmed">
-            The auction works either way, but some results may not line up on {platform}.
-            InfiniFaab keeps warning you in Settings until it matches.
+            {warnReason === "notRead"
+              ? `The auction works either way. Once it's on, InfiniFaab reads ${platform} every 30 minutes and warns you in Settings about any setting that doesn't match.`
+              : `The auction works either way, but some results may not line up on ${platform}. InfiniFaab keeps warning you in Settings until it matches.`}
           </Text>
           <Group justify="flex-end">
             <Button
@@ -253,7 +289,7 @@ export function ReviewStep({
                 nav.goTo(2);
               }}
             >
-              Fix it first
+              {warnReason === "notRead" ? `Back to ${setupStepTitle(2, platform)}` : "Fix it first"}
             </Button>
             <Button color="green" onClick={() => void turnOn()}>
               Turn on anyway

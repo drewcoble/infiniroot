@@ -1,25 +1,40 @@
 import { useState } from "react";
 import type { GenericId as Id } from "convex/values";
-import { Alert, Center, Collapse, Group, Loader, Stack, Text, UnstyledButton } from "@mantine/core";
+import {
+  Alert,
+  Button,
+  Center,
+  Collapse,
+  Group,
+  Loader,
+  Stack,
+  Text,
+  UnstyledButton,
+} from "@mantine/core";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { getErrorMessage } from "@shared/errors";
 import { pillStyle } from "@shared/glass/pills";
 import glass from "@shared/glass/GlassMatchupCard.module.css";
-import {
-  useRecheckPlatformSettings,
-  useSetSetupHandCheck,
-  type SetupState,
-} from "@shared-core/useCommissionerSetup";
+import { useSetSetupHandCheck, type SetupState } from "@shared-core/useCommissionerSetup";
 import { useWaiverSettingsCheck, type WaiverSettingCheck } from "@shared-core/useWaiverSettingsCheck";
-import { BUDGET_CHECK_KEY, LEAGUE_RULE_KEY, formatClock, setupStepTitle } from "../../lib/setup";
+import {
+  BUDGET_CHECK_KEY,
+  LEAGUE_RULE_KEY,
+  formatClock,
+  platformReadState,
+  setupStepTitle,
+} from "../../lib/setup";
 import { LeagueRuleCard } from "./LeagueRuleCard";
 import { PlatformSettingCard } from "./PlatformSettingCard";
 import { SetupFooter, SetupStepHeader } from "./SetupChrome";
 import type { SetupNav } from "./setupNav";
+import { usePlatformRead } from "./usePlatformRead";
 
 // Setup step 2 (story 88): the league's waiver settings on its platform
 // against InfiniFaab's recommendations (story 86's settings check). The
 // FAAB budget is left to step 4. Settings that already match fold away.
+// The step reads the platform each time it opens (story 307), so it shows
+// what the league has now, and Check again reads it once more.
 export function PlatformSettingsStep({
   seasonId,
   state,
@@ -32,11 +47,15 @@ export function PlatformSettingsStep({
   nav: SetupNav;
 }) {
   const check = useWaiverSettingsCheck(seasonId, true);
-  const recheck = useRecheckPlatformSettings();
+  const platformRead = usePlatformRead(
+    seasonId,
+    platform,
+    state.provider !== null,
+    check?.readAt,
+  );
+  const { checking, checkedAt } = platformRead;
   const setHandCheck = useSetSetupHandCheck();
 
-  const [checking, setChecking] = useState(false);
-  const [checkedAt, setCheckedAt] = useState<number | null>(null);
   const [recheckedKeys, setRecheckedKeys] = useState<Set<string>>(new Set());
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [showMatched, setShowMatched] = useState(false);
@@ -64,19 +83,18 @@ export function PlatformSettingsStep({
   ).length;
   const matchCount = settings.filter((s) => s.status === "ok").length;
 
+  const readState = platformReadState(check, checking);
+
   const handleRecheck = async (keys: string[]) => {
-    setChecking(true);
-    setError(null);
-    try {
-      const result = await recheck({ seasonId });
-      setCheckedAt(result.checkedAt);
+    if (await platformRead.read()) {
       setRecheckedKeys((prev) => new Set([...prev, ...keys]));
-    } catch (err) {
-      setError(getErrorMessage(err, `Couldn't read ${platform} just now. Try again in a minute.`));
-    } finally {
-      setChecking(false);
     }
   };
+
+  // Check again for the whole step: the settings still to change stay
+  // open with their result, like "I've changed it".
+  const handleCheckAll = () =>
+    void handleRecheck(settings.filter((s) => s.status === "needsChange").map((s) => s.key));
 
   const handleHandCheck = async (key: string, checked: boolean) => {
     setSavingKey(key);
@@ -117,8 +135,6 @@ export function PlatformSettingsStep({
       />
     );
 
-  const lastRead = checkedAt;
-
   return (
     <Stack gap="md">
       <SetupStepHeader
@@ -138,19 +154,47 @@ export function PlatformSettingsStep({
           InfiniFaab can&apos;t read this league&apos;s waiver settings, so there&apos;s nothing
           to line up here.
         </Text>
+      ) : readState === "reading" ? (
+        // The first read: every setting would show as "check by hand"
+        // until it lands.
+        <Group gap="xs" py="md">
+          <Loader size="sm" />
+          <Text size="sm" c="dimmed">
+            Reading your league&apos;s settings on {platform}…
+          </Text>
+        </Group>
       ) : (
         <>
-          <Group gap={6}>
-            <span className={glass.pill} style={pillStyle("green")}>
-              {matchCount} match
-            </span>
-            <span className={glass.pill} style={pillStyle(toChange > 0 ? "yellow" : "gray")}>
-              {toChange} to change
-            </span>
-            <span className={glass.pill} style={pillStyle("gray")}>
-              {byHandLeft} to check by hand
-            </span>
-          </Group>
+          {readState === "notRead" && (
+            <Alert color="yellow" variant="light">
+              <Stack gap={6}>
+                {platformRead.error && <Text size="sm">{platformRead.error}</Text>}
+                <Text size="sm">
+                  InfiniFaab hasn&apos;t read your league&apos;s settings on {platform} yet, so it
+                  can&apos;t tell which ones match.
+                </Text>
+                <Group>
+                  <Button size="xs" variant="light" loading={checking} onClick={handleCheckAll}>
+                    Check again
+                  </Button>
+                </Group>
+              </Stack>
+            </Alert>
+          )}
+
+          {readState === "read" && (
+            <Group gap={6}>
+              <span className={glass.pill} style={pillStyle("green")}>
+                {matchCount} match
+              </span>
+              <span className={glass.pill} style={pillStyle(toChange > 0 ? "yellow" : "gray")}>
+                {toChange} to change
+              </span>
+              <span className={glass.pill} style={pillStyle("gray")}>
+                {byHandLeft} to check by hand
+              </span>
+            </Group>
+          )}
 
           {open.map(renderSetting)}
 
@@ -172,10 +216,24 @@ export function PlatformSettingsStep({
             </Stack>
           )}
 
-          {lastRead !== null && (
-            <Text size="xs" c="dimmed">
-              Checked against {platform} {formatClock(lastRead)}.
-            </Text>
+          {readState === "read" && (
+            <Group gap="xs" justify="space-between" wrap="nowrap">
+              <Text size="xs" c="dimmed">
+                {checking
+                  ? `Checking ${platform}…`
+                  : checkedAt !== null
+                    ? `Checked against ${platform} ${formatClock(checkedAt)}.`
+                    : `Showing the settings last read from ${platform}.`}
+              </Text>
+              <Button
+                size="compact-xs"
+                variant="subtle"
+                loading={checking}
+                onClick={handleCheckAll}
+              >
+                Check again
+              </Button>
+            </Group>
           )}
         </>
       )}
@@ -183,6 +241,11 @@ export function PlatformSettingsStep({
       {error && (
         <Alert color="red" variant="light">
           {error}
+        </Alert>
+      )}
+      {platformRead.error && readState === "read" && (
+        <Alert color="red" variant="light">
+          {platformRead.error}
         </Alert>
       )}
 
