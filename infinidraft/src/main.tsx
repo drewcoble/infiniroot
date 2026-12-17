@@ -1,4 +1,4 @@
-import { ConvexAuthProvider } from "@convex-dev/auth/react";
+import { AppAuthProvider } from "@shared/auth/AppAuthProvider";
 import { ConvexQueryClient } from "@convex-dev/react-query";
 import { Card, MantineProvider, Modal, SegmentedControl, mergeThemeOverrides } from "@mantine/core";
 import "@mantine/core/styles.css";
@@ -123,11 +123,7 @@ ReactDOM.createRoot(rootElement).render(
         VITE_AUTH_COOKIE_DOMAIN - see src/lib/authStorage.ts and
         SNAKE_DRAFT.md §5.4 for why a session needs to be readable across
         subdomains rather than trapped on whichever one signed in. */}
-    <ConvexAuthProvider
-      client={convex}
-      shouldHandleCode={false}
-      {...(authCookieStorage ? { storage: authCookieStorage } : {})}
-    >
+    <AppAuthProvider client={convex} convexAuthStorage={authCookieStorage}>
       <QueryClientProvider client={queryClient}>
         <MantineProvider
           theme={draftTheme}
@@ -138,6 +134,6 @@ ReactDOM.createRoot(rootElement).render(
           <RouterProvider router={router} />
         </MantineProvider>
       </QueryClientProvider>
-    </ConvexAuthProvider>
+    </AppAuthProvider>
   </React.StrictMode>,
 );
