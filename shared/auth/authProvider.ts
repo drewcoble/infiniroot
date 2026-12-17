@@ -5,6 +5,9 @@ import { createContext, useContext } from "react";
 // reads the same flag, so one Clerk application signs people into all of
 // them. Anything else keeps Convex Auth, exactly as before. A build-time
 // constant, so components can branch on it without breaking hook order.
+// Vite replaces it in each app's build; shared's own tsup build (design-sync
+// previews) pins it to "convex" with --env in shared/package.json, since
+// import.meta.env is undefined there.
 export const AUTH_PROVIDER: "clerk" | "convex" =
   import.meta.env.VITE_AUTH_PROVIDER === "clerk" ? "clerk" : "convex";
 

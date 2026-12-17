@@ -22,5 +22,7 @@ export * from "./RookieBadge";
 export * from "./SignedOutHeader";
 export * from "./SortArrow";
 export * from "./AuthPanel";
+export * from "./auth/AppAuthProvider";
+export * from "./auth/authProvider";
 export * from "./BottomNav";
 export * from "./AppHeader";

@@ -16,7 +16,7 @@
     "BottomNav": { "cardMode": "single", "viewport": "390x320" }
   },
   "provider": {
-    "component": "ConvexAuthProvider",
+    "component": "AppAuthProvider",
     "props": {
       "client": { "$ref": "previewConvexClient" }
     },
