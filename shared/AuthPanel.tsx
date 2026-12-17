@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useAuthActions } from "@convex-dev/auth/react";
-import { SignIn } from "@clerk/react";
+import { SignIn, useAuth } from "@clerk/react";
 import {
   Alert,
   Anchor,
@@ -72,16 +72,25 @@ export function AuthPanel(props: AuthPanelProps = {}) {
 // and L02Code). Hash routing keeps Clerk's steps out of the app's router.
 function ClerkAuthPanel({ afterAuthChange }: AuthPanelProps) {
   const { isAuthenticated, isLoading } = useConvexAuth();
+  const { isSignedIn } = useAuth();
   const { signOut } = useAppAuthActions();
 
   if (isLoading) {
     return null;
   }
 
-  if (isAuthenticated) {
+  // Signed in to Clerk but Convex didn't accept the token (e.g. no Convex
+  // integration / `convex` JWT template on the instance). <SignIn/> can't
+  // render for a signed-in user - Clerk redirects to "/", which lands back
+  // here, in a loop - so offer sign-out instead (see infinidata/AUTH.md).
+  if (isAuthenticated || isSignedIn) {
     return (
       <Stack gap="sm">
-        <Text c="dimmed">You are signed in.</Text>
+        <Text c="dimmed">
+          {isAuthenticated
+            ? "You are signed in."
+            : "You're signed in, but this app couldn't confirm it. Sign out and try again."}
+        </Text>
         <Button
           variant="default"
           onClick={() => {

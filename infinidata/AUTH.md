@@ -32,10 +32,14 @@ Dashboard straight into the env settings.
 `CLERK_SECRET_KEY` and the webhook signing secret only ever go in Convex
 env (stories 166/167). Never in a `VITE_` variable.
 
-In Clerk, the **Convex integration** must be on for each instance (Clerk
-Dashboard → Integrations → Convex). It makes Clerk's session tokens carry
-the `convex` audience Convex expects. Without it, `ConvexProviderWithClerk`
-falls back to a JWT template named `convex`.
+Each Clerk instance needs a way to mint tokens with the `convex` audience.
+`ConvexProviderWithClerk` uses the session token when it already carries
+`aud: "convex"` (Clerk Dashboard → Integrations → Convex), and otherwise a
+JWT template named `convex`. The development instance uses the template
+(created Dec 16, 2026 with the CLI: `aud: "convex"` plus `email`,
+`email_verified`, `name`, `given_name`, `family_name`, `external_id`, 60s
+lifetime). Production needs one or the other before its flag flips. Without
+either, Clerk signs people in but Convex sees no one.
 
 ## Shared session across the apps
 
