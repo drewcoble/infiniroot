@@ -73,6 +73,17 @@ row already linked to another Clerk account is never taken, an unverified
 email never links, and Apple private relay addresses link only by
 `clerkUserId`/`externalId`. `clerkUserId` is written once.
 
+Convex Auth's password sign-up never checks the email it stores, so anyone
+could register someone else's address first. When a Clerk sign-in (or the
+webhook) claims a row by email, the same mutation deletes that row's Convex
+Auth accounts, their codes, its sessions and their refresh tokens
+(`removeConvexAuthSignIns`): the verified Clerk account becomes the only way
+in. That person can no longer use password sign-in in apps still on Convex
+Auth, and a Convex Auth token already issued keeps working until it expires
+(an hour). Linking by `externalId` keeps the password, since the import
+(story 167) decides those matches deliberately; 167 should not match by an
+unverified email for the same reason.
+
 ### Webhook
 
 `POST <Convex site URL>/clerk/webhook` (the deployment's `.convex.site`

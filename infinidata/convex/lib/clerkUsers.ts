@@ -1,6 +1,6 @@
 import type { UserIdentity } from "convex/server";
 import type { Infer } from "convex/values";
-import type { Doc } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import type { signInAppValidator } from "../schema";
 
@@ -85,7 +85,8 @@ export type LinkResult =
 // Finds or creates the users row for a Clerk account, in this order:
 // clerkUserId, then Clerk externalId (our users id), then verified email,
 // else a new row. Writes at most one users row; reads only through indexes
-// (by_clerk_user_id, a direct get, the email index).
+// (by_clerk_user_id, a direct get, the email index, and the auth tables'
+// own indexes when an email claim removes the row's Convex Auth sign-ins).
 export async function linkClerkUser(
   ctx: MutationCtx,
   facts: ClerkUserFacts,
@@ -110,7 +111,14 @@ export async function linkClerkUser(
     return { status: "linked", user: { ...linked, ...patch }, created: false };
   }
 
-  const claim = async (user: Doc<"users">): Promise<LinkResult> => {
+  const claim = async (
+    user: Doc<"users">,
+    { byEmail }: { byEmail: boolean },
+  ): Promise<LinkResult> => {
+    // Convex Auth's password sign-up never checks the email it stores, so
+    // a row found by email may have been registered by someone else first.
+    // The verified Clerk account becomes the row's only way in.
+    if (byEmail) await removeConvexAuthSignIns(ctx, user._id);
     const patch: Partial<Doc<"users">> = { clerkUserId: facts.clerkUserId };
     if (user.name === undefined && name) patch.name = name;
     await ctx.db.patch(user._id, patch);
@@ -120,7 +128,7 @@ export async function linkClerkUser(
   if (facts.externalId) {
     const usersId = ctx.db.normalizeId("users", facts.externalId);
     const user = usersId ? await ctx.db.get(usersId) : null;
-    if (user && isClaimable(user)) return await claim(user);
+    if (user && isClaimable(user)) return await claim(user, { byEmail: false });
   }
 
   const email = linkableEmail(facts);
@@ -132,7 +140,9 @@ export async function linkClerkUser(
       .withIndex("email", (q) => q.eq("email", email))
       .take(2);
     const [only] = matches;
-    if (matches.length === 1 && only && isClaimable(only)) return await claim(only);
+    if (matches.length === 1 && only && isClaimable(only)) {
+      return await claim(only, { byEmail: true });
+    }
   }
 
   const storedEmail = verifiedEmail(facts);
@@ -147,4 +157,38 @@ export async function linkClerkUser(
   const user = await ctx.db.get(userId);
   if (!user) throw new Error("Couldn't create the user.");
   return { status: "linked", user, created: true };
+}
+
+// Deletes every Convex Auth way into a users row: its accounts (the
+// password, with any codes issued for it), its sessions and their refresh
+// tokens. A Convex Auth token already issued keeps working until it expires
+// (an hour by default), since tokens are checked without a read.
+export async function removeConvexAuthSignIns(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+): Promise<void> {
+  const accounts = await ctx.db
+    .query("authAccounts")
+    .withIndex("userIdAndProvider", (q) => q.eq("userId", userId))
+    .collect();
+  for (const account of accounts) {
+    const codes = await ctx.db
+      .query("authVerificationCodes")
+      .withIndex("accountId", (q) => q.eq("accountId", account._id))
+      .collect();
+    for (const code of codes) await ctx.db.delete(code._id);
+    await ctx.db.delete(account._id);
+  }
+  const sessions = await ctx.db
+    .query("authSessions")
+    .withIndex("userId", (q) => q.eq("userId", userId))
+    .collect();
+  for (const session of sessions) {
+    const tokens = await ctx.db
+      .query("authRefreshTokens")
+      .withIndex("sessionId", (q) => q.eq("sessionId", session._id))
+      .collect();
+    for (const token of tokens) await ctx.db.delete(token._id);
+    await ctx.db.delete(session._id);
+  }
 }

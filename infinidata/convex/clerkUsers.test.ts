@@ -50,7 +50,41 @@ async function setup() {
   // Any query that resolves the caller through getCurrentUserId.
   const whoAmI = (as: ReturnType<typeof t.withIdentity>) =>
     as.query(internal.users.currentUserIdForAction, {});
-  return { t, insertUser, getUser, allUsers, asClerk, whoAmI };
+  // A Convex Auth password account with a session, a refresh token and a
+  // pending code, as auth:signIn's signUp flow would leave it.
+  const givePassword = (userId: Id<"users">, email: string) =>
+    t.run(async (ctx) => {
+      const accountId = await ctx.db.insert("authAccounts", {
+        userId,
+        provider: "password",
+        providerAccountId: email,
+        secret: "hashed",
+      });
+      await ctx.db.insert("authVerificationCodes", {
+        accountId,
+        provider: "password",
+        code: "code",
+        expirationTime: Date.now() + 60_000,
+      });
+      for (let i = 0; i < 2; i++) {
+        const sessionId = await ctx.db.insert("authSessions", {
+          userId,
+          expirationTime: Date.now() + 60_000,
+        });
+        await ctx.db.insert("authRefreshTokens", {
+          sessionId,
+          expirationTime: Date.now() + 60_000,
+        });
+      }
+    });
+  const convexAuthRows = () =>
+    t.run(async (ctx) => ({
+      accounts: await ctx.db.query("authAccounts").collect(),
+      codes: await ctx.db.query("authVerificationCodes").collect(),
+      sessions: await ctx.db.query("authSessions").collect(),
+      tokens: await ctx.db.query("authRefreshTokens").collect(),
+    }));
+  return { t, insertUser, getUser, allUsers, asClerk, whoAmI, givePassword, convexAuthRows };
 }
 
 describe("getCurrentUserId", () => {
@@ -162,6 +196,43 @@ describe("ensureCurrentUser linking a Clerk sign-in", () => {
     expect(await s.allUsers()).toHaveLength(1);
     const profiles = await s.t.run(async (ctx) => ctx.db.query("userProfiles").collect());
     expect(profiles).toHaveLength(1);
+  });
+
+  it("removes the password and sessions of an account it claims by email", async () => {
+    const s = await setup();
+    // Someone signs up with Convex Auth's password flow using another
+    // person's email (it's never checked) before that person joins.
+    const claimed = await s.insertUser({ email: "victim@example.com" });
+    await s.givePassword(claimed, "victim@example.com");
+    const bystander = await s.insertUser({ email: "other@example.com" });
+    await s.givePassword(bystander, "other@example.com");
+
+    const as = s.asClerk("user_victim", { email: "victim@example.com", emailVerified: true });
+    await as.mutation(api.users.ensureCurrentUser, {});
+
+    expect(await s.whoAmI(as)).toBe(claimed);
+    const rows = await s.convexAuthRows();
+    expect(rows.accounts.map((a) => a.userId)).toEqual([bystander]);
+    expect(rows.codes).toHaveLength(1);
+    expect(rows.sessions.map((x) => x.userId)).toEqual([bystander, bystander]);
+    expect(rows.tokens).toHaveLength(2);
+    expect(rows.tokens.every((x) => rows.sessions.some((y) => y._id === x.sessionId))).toBe(true);
+  });
+
+  it("keeps the password of an account it links by externalId", async () => {
+    const s = await setup();
+    const existing = await s.insertUser({ email: "kept@example.com" });
+    await s.givePassword(existing, "kept@example.com");
+    const as = s.asClerk("user_kept", {
+      email: "kept@example.com",
+      emailVerified: true,
+      externalId: existing,
+    });
+    await as.mutation(api.users.ensureCurrentUser, {});
+    expect(await s.whoAmI(as)).toBe(existing);
+    const rows = await s.convexAuthRows();
+    expect(rows.accounts).toHaveLength(1);
+    expect(rows.sessions).toHaveLength(2);
   });
 
   it("never links by an unverified email, and doesn't store it", async () => {
@@ -361,9 +432,13 @@ describe("Clerk webhook", () => {
   it("user.created links an existing account by verified email", async () => {
     const s = await setup();
     const existing = await s.insertUser({ email: "pat@example.com" });
+    await s.givePassword(existing, "pat@example.com");
     await send(s.t, { type: "user.created", data: clerkUser("user_link") });
     expect((await s.getUser(existing))?.clerkUserId).toBe("user_link");
     expect(await s.allUsers()).toHaveLength(1);
+    const rows = await s.convexAuthRows();
+    expect(rows.accounts).toHaveLength(0);
+    expect(rows.sessions).toHaveLength(0);
   });
 
   it("user.created doesn't link by an unverified email", async () => {
