@@ -201,8 +201,52 @@ const rosVorBoardFields = {
   computedAt: v.number(),
 };
 
+// Which web app a person was in when their account was created (users.
+// createdApp below). Same four apps as yahooOAuthStates.app.
+export const signInAppValidator = v.union(
+  v.literal("infinidraft"),
+  v.literal("infinileague"),
+  v.literal("infinifaab"),
+  v.literal("infiniyoffs"),
+);
+
 export default defineSchema({
   ...authTables,
+
+  // Our users table is the source of truth for every user id (leagues,
+  // billing, Yoffs members, auction bids, invites) under both sign-in
+  // providers (epic 160). Redefined here over authTables.users with the
+  // same fields and indexes Convex Auth expects, plus the Clerk link, so
+  // when authTables goes away at the cutover (story 173) this definition
+  // stays and no id changes. See convex/lib/currentUser.ts and
+  // convex/lib/clerkUsers.ts.
+  users: defineTable({
+    // authTables.users (@convex-dev/auth 0.0.94) - keep in step with it
+    // until the cutover.
+    name: v.optional(v.string()),
+    image: v.optional(v.string()),
+    email: v.optional(v.string()),
+    emailVerificationTime: v.optional(v.number()),
+    phone: v.optional(v.string()),
+    phoneVerificationTime: v.optional(v.number()),
+    isAnonymous: v.optional(v.boolean()),
+    // Clerk's user id ("user_..."), written once when a Clerk sign-in is
+    // linked to this row (story 166).
+    clerkUserId: v.optional(v.string()),
+    // Set only on rows created for a new Clerk account - the "new account"
+    // moment the welcome email (story 178) hooks into. createdApp is the
+    // app they signed up in, when known (a row the Clerk webhook created
+    // first gets it on their first sign-in).
+    createdVia: v.optional(v.literal("clerk")),
+    createdApp: v.optional(signInAppValidator),
+    // When Clerk reported the account deleted (user.deleted webhook). The
+    // row and everything that points at it stays; the Clerk sign-in just
+    // stops resolving to it.
+    deletedAt: v.optional(v.number()),
+  })
+    .index("email", ["email"])
+    .index("phone", ["phone"])
+    .index("by_clerk_user_id", ["clerkUserId"]),
 
   userProfiles: defineTable({
     // Optional + still indexed during migration away from tokenIdentifier;

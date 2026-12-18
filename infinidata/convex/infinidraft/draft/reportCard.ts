@@ -24,7 +24,7 @@ import {
 } from "../../draftValues";
 import { resolveDraftType } from "../../draftType";
 import { RELEVANT_ADP_CEILING } from "./tiers";
-import { getAuthUserId } from "@convex-dev/auth/server";
+import { getCurrentUserId } from "../../lib/currentUser";
 import { requireDraftOwner } from "../../lib/access";
 import {
   optimizeLineup,
@@ -1153,7 +1153,7 @@ export const getDraftReportCardPublic = query({
     // ensureReportSummaryGenerated/regenerateReportSummary each still run
     // their own requireDraftOwner check server-side, so a non-owner's
     // mutation call would just fail regardless of what this said.
-    const userId = await getAuthUserId(ctx);
+    const userId = await getCurrentUserId(ctx);
     const isOwner = userId !== null && userId === league.ownerId;
 
     return {
@@ -1219,7 +1219,7 @@ export const ensureReportSummaryGenerated = mutation({
     const { draft } = await requireDraftOwner(ctx, args.seasonId);
     if (draft.status !== "complete" || draft.kind !== "real") return;
 
-    const userId = await getAuthUserId(ctx);
+    const userId = await getCurrentUserId(ctx);
     if (!userId || !(await hasProAccess(ctx, userId))) return;
 
     const existing = await ctx.db
@@ -1271,7 +1271,7 @@ export const regenerateReportSummary = mutation({
       throw new Error("Draft isn't complete yet.");
     }
 
-    const userId = await getAuthUserId(ctx);
+    const userId = await getCurrentUserId(ctx);
     if (!userId || !(await hasProAccess(ctx, userId))) {
       throw new Error("Report Card is a Pro feature.");
     }

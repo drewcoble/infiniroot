@@ -1,12 +1,11 @@
-import { useEffect } from "react";
 import { createRootRoute, Outlet, useLocation } from "@tanstack/react-router";
 import { Stack, Text } from "@mantine/core";
 // convex/react's useConvexAuth, not @convex-dev/auth/react's - same reason
 // as the other two apps' __root.tsx: this one waits for server confirmation
 // of the token, not just "we have some token value in local state".
-import { useConvexAuth, useMutation } from "convex/react";
-import { api } from "@infinidata/api";
+import { useConvexAuth } from "convex/react";
 import { AuthPanel } from "@shared/AuthPanel";
+import { useEnsureCurrentUser } from "@shared/auth/useEnsureCurrentUser";
 import { LoadingSplash, useLoadingSplash } from "@shared/LoadingSplash";
 import { PageContainer } from "@shared/PageContainer";
 import { RouteErrorFallback } from "@shared/RouteErrorFallback";
@@ -20,20 +19,17 @@ export const Route = createRootRoute({
 
 function RootComponent() {
   const { isAuthenticated, isLoading } = useConvexAuth();
-  // Upserts the shared userProfiles row on sign-in - same call the other
-  // two apps' __root.tsx make.
-  const ensureUser = useMutation(api.users.ensureCurrentUser);
-  useEffect(() => {
-    if (isAuthenticated) {
-      void ensureUser({});
-    }
-  }, [ensureUser, isAuthenticated]);
+  // Upserts the shared userProfiles row on sign-in (and, under Clerk, links
+  // the account to our users row first) - same call every app's __root.tsx
+  // makes.
+  const linkingUser = useEnsureCurrentUser("infinifaab", isAuthenticated);
+  const loading = isLoading || linkingUser;
 
-  useLoadingSplash(isLoading);
+  useLoadingSplash(loading);
 
   return (
     <>
-      <RootContent isLoading={isLoading} isAuthenticated={isAuthenticated} />
+      <RootContent isLoading={loading} isAuthenticated={isAuthenticated} />
       <LoadingSplash wordmark="faab" />
     </>
   );

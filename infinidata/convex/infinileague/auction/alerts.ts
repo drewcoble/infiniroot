@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { getAuthUserId } from "@convex-dev/auth/server";
+import { getCurrentUserId } from "../../lib/currentUser";
 import {
   internalMutation,
   mutation,
@@ -567,7 +567,7 @@ export interface AlertSummary {
 export const getMyAlertSummary = query({
   args: {},
   handler: async (ctx): Promise<AlertSummary | null> => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getCurrentUserId(ctx);
     if (!userId) return null;
     const unread = await ctx.db
       .query("faAlerts")
@@ -595,7 +595,7 @@ export interface AlertListItem extends AlertItem {
 export const listMyAlerts = query({
   args: { limit: v.optional(v.number()) },
   handler: async (ctx, args): Promise<AlertListItem[]> => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getCurrentUserId(ctx);
     if (!userId) return [];
     const limit = Math.min(Math.max(args.limit ?? 30, 1), MAX_LIST);
     const alerts = await ctx.db
@@ -622,7 +622,7 @@ export const listMyAlerts = query({
 export const markAlertRead = mutation({
   args: { alertId: v.id("faAlerts") },
   handler: async (ctx, args): Promise<void> => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getCurrentUserId(ctx);
     if (!userId) throw new Error("You must be signed in.");
     const alert = await ctx.db.get(args.alertId);
     if (!alert || alert.userId !== userId) throw new Error("Alert not found.");
@@ -635,7 +635,7 @@ export const markAlertRead = mutation({
 export const markAllAlertsRead = mutation({
   args: {},
   handler: async (ctx): Promise<{ more: boolean }> => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getCurrentUserId(ctx);
     if (!userId) throw new Error("You must be signed in.");
     const unread = await ctx.db
       .query("faAlerts")
@@ -657,7 +657,7 @@ export interface AlertPrefs {
 export const getMyAlertPrefs = query({
   args: {},
   handler: async (ctx): Promise<AlertPrefs | null> => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getCurrentUserId(ctx);
     if (!userId) return null;
     const prefs = await ctx.db
       .query("faAlertPrefs")
@@ -679,7 +679,7 @@ export const getMyAlertPrefs = query({
 export const setAlertPref = mutation({
   args: { kind: alertKindValidator, on: v.boolean() },
   handler: async (ctx, args): Promise<void> => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getCurrentUserId(ctx);
     if (!userId) throw new Error("You must be signed in.");
     const prefs = await ctx.db
       .query("faAlertPrefs")

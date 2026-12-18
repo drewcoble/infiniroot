@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import { action } from "../../_generated/server";
 import { internal, api } from "../../_generated/api";
-import { getAuthUserId } from "@convex-dev/auth/server";
+import { getCurrentUserIdInAction } from "../../lib/currentUser";
 import { requireAppBaseUrl } from "../yahoo/client";
 import {
   createCheckoutSession,
@@ -18,7 +18,7 @@ import {
 export const startCheckout = action({
   args: { successPath: v.string(), cancelPath: v.string() },
   handler: async (ctx, args): Promise<{ url: string }> => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getCurrentUserIdInAction(ctx);
     if (!userId) {
       throw new Error("You must be signed in.");
     }
@@ -52,7 +52,7 @@ export const startCheckout = action({
 export const openBillingPortal = action({
   args: { returnPath: v.string() },
   handler: async (ctx, args): Promise<{ url: string }> => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getCurrentUserIdInAction(ctx);
     if (!userId) {
       throw new Error("You must be signed in.");
     }
@@ -80,7 +80,7 @@ export const openBillingPortal = action({
 export const reconcileCheckoutSession = action({
   args: { sessionId: v.string() },
   handler: async (ctx, args): Promise<void> => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getCurrentUserIdInAction(ctx);
     if (!userId) {
       throw new Error("You must be signed in.");
     }

@@ -1,5 +1,5 @@
 import { v, type Infer } from "convex/values";
-import { getAuthUserId } from "@convex-dev/auth/server";
+import { getCurrentUserId } from "../../lib/currentUser";
 import { internalMutation, query, type MutationCtx, type QueryCtx } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
 
@@ -261,7 +261,7 @@ export interface FailingAuctionJobRow {
 export const listFailingAuctionJobs = query({
   args: {},
   handler: async (ctx): Promise<FailingAuctionJobRow[]> => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getCurrentUserId(ctx);
     if (!userId) throw new Error("You must be signed in.");
     const profile = await ctx.db
       .query("userProfiles")

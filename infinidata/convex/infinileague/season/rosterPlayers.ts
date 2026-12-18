@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { getAuthUserId } from "@convex-dev/auth/server";
+import { getCurrentUserId } from "../../lib/currentUser";
 import { internalQuery, query } from "../../_generated/server";
 import { Doc, Id } from "../../_generated/dataModel";
 import { requireSeasonOwner } from "../../lib/access";
@@ -15,7 +15,7 @@ export const requireOwnedTeamForRead = internalQuery({
     ctx,
     args,
   ): Promise<{ team: Doc<"seasonTeams">; season: Doc<"seasons">; league: Doc<"leagues"> }> => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getCurrentUserId(ctx);
     if (!userId) {
       throw new Error("You must be signed in.");
     }

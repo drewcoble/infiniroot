@@ -4,10 +4,11 @@ import { Stack, Text } from "@mantine/core";
 // convex/react's useConvexAuth, not @convex-dev/auth/react's - same reason
 // as the other apps' __root.tsx: this one waits for server confirmation
 // of the token, not just "we have some token value in local state".
-import { useConvexAuth, useMutation, useQuery } from "convex/react";
+import { useConvexAuth, useQuery } from "convex/react";
 import { api } from "@infinidata/api";
 import { AuthPanel } from "@shared/AuthPanel";
-import { useAppAuthActions } from "@shared/auth/authProvider";
+import { AUTH_PROVIDER, useAppAuthActions } from "@shared/auth/authProvider";
+import { useEnsureCurrentUser } from "@shared/auth/useEnsureCurrentUser";
 import { useWatchedLeagueIds } from "../lib/watchedLeagues";
 import { LoadingSplash, useLoadingSplash } from "@shared/LoadingSplash";
 import { PageContainer } from "@shared/PageContainer";
@@ -62,16 +63,17 @@ function RootComponent() {
   }, [canWatch, isLoading, isAuthenticated, signInAnonymously]);
 
   // Upserts the shared userProfiles row on sign-in - same call the other
-  // apps' __root.tsx make. Not for an anonymous visitor.
-  const ensureUser = useMutation(api.users.ensureCurrentUser);
-  useEffect(() => {
-    if (signedIn) {
-      void ensureUser({});
-    }
-  }, [ensureUser, signedIn]);
+  // apps' __root.tsx make. Not for an anonymous visitor. Under Clerk (no
+  // anonymous visitors) it runs on any sign-in: it's what links the Clerk
+  // account to our users row, and until then getAccount is null.
+  const linkingUser = useEnsureCurrentUser(
+    "infiniyoffs",
+    AUTH_PROVIDER === "clerk" ? isAuthenticated : signedIn,
+  );
 
   const loading =
     isLoading ||
+    linkingUser ||
     publicPending ||
     (isAuthenticated ? account === undefined : canWatch && !anonymousFailed);
   useLoadingSplash(loading);

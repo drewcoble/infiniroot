@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { getAuthUserId } from "@convex-dev/auth/server";
+import { getCurrentUserId } from "../lib/currentUser";
 import { mutation, query, type QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { requireSeasonOwner, requireSeasonViewer } from "../lib/access";
@@ -88,7 +88,7 @@ async function leagueSeasons(ctx: QueryCtx, leagueId: Id<"leagues">) {
 export const listMySeasons = query({
   args: {},
   handler: async (ctx): Promise<YoffsSeason[]> => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getCurrentUserId(ctx);
     if (!userId) {
       throw new Error("You must be signed in.");
     }
@@ -156,7 +156,7 @@ export const listMySeasons = query({
 export const getAccount = query({
   args: {},
   handler: async (ctx): Promise<{ isAnonymous: boolean } | null> => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getCurrentUserId(ctx);
     if (!userId) return null;
     const user = await ctx.db.get(userId);
     return { isAnonymous: user?.isAnonymous === true };

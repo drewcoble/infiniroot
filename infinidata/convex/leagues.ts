@@ -7,7 +7,7 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "./_generated/server";
-import { getAuthUserId } from "@convex-dev/auth/server";
+import { getCurrentUserId } from "./lib/currentUser";
 import { internal } from "./_generated/api";
 import type { Id, Doc } from "./_generated/dataModel";
 import { positionValidator } from "./positions";
@@ -108,7 +108,7 @@ export interface SeasonWithLeagueName extends Doc<"seasons"> {
 export const listSeasons = query({
   args: {},
   handler: async (ctx): Promise<SeasonWithLeagueName[]> => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getCurrentUserId(ctx);
     if (!userId) {
       throw new Error("You must be signed in.");
     }
@@ -171,7 +171,7 @@ export const listSeasons = query({
 export const listLinkedSeasons = query({
   args: {},
   handler: async (ctx): Promise<SeasonWithLeagueName[]> => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getCurrentUserId(ctx);
     if (!userId) {
       throw new Error("You must be signed in.");
     }
@@ -319,7 +319,7 @@ async function withAuctionInfo(
 export const listMyAuctionSeasons = query({
   args: {},
   handler: async (ctx): Promise<SeasonWithAuctionInfo[]> => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getCurrentUserId(ctx);
     if (!userId) {
       throw new Error("You must be signed in.");
     }
@@ -458,7 +458,7 @@ export const createLeague = mutation({
     espnLeagueId: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getCurrentUserId(ctx);
     if (!userId) {
       throw new Error("You must be signed in.");
     }

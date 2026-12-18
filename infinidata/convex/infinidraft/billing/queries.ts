@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 import { query, internalQuery } from "../../_generated/server";
-import { getAuthUserId } from "@convex-dev/auth/server";
+import { getCurrentUserId } from "../../lib/currentUser";
 import {
   countFreeLeagueGrantsForYear,
   FREE_LEAGUES_PER_YEAR,
@@ -18,7 +18,7 @@ import {
 export const getMyEntitlement = query({
   args: {},
   handler: async (ctx) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getCurrentUserId(ctx);
     if (!userId) {
       return {
         hasProAccess: false,
@@ -56,7 +56,7 @@ export const getSubscriptionRow = internalQuery({
 export const findUserForComp = query({
   args: { email: v.string() },
   handler: async (ctx, args) => {
-    const callerUserId = await getAuthUserId(ctx);
+    const callerUserId = await getCurrentUserId(ctx);
     if (!callerUserId) {
       throw new Error("You must be signed in.");
     }
@@ -71,12 +71,18 @@ export const findUserForComp = query({
     // userProfiles.email is stored lowercased (see convex/auth.ts's Password
     // profile callback), so the lookup needs the same normalization or a
     // differently-cased search misses a real match.
-    const profile = await ctx.db
+    // Two profiles can share an email once Clerk is on (a Clerk account
+    // that couldn't safely link gets its own row), so don't guess which one.
+    const matches = await ctx.db
       .query("userProfiles")
       .withIndex("by_email", (q) =>
         q.eq("email", args.email.trim().toLowerCase()),
       )
-      .unique();
+      .take(2);
+    if (matches.length > 1) {
+      throw new Error("More than one account uses this email.");
+    }
+    const [profile] = matches;
     if (!profile?.userId) return null;
 
     const subscription = await getSubscription(ctx, profile.userId);
@@ -97,7 +103,7 @@ export const findUserForComp = query({
 export const getMySubscription = query({
   args: {},
   handler: async (ctx) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getCurrentUserId(ctx);
     if (!userId) return null;
     const subscription = await getSubscription(ctx, userId);
     if (!subscription) return null;
