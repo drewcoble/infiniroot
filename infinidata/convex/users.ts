@@ -130,9 +130,9 @@ export const ensureCurrentUser = mutation({
       // (AUTH.md). Without them every existing person would silently get a
       // new, empty account - and clerkUserId is written once, so that
       // couldn't be undone by fixing the template later.
-      if (identity.emailVerified === undefined) {
+      if (typeof identity.emailVerified !== "boolean") {
         throw new Error(
-          "Clerk's Convex token has no email_verified claim - see infinidata/AUTH.md.",
+          "Clerk's Convex token has no true/false email_verified claim - see infinidata/AUTH.md.",
         );
       }
       const linked = await linkClerkUser(ctx, clerkFactsFromIdentity(identity), args.app);

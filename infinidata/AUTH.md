@@ -46,8 +46,8 @@ either, Clerk signs people in but Convex sees no one.
 
 Whichever it uses, the token must carry `email`, `email_verified` and
 `external_id` (Clerk's default session claims leave them out). Linking needs
-them, so `ensureCurrentUser` refuses a Clerk token with no `email_verified`
-claim rather than give an existing person a new, empty account that can't
+them, so `ensureCurrentUser` refuses a Clerk token whose `email_verified`
+claim is missing or isn't a true/false value rather than give an existing person a new, empty account that can't
 be undone later.
 
 ## Linking Clerk accounts to our users
@@ -82,7 +82,10 @@ in. That person can no longer use password sign-in in apps still on Convex
 Auth, and a Convex Auth token already issued keeps working until it expires
 (an hour). Linking by `externalId` keeps the password, since the import
 (story 167) decides those matches deliberately; 167 should not match by an
-unverified email for the same reason.
+unverified email for the same reason. Because the first Clerk sign-in removes the
+password everywhere, flip all four apps to Clerk together on an environment;
+otherwise that person is locked out of the apps still on Convex Auth, and
+signing up there again makes a second, empty account.
 
 ### Webhook
 

@@ -310,6 +310,13 @@ describe("ensureCurrentUser linking a Clerk sign-in", () => {
       s.asClerk("user_bare").mutation(api.users.ensureCurrentUser, {}),
     ).rejects.toThrow("email_verified");
     expect(await s.allUsers()).toHaveLength(0);
+    // A template that sends the claim as text ("true") is refused too.
+    await expect(
+      s.t
+        .withIdentity({ ...clerkIdentity("user_text"), emailVerified: "true" as unknown as boolean })
+        .mutation(api.users.ensureCurrentUser, {}),
+    ).rejects.toThrow("email_verified");
+    expect(await s.allUsers()).toHaveLength(0);
   });
 
   it("refuses an account the webhook marked deleted", async () => {
