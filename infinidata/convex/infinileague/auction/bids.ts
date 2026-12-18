@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import { mutation, query } from "../../_generated/server";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
-import { getAuthUserId } from "@convex-dev/auth/server";
+import { getCurrentUserId } from "../../lib/currentUser";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { requireSeasonParticipant, requireTeamAccess } from "../../lib/access";
 import { scheduleCycleClose } from "../../lib/auctionClose";
@@ -322,7 +322,7 @@ async function placeBidHandler(
 ): Promise<PlaceBidResult> {
   const { season, ownTeam } = await requireTeamAccess(ctx, args.seasonId, args.teamId);
   await assertTeamMayBid(ctx, args.seasonId, args.teamId);
-  const userId = await getAuthUserId(ctx);
+  const userId = await getCurrentUserId(ctx);
   if (!userId) {
     throw new Error("You must be signed in.");
   }

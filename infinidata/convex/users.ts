@@ -1,17 +1,21 @@
 import { v } from "convex/values";
-import { internalMutation, mutation, query } from "./_generated/server";
-import { getAuthUserId } from "@convex-dev/auth/server";
+import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { Doc, Id } from "./_generated/dataModel";
 import { MutationCtx, QueryCtx } from "./_generated/server";
+import { getCurrentUserId, isClerkIdentity } from "./lib/currentUser";
+import { clerkFactsFromIdentity, linkClerkUser } from "./lib/clerkUsers";
+import { signInAppValidator } from "./schema";
 
 function normalizeEmail(value?: string | null) {
   return value?.trim().toLowerCase() ?? "";
 }
 
-// The users table (from authTables) is the source of truth for email/name.
-// The JWT identity itself carries no email/name claims (no jwt.customClaims
-// configured in convex/auth.ts), so identity.email/identity.name are never
-// populated - always read profile fields off the users row instead.
+// The users table is the source of truth for email/name. Convex Auth's JWT
+// carries no email/name claims (no jwt.customClaims configured in
+// convex/auth.ts), so identity.email/identity.name are never populated for
+// it - always read profile fields off the users row instead. (Clerk's token
+// does carry them; convex/lib/clerkUsers.ts copies them onto the row when
+// it links or creates it.)
 async function getAuthUser(
   ctx: QueryCtx | MutationCtx,
   userId: Id<"users">,
@@ -21,9 +25,16 @@ async function getAuthUser(
 
 // identity.tokenIdentifier embeds a session id that rotates on every sign-in
 // (@convex-dev/auth JWT `sub` is `${userId}|${sessionId}`), so it cannot key
-// long-lived profile data. userId (from getAuthUserId) is the stable anchor;
-// the tokenIdentifier/email lookups below are legacy fallbacks for profiles
-// created before userId was tracked, and self-heal via the patch in callers.
+// long-lived profile data. userId (from getCurrentUserId) is the stable
+// anchor; the tokenIdentifier/email lookups below are legacy fallbacks for
+// profiles created before userId was tracked, and self-heal via the patch in
+// callers. A fallback only ever returns a profile with no userId yet or this
+// same one: never another user's profile (and its role) just because it
+// shares an email, which two users rows can once Clerk sign-ins exist.
+function isUnclaimedOrMine(profile: Doc<"userProfiles">, userId: Id<"users">) {
+  return profile.userId === undefined || profile.userId === userId;
+}
+
 async function getCurrentUserDoc(
   ctx: QueryCtx | MutationCtx,
   userId: Id<"users">,
@@ -46,7 +57,7 @@ async function getCurrentUserDoc(
     )
     .first();
 
-  if (byTokenIdentifier) {
+  if (byTokenIdentifier && isUnclaimedOrMine(byTokenIdentifier, userId)) {
     return byTokenIdentifier;
   }
 
@@ -56,7 +67,7 @@ async function getCurrentUserDoc(
       .withIndex("by_email", (q) => q.eq("email", normalizeEmail(email)))
       .first();
 
-    if (byEmail) {
+    if (byEmail && isUnclaimedOrMine(byEmail, userId)) {
       return byEmail;
     }
   }
@@ -67,7 +78,7 @@ async function getCurrentUserDoc(
 export const getCurrentUser = query({
   args: {},
   handler: async (ctx) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getCurrentUserId(ctx);
     if (!userId) {
       return null;
     }
@@ -95,22 +106,41 @@ export const getCurrentUser = query({
 // don't fail argument validation; remove it once those have cycled out.
 // It used to be merged into a super-admin allowlist, which let any
 // signed-in caller grant themselves super-admin by passing their own email.
+//
+// With a Clerk sign-in this is also where the Clerk account is linked to
+// our users row (convex/lib/clerkUsers.ts's linkClerkUser): until it runs
+// once, getCurrentUserId returns null for that person. `app` says which web
+// app they're in, recorded on a row created for a new Clerk account (the
+// welcome email's hook, story 178). Optional so older bundles still pass.
 export const ensureCurrentUser = mutation({
   args: {
     allowlistedEmails: v.optional(v.array(v.string())),
+    app: v.optional(signInAppValidator),
   },
-  handler: async (ctx) => {
-    const userId = await getAuthUserId(ctx);
-    if (!userId) {
-      throw new Error("You must be signed in.");
-    }
-
+  handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) {
       throw new Error("You must be signed in.");
     }
 
-    const authUser = await getAuthUser(ctx, userId);
+    let userId: Id<"users">;
+    let authUser: Doc<"users"> | null;
+    if (isClerkIdentity(identity)) {
+      const linked = await linkClerkUser(ctx, clerkFactsFromIdentity(identity), args.app);
+      if (linked.status === "deleted") {
+        throw new Error("This account was deleted.");
+      }
+      userId = linked.user._id;
+      authUser = linked.user;
+    } else {
+      const convexAuthUserId = await getCurrentUserId(ctx);
+      if (!convexAuthUserId) {
+        throw new Error("You must be signed in.");
+      }
+      userId = convexAuthUserId;
+      authUser = await getAuthUser(ctx, userId);
+    }
+
     const email = authUser?.email ?? null;
     const name = authUser?.name ?? email ?? "User";
 
@@ -159,7 +189,7 @@ export const ensureCurrentUser = mutation({
 export const getCurrentUserForDataFetch = query({
   args: {},
   handler: async (ctx) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getCurrentUserId(ctx);
     if (!userId) {
       return null;
     }
@@ -223,5 +253,15 @@ export const normalizeExistingEmailCasing = internalMutation({
     }
 
     return { patched };
+  },
+});
+
+// The caller's users id for an action (actions have no ctx.db) - only
+// called for Clerk tokens, by convex/lib/currentUser.ts's
+// getCurrentUserIdInAction. Runs with the action's own caller identity.
+export const currentUserIdForAction = internalQuery({
+  args: {},
+  handler: async (ctx): Promise<Id<"users"> | null> => {
+    return await getCurrentUserId(ctx);
   },
 });

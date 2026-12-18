@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { getAuthUserId } from "@convex-dev/auth/server";
+import { getCurrentUserId } from "../lib/currentUser";
 import { mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import { isLeagueAuthorized, requireSeasonOwner } from "../lib/access";
@@ -13,7 +13,7 @@ import { isLeagueAuthorized, requireSeasonOwner } from "../lib/access";
 const MAX_NAME = 40;
 
 async function requireUserId(ctx: QueryCtx | MutationCtx): Promise<Id<"users">> {
-  const userId = await getAuthUserId(ctx);
+  const userId = await getCurrentUserId(ctx);
   if (!userId) throw new Error("You must be signed in.");
   return userId;
 }

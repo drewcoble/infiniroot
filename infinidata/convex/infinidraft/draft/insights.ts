@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import { query, mutation, type QueryCtx, type MutationCtx } from "../../_generated/server";
 import { internal } from "../../_generated/api";
 import type { Id } from "../../_generated/dataModel";
-import { getAuthUserId } from "@convex-dev/auth/server";
+import { getCurrentUserId } from "../../lib/currentUser";
 import { scoringConfigValidator } from "../../scoring";
 import { requireSeasonOwner } from "../../lib/access";
 import { hasProAccess } from "../../lib/entitlements";
@@ -90,7 +90,7 @@ export const ensureInsightsGenerated = mutation({
   },
   handler: async (ctx, args) => {
     await requireSeasonOwner(ctx, args.seasonId);
-    const userId = await getAuthUserId(ctx);
+    const userId = await getCurrentUserId(ctx);
     if (!userId || !(await hasProAccess(ctx, userId))) return;
 
     const existing = await ctx.db
@@ -126,7 +126,7 @@ export const regenerateInsights = mutation({
   },
   handler: async (ctx, args) => {
     await requireSeasonOwner(ctx, args.seasonId);
-    const userId = await getAuthUserId(ctx);
+    const userId = await getCurrentUserId(ctx);
     if (!userId || !(await hasProAccess(ctx, userId))) {
       throw new Error("AI Insights is a Pro feature.");
     }

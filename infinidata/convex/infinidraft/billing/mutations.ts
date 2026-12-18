@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 import { internalMutation, mutation, MutationCtx } from "../../_generated/server";
-import { getAuthUserId } from "@convex-dev/auth/server";
+import { getCurrentUserId } from "../../lib/currentUser";
 import { Id } from "../../_generated/dataModel";
 
 const subscriptionStatusValidator = v.union(
@@ -172,7 +172,7 @@ export const setCompAccess = mutation({
     note: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const callerUserId = await getAuthUserId(ctx);
+    const callerUserId = await getCurrentUserId(ctx);
     if (!callerUserId) {
       throw new Error("You must be signed in.");
     }

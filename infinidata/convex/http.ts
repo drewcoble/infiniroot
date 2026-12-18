@@ -3,6 +3,9 @@ import { httpAction } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { auth } from "./auth";
 import { exchangeYahooCode, requireAppBaseUrl } from "./infinidraft/yahoo/client";
+import { processEnv } from "./lib/env";
+import { SvixVerificationError, verifySvixWebhook } from "./lib/svixWebhook";
+import { clerkUserEventFromPayload } from "./lib/clerkWebhookPayload";
 
 const http = httpRouter();
 
@@ -105,6 +108,57 @@ http.route({
     } catch (err) {
       const message = err instanceof Error ? err.message : "Unknown error.";
       return new Response(`Webhook error: ${message}`, { status: 400 });
+    }
+    return new Response(null, { status: 200 });
+  }),
+});
+
+// Clerk's notifications about its users (story 166): user.created,
+// user.updated (email/name changes) and user.deleted, carried onto our users
+// row by convex/clerkUsers.ts's applyClerkUserEvent. Unauthenticated by
+// necessity like the Stripe route above; the Svix signature over the raw
+// body, checked with CLERK_WEBHOOK_SIGNING_SECRET (Convex env only, never a
+// VITE_ variable - see AUTH.md), proves Clerk sent it. Read the body once,
+// as text, before parsing: the signature covers those exact bytes.
+http.route({
+  path: "/clerk/webhook",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const secret = processEnv?.CLERK_WEBHOOK_SIGNING_SECRET;
+    if (!secret) {
+      // Not set up on this deployment yet. A 5xx makes Clerk retry later
+      // instead of dropping the event.
+      return new Response("Clerk webhook isn't configured", { status: 503 });
+    }
+    const rawBody = await request.text();
+    try {
+      await verifySvixWebhook(
+        secret,
+        {
+          id: request.headers.get("svix-id"),
+          timestamp: request.headers.get("svix-timestamp"),
+          signature: request.headers.get("svix-signature"),
+        },
+        rawBody,
+      );
+    } catch (err) {
+      if (err instanceof SvixVerificationError) {
+        return new Response("Invalid signature", { status: 400 });
+      }
+      throw err;
+    }
+
+    let payload: unknown;
+    try {
+      payload = JSON.parse(rawBody);
+    } catch {
+      return new Response("Invalid JSON", { status: 400 });
+    }
+    const event = clerkUserEventFromPayload(payload);
+    // Other event types (sessions, emails, ...) aren't ours to act on;
+    // answering 200 stops Clerk retrying them.
+    if (event) {
+      await ctx.runMutation(internal.clerkUsers.applyClerkUserEvent, { event });
     }
     return new Response(null, { status: 200 });
   }),

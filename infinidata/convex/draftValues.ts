@@ -5,7 +5,7 @@ import {
   QueryCtx,
   MutationCtx,
 } from "./_generated/server";
-import { getAuthUserId } from "@convex-dev/auth/server";
+import { getCurrentUserId } from "./lib/currentUser";
 import { internal } from "./_generated/api";
 import { positionValidator, POSITIONS } from "./positions";
 import {
@@ -581,7 +581,7 @@ export const getDraftValues = query({
     position: v.optional(positionValidator),
   },
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getCurrentUserId(ctx);
     const proAccess = userId ? await hasProAccess(ctx, userId) : false;
 
     if (!proAccess) {
@@ -635,7 +635,7 @@ export const getDraftValues = query({
 // caller to gate against - the TV board (src/pages/DraftBoard/DraftBoard.tsx),
 // viewed on a second screen/projector that's frequently not logged in at all
 // even while the host's own device is. Gates Pro access against the drafting
-// league's OWNER instead of getAuthUserId(ctx) - the same fix
+// league's OWNER instead of getCurrentUserId(ctx) - the same fix
 // getDraftReportCardPublic already applies (see getRealDraftValues' comment
 // for what breaks otherwise: an anonymous or non-Pro viewer would silently
 // see the unrelated generic league's numbers even for a real Pro league).

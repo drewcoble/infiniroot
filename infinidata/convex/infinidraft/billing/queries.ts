@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 import { query, internalQuery } from "../../_generated/server";
-import { getAuthUserId } from "@convex-dev/auth/server";
+import { getCurrentUserId } from "../../lib/currentUser";
 import {
   countFreeLeagueGrantsForYear,
   FREE_LEAGUES_PER_YEAR,
@@ -18,7 +18,7 @@ import {
 export const getMyEntitlement = query({
   args: {},
   handler: async (ctx) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getCurrentUserId(ctx);
     if (!userId) {
       return {
         hasProAccess: false,
@@ -56,7 +56,7 @@ export const getSubscriptionRow = internalQuery({
 export const findUserForComp = query({
   args: { email: v.string() },
   handler: async (ctx, args) => {
-    const callerUserId = await getAuthUserId(ctx);
+    const callerUserId = await getCurrentUserId(ctx);
     if (!callerUserId) {
       throw new Error("You must be signed in.");
     }
@@ -97,7 +97,7 @@ export const findUserForComp = query({
 export const getMySubscription = query({
   args: {},
   handler: async (ctx) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getCurrentUserId(ctx);
     if (!userId) return null;
     const subscription = await getSubscription(ctx, userId);
     if (!subscription) return null;

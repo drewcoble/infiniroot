@@ -10,6 +10,7 @@
 
 import type * as auth from "../auth.js";
 import type * as authPasswordReset from "../authPasswordReset.js";
+import type * as clerkUsers from "../clerkUsers.js";
 import type * as crons from "../crons.js";
 import type * as defenseMatchups from "../defenseMatchups.js";
 import type * as draftType from "../draftType.js";
@@ -69,8 +70,8 @@ import type * as infinidraft_yahoo_waivers from "../infinidraft/yahoo/waivers.js
 import type * as infinileague_auction_alerts from "../infinileague/auction/alerts.js";
 import type * as infinileague_auction_bids from "../infinileague/auction/bids.js";
 import type * as infinileague_auction_calendar from "../infinileague/auction/calendar.js";
-import type * as infinileague_auction_cycleScope from "../infinileague/auction/cycleScope.js";
 import type * as infinileague_auction_corrections from "../infinileague/auction/corrections.js";
+import type * as infinileague_auction_cycleScope from "../infinileague/auction/cycleScope.js";
 import type * as infinileague_auction_cycles from "../infinileague/auction/cycles.js";
 import type * as infinileague_auction_dropList from "../infinileague/auction/dropList.js";
 import type * as infinileague_auction_drops from "../infinileague/auction/drops.js";
@@ -133,6 +134,9 @@ import type * as lib_alertKinds from "../lib/alertKinds.js";
 import type * as lib_alerts from "../lib/alerts.js";
 import type * as lib_auctionClose from "../lib/auctionClose.js";
 import type * as lib_auctionCorrections from "../lib/auctionCorrections.js";
+import type * as lib_clerkUsers from "../lib/clerkUsers.js";
+import type * as lib_clerkWebhookPayload from "../lib/clerkWebhookPayload.js";
+import type * as lib_currentUser from "../lib/currentUser.js";
 import type * as lib_dataFetch from "../lib/dataFetch.js";
 import type * as lib_dropList from "../lib/dropList.js";
 import type * as lib_dropMatching from "../lib/dropMatching.js";
@@ -164,6 +168,7 @@ import type * as lib_seasonCalendar from "../lib/seasonCalendar.js";
 import type * as lib_seasonRollover from "../lib/seasonRollover.js";
 import type * as lib_seasonTeams from "../lib/seasonTeams.js";
 import type * as lib_statsEqual from "../lib/statsEqual.js";
+import type * as lib_svixWebhook from "../lib/svixWebhook.js";
 import type * as lib_syncHash from "../lib/syncHash.js";
 import type * as lib_timezone from "../lib/timezone.js";
 import type * as lib_usageCalibration from "../lib/usageCalibration.js";
@@ -216,6 +221,7 @@ import type {
 declare const fullApi: ApiFromModules<{
   auth: typeof auth;
   authPasswordReset: typeof authPasswordReset;
+  clerkUsers: typeof clerkUsers;
   crons: typeof crons;
   defenseMatchups: typeof defenseMatchups;
   draftType: typeof draftType;
@@ -275,8 +281,8 @@ declare const fullApi: ApiFromModules<{
   "infinileague/auction/alerts": typeof infinileague_auction_alerts;
   "infinileague/auction/bids": typeof infinileague_auction_bids;
   "infinileague/auction/calendar": typeof infinileague_auction_calendar;
-  "infinileague/auction/cycleScope": typeof infinileague_auction_cycleScope;
   "infinileague/auction/corrections": typeof infinileague_auction_corrections;
+  "infinileague/auction/cycleScope": typeof infinileague_auction_cycleScope;
   "infinileague/auction/cycles": typeof infinileague_auction_cycles;
   "infinileague/auction/dropList": typeof infinileague_auction_dropList;
   "infinileague/auction/drops": typeof infinileague_auction_drops;
@@ -339,6 +345,9 @@ declare const fullApi: ApiFromModules<{
   "lib/alerts": typeof lib_alerts;
   "lib/auctionClose": typeof lib_auctionClose;
   "lib/auctionCorrections": typeof lib_auctionCorrections;
+  "lib/clerkUsers": typeof lib_clerkUsers;
+  "lib/clerkWebhookPayload": typeof lib_clerkWebhookPayload;
+  "lib/currentUser": typeof lib_currentUser;
   "lib/dataFetch": typeof lib_dataFetch;
   "lib/dropList": typeof lib_dropList;
   "lib/dropMatching": typeof lib_dropMatching;
@@ -370,6 +379,7 @@ declare const fullApi: ApiFromModules<{
   "lib/seasonRollover": typeof lib_seasonRollover;
   "lib/seasonTeams": typeof lib_seasonTeams;
   "lib/statsEqual": typeof lib_statsEqual;
+  "lib/svixWebhook": typeof lib_svixWebhook;
   "lib/syncHash": typeof lib_syncHash;
   "lib/timezone": typeof lib_timezone;
   "lib/usageCalibration": typeof lib_usageCalibration;

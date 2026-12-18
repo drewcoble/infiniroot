@@ -1,4 +1,4 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
+import { getCurrentUserId } from "./currentUser";
 import { QueryCtx, MutationCtx } from "../_generated/server";
 import { Doc, Id } from "../_generated/dataModel";
 
@@ -37,7 +37,7 @@ export async function requireSeasonOwner(
   ctx: QueryCtx | MutationCtx,
   seasonId: Id<"seasons">,
 ): Promise<{ season: Doc<"seasons">; league: Doc<"leagues"> }> {
-  const userId = await getAuthUserId(ctx);
+  const userId = await getCurrentUserId(ctx);
   if (!userId) {
     throw new Error("You must be signed in.");
   }
@@ -65,7 +65,7 @@ export async function requireLeagueOwner(
   ctx: QueryCtx | MutationCtx,
   seasonId: Id<"seasons">,
 ): Promise<{ season: Doc<"seasons">; league: Doc<"leagues"> }> {
-  const userId = await getAuthUserId(ctx);
+  const userId = await getCurrentUserId(ctx);
   if (!userId) {
     throw new Error("You must be signed in.");
   }
@@ -180,7 +180,7 @@ export async function requireSeasonParticipant(
   // every team's leadingTeamId was trivially a member of that full set.
   displayTeamIds: Id<"seasonTeams">[];
 }> {
-  const userId = await getAuthUserId(ctx);
+  const userId = await getCurrentUserId(ctx);
   if (!userId) {
     throw new Error("You must be signed in.");
   }
@@ -273,7 +273,7 @@ export async function requireSeasonViewer(
   // In only because the league is public.
   watching: boolean;
 }> {
-  const userId = await getAuthUserId(ctx);
+  const userId = await getCurrentUserId(ctx);
   if (!userId) {
     throw new Error("You must be signed in.");
   }

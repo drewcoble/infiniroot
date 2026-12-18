@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { getAuthUserId } from "@convex-dev/auth/server";
+import { getCurrentUserId } from "../../lib/currentUser";
 import { mutation, query } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { requireSeasonOwner, requireSeasonParticipant } from "../../lib/access";
@@ -154,7 +154,7 @@ export const adjustFaab = mutation({
   },
   handler: async (ctx, args): Promise<void> => {
     const { season } = await requireSeasonOwner(ctx, args.seasonId);
-    const userId = await getAuthUserId(ctx);
+    const userId = await getCurrentUserId(ctx);
     if (!userId) {
       throw new Error("You must be signed in.");
     }

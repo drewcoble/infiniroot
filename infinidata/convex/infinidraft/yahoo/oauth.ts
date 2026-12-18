@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { getAuthUserId } from "@convex-dev/auth/server";
+import { getCurrentUserId } from "../../lib/currentUser";
 import {
   action,
   internalAction,
@@ -36,7 +36,7 @@ const REFRESH_MARGIN_MS = 5 * 60 * 1000;
 export const requireSignedInUserId = internalQuery({
   args: {},
   handler: async (ctx): Promise<Id<"users">> => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getCurrentUserId(ctx);
     if (!userId) {
       throw new Error("You must be signed in.");
     }
@@ -141,7 +141,7 @@ export const deleteStoredToken = internalMutation({
 export const getConnectionStatus = query({
   args: {},
   handler: async (ctx): Promise<{ connected: boolean }> => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getCurrentUserId(ctx);
     if (!userId) return { connected: false };
     const token = await ctx.db
       .query("yahooOAuthTokens")
