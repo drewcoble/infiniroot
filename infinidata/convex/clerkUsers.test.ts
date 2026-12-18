@@ -233,11 +233,19 @@ describe("ensureCurrentUser linking a Clerk sign-in", () => {
     expect(otherProfile?.role).toBe("super-admin");
   });
 
+  it("refuses to link from a token without the email claims", async () => {
+    const s = await setup();
+    await expect(
+      s.asClerk("user_bare").mutation(api.users.ensureCurrentUser, {}),
+    ).rejects.toThrow("email_verified");
+    expect(await s.allUsers()).toHaveLength(0);
+  });
+
   it("refuses an account the webhook marked deleted", async () => {
     const s = await setup();
     await s.insertUser({ clerkUserId: "user_deleted", deletedAt: 1 });
     await expect(
-      s.asClerk("user_deleted").mutation(api.users.ensureCurrentUser, {}),
+      s.asClerk("user_deleted", { emailVerified: true }).mutation(api.users.ensureCurrentUser, {}),
     ).rejects.toThrow("This account was deleted.");
   });
 

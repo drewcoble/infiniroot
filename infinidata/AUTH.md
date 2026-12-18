@@ -44,6 +44,12 @@ JWT template named `convex`. The development instance uses the template
 lifetime). Production needs one or the other before its flag flips. Without
 either, Clerk signs people in but Convex sees no one.
 
+Whichever it uses, the token must carry `email`, `email_verified` and
+`external_id` (Clerk's default session claims leave them out). Linking needs
+them, so `ensureCurrentUser` refuses a Clerk token with no `email_verified`
+claim rather than give an existing person a new, empty account that can't
+be undone later.
+
 ## Linking Clerk accounts to our users
 
 Every Convex function finds the caller through `convex/lib/currentUser.ts`

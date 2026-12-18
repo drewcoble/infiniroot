@@ -126,6 +126,15 @@ export const ensureCurrentUser = mutation({
     let userId: Id<"users">;
     let authUser: Doc<"users"> | null;
     if (isClerkIdentity(identity)) {
+      // Linking needs the email claims the `convex` JWT template adds
+      // (AUTH.md). Without them every existing person would silently get a
+      // new, empty account - and clerkUserId is written once, so that
+      // couldn't be undone by fixing the template later.
+      if (identity.emailVerified === undefined) {
+        throw new Error(
+          "Clerk's Convex token has no email_verified claim - see infinidata/AUTH.md.",
+        );
+      }
       const linked = await linkClerkUser(ctx, clerkFactsFromIdentity(identity), args.app);
       if (linked.status === "deleted") {
         throw new Error("This account was deleted.");
