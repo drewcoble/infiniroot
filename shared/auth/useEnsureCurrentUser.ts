@@ -14,6 +14,9 @@ type SignInApp = "infinidraft" | "infinileague" | "infinifaab" | "infiniyoffs";
 // signed in." Under Clerk this returns true until the first call for this
 // sign-in settles. Under Convex Auth it always returns false, so nothing
 // waits on it there, exactly as before.
+//
+// All four web apps (InfiniDraft, InfiniLeague, InfiniYoffs, InfiniFaab) use
+// this hook, so a change here rebuilds each of them on Vercel.
 export function useEnsureCurrentUser(app: SignInApp, signedIn: boolean): boolean {
   const ensureUser = useMutation(api.users.ensureCurrentUser);
   // Whether this sign-in's call has finished; signing out resets it, so the
