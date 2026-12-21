@@ -149,7 +149,7 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
     seasonId,
   });
   const allRankings = useQuery(api.rankings.getAllRankings, { week: WEEK });
-  const injuries = useQuery(api.injuries.getInjuries, {});
+  const injuries = useQuery(api.injuries.getInjuryStatuses, {});
   const playerTags = useQuery(api.infinidraft.draft.tags.listPlayerTags, {
     seasonId,
   });

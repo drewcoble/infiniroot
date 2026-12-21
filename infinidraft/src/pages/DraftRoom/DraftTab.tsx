@@ -63,7 +63,7 @@ export function DraftTab({ seasonId, teams }: DraftTabProps) {
     seasonId,
   });
   const allRankings = useQuery(api.rankings.getAllRankings, { week: WEEK });
-  const injuries = useQuery(api.injuries.getInjuries, {});
+  const injuries = useQuery(api.injuries.getInjuryStatuses, {});
   const rookieFpids = useRookieFpids();
   const standardValues = useQuery(api.standardValues.getStandardValues, {
     season: thisSeason,

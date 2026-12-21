@@ -107,7 +107,7 @@ export function SnakeDraftTab({ seasonId, teams }: SnakeDraftTabProps) {
   });
 
   const playerTags = useQuery(api.infinidraft.draft.tags.listPlayerTags, { seasonId });
-  const injuries = useQuery(api.injuries.getInjuries, {});
+  const injuries = useQuery(api.injuries.getInjuryStatuses, {});
   const rookieFpids = useRookieFpids();
   const valueGaps = useQuery(
     api.valueGaps.getAllValueGaps,

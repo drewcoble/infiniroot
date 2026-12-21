@@ -95,7 +95,7 @@ export function PlayersTable({ week, selectedLeagueId }: PlayersTableProps) {
     week,
   });
   const allRankings = useQuery(api.rankings.getAllRankings, { week });
-  const injuries = useQuery(api.injuries.getInjuries, {});
+  const injuries = useQuery(api.injuries.getInjuryStatuses, {});
   const rookieFpids = useRookieFpids();
   const draftSettingsList = useQuery(api.leagues.listSeasons, {});
   const selectedSettings = draftSettingsList?.find(

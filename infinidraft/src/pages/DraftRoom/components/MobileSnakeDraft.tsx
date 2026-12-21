@@ -94,7 +94,7 @@ export function MobileSnakeDraft({ seasonId, teams }: MobileSnakeDraftProps) {
   });
 
   const draftPick = useMutation(api.infinidraft.draft.picks.draftPick);
-  const injuries = useQuery(api.injuries.getInjuries, {});
+  const injuries = useQuery(api.injuries.getInjuryStatuses, {});
   const rookieFpids = useRookieFpids();
 
   // Same ordering rationale as SnakeDraftTab's - the chip row should read in
