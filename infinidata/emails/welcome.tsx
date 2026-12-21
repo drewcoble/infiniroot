@@ -26,13 +26,13 @@ export function welcomeSubject(app: EmailApp): string {
   return `Welcome to ${appName(app)}`;
 }
 
-// "infinidraft, infinileague, infinifaab and infiniyoffs", with the app
-// they signed up in colored like its wordmark.
-function appList(app: EmailApp) {
+// "infinidraft, infinileague, infinifaab and infiniyoffs", each colored
+// like its wordmark.
+function appList() {
   return ALL_APPS.map((each, i) => (
     <Fragment key={each}>
       {i === 0 ? "" : i === ALL_APPS.length - 1 ? " and " : ", "}
-      {each === app ? <AppName app={each} /> : appName(each)}
+      <AppName app={each} />
     </Fragment>
   ));
 }
@@ -53,7 +53,7 @@ export default function WelcomeEmail({ app, appUrl, name, canReply }: WelcomeEma
         Hi {firstName || "there"}, your account is all set.
       </Text>
       <Text className={textClass} style={paragraph}>
-        The same sign-in works in {appList(app)}, so you can try any of them without making a new
+        The same sign-in works in {appList()}, so you can try any of them without making a new
         account.
       </Text>
       <Button href={appUrl} className={buttonClass} style={button}>
