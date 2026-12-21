@@ -1,0 +1,51 @@
+import { Button, Heading, Text } from "@react-email/components";
+import type { EmailApp } from "../convex/lib/emailMessages";
+import { ALL_APP_NAMES, appName } from "./brand";
+import { button, EmailLayout, finePrint, heading, paragraph } from "./components/EmailLayout";
+
+export interface WelcomeEmailProps {
+  app: EmailApp;
+  appUrl: string;
+  name: string | null;
+  // Shows the "just reply" line only when replies reach someone.
+  canReply: boolean;
+}
+
+export function welcomeSubject(app: EmailApp): string {
+  return `Welcome to ${appName(app)}`;
+}
+
+// Story 178: short, named for the app they signed up in, one button back to
+// it, and a line that the same account works in every app. No marketing.
+export default function WelcomeEmail({ app, appUrl, name, canReply }: WelcomeEmailProps) {
+  const firstName = name?.trim().split(/\s+/)[0];
+  return (
+    <EmailLayout
+      app={app}
+      preview="Your account is ready."
+      reason="You're getting this because you just created an infinifantasy account."
+    >
+      <Heading as="h1" style={heading}>
+        {welcomeSubject(app)}
+      </Heading>
+      <Text style={paragraph}>Hi {firstName || "there"}, your account is all set.</Text>
+      <Text style={paragraph}>
+        The same sign-in works in {ALL_APP_NAMES.slice(0, -1).join(", ")} and{" "}
+        {ALL_APP_NAMES.at(-1)}, so you can try any of them without making a new account.
+      </Text>
+      <Button href={appUrl} style={button}>
+        Open {appName(app)}
+      </Button>
+      {canReply && (
+        <Text style={finePrint}>Questions or ideas? Just reply to this email. A real person reads every one.</Text>
+      )}
+    </EmailLayout>
+  );
+}
+
+WelcomeEmail.PreviewProps = {
+  app: "infinileague",
+  appUrl: "https://league.infinifantasy.com",
+  name: "Drew Coble",
+  canReply: true,
+} satisfies WelcomeEmailProps;

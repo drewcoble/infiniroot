@@ -90,6 +90,7 @@ describe("token failure", () => {
   it("opens a reconnect alert, emails once, and a reconnect resolves it", async () => {
     const { t, ownerId } = await setup();
     vi.stubEnv("RESEND_API_KEY", "re_test");
+    vi.stubEnv("RESEND_FROM_EMAIL", "InfiniFantasy <hello@mail.infinifantasy.com>");
     vi.stubEnv("APP_BASE_URL_INFINIFAAB", "https://faab.example.com/");
     const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);

@@ -3,6 +3,8 @@ import type { Infer } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import type { signInAppValidator } from "../schema";
+import { internal } from "../_generated/api";
+import { WELCOME_EMAIL_DELAY_MS } from "../welcomeEmail";
 
 // Linking a Clerk account to OUR users row (story 166). Shared by
 // ensureCurrentUser (convex/users.ts, runs on every app's sign-in) and the
@@ -156,6 +158,11 @@ export async function linkClerkUser(
   const userId = await ctx.db.insert("users", newUser);
   const user = await ctx.db.get(userId);
   if (!user) throw new Error("Couldn't create the user.");
+  // The one place a brand-new account appears, so the welcome email
+  // (story 178) starts here and nowhere else.
+  await ctx.scheduler.runAfter(WELCOME_EMAIL_DELAY_MS, internal.welcomeEmail.queueWelcomeEmail, {
+    userId,
+  });
   return { status: "linked", user, created: true };
 }
 

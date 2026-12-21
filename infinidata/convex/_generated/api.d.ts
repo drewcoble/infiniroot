@@ -15,6 +15,8 @@ import type * as crons from "../crons.js";
 import type * as defenseMatchups from "../defenseMatchups.js";
 import type * as draftType from "../draftType.js";
 import type * as draftValues from "../draftValues.js";
+import type * as email from "../email.js";
+import type * as emailSuppressions from "../emailSuppressions.js";
 import type * as espn_client from "../espn/client.js";
 import type * as espn_league from "../espn/league.js";
 import type * as espn_leagueSettingsMapping from "../espn/leagueSettingsMapping.js";
@@ -142,6 +144,8 @@ import type * as lib_dropList from "../lib/dropList.js";
 import type * as lib_dropMatching from "../lib/dropMatching.js";
 import type * as lib_dstScoring from "../lib/dstScoring.js";
 import type * as lib_email from "../lib/email.js";
+import type * as lib_emailMessages from "../lib/emailMessages.js";
+import type * as lib_emailSuppressions from "../lib/emailSuppressions.js";
 import type * as lib_entitlements from "../lib/entitlements.js";
 import type * as lib_env from "../lib/env.js";
 import type * as lib_faab from "../lib/faab.js";
@@ -211,6 +215,7 @@ import type * as tank01_scheduleData from "../tank01/scheduleData.js";
 import type * as users from "../users.js";
 import type * as valueGaps from "../valueGaps.js";
 import type * as weekPositionRanks from "../weekPositionRanks.js";
+import type * as welcomeEmail from "../welcomeEmail.js";
 
 import type {
   ApiFromModules,
@@ -226,6 +231,8 @@ declare const fullApi: ApiFromModules<{
   defenseMatchups: typeof defenseMatchups;
   draftType: typeof draftType;
   draftValues: typeof draftValues;
+  email: typeof email;
+  emailSuppressions: typeof emailSuppressions;
   "espn/client": typeof espn_client;
   "espn/league": typeof espn_league;
   "espn/leagueSettingsMapping": typeof espn_leagueSettingsMapping;
@@ -353,6 +360,8 @@ declare const fullApi: ApiFromModules<{
   "lib/dropMatching": typeof lib_dropMatching;
   "lib/dstScoring": typeof lib_dstScoring;
   "lib/email": typeof lib_email;
+  "lib/emailMessages": typeof lib_emailMessages;
+  "lib/emailSuppressions": typeof lib_emailSuppressions;
   "lib/entitlements": typeof lib_entitlements;
   "lib/env": typeof lib_env;
   "lib/faab": typeof lib_faab;
@@ -422,6 +431,7 @@ declare const fullApi: ApiFromModules<{
   users: typeof users;
   valueGaps: typeof valueGaps;
   weekPositionRanks: typeof weekPositionRanks;
+  welcomeEmail: typeof welcomeEmail;
 }>;
 
 /**
@@ -450,4 +460,6 @@ export declare const internal: FilterApi<
   FunctionReference<any, "internal">
 >;
 
-export declare const components: {};
+export declare const components: {
+  resend: import("@convex-dev/resend/_generated/component.js").ComponentApi<"resend">;
+};

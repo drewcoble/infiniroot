@@ -1,9 +1,10 @@
 import { processEnv } from "./env";
 
 /**
- * Resend (https://resend.com) - used only by convex/auth/passwordReset.ts to
- * deliver the password-reset OTP email. Free tier: 100 emails/day, no
- * billing account required - see RESEND.md at the project root.
+ * The older one-off Resend sender, still used by Convex Auth's password-reset
+ * code (convex/authPasswordReset.ts, gone at the Clerk cutover) and the Yahoo
+ * reconnect alert (convex/infinidraft/yahoo/alerts.ts). New emails go
+ * through internal.email.send (convex/email.tsx) - see infinidata/EMAIL.md.
  *
  * Raw fetch() rather than the `resend` npm SDK, matching every other
  * integration in this codebase (FantasyPros/Sleeper/Yahoo/Gemini) - Stripe
@@ -11,14 +12,12 @@ import { processEnv } from "./env";
  * specifically needs its SDK.
  */
 const API_BASE_URL = "https://api.resend.com/emails";
-const DEFAULT_FROM = "infinidraft.com <onboarding@resend.dev>";
 
 export function requireResendApiKey(): string {
   const apiKey = processEnv?.RESEND_API_KEY?.trim();
   if (!apiKey) {
     throw new Error(
-      "RESEND_API_KEY is not set. See RESEND.md at the project root for how " +
-        "to get a free key, then run `npx convex env set RESEND_API_KEY <key>`.",
+      "RESEND_API_KEY is not set. See infinidata/EMAIL.md.",
     );
   }
   return apiKey;
@@ -30,7 +29,10 @@ export async function sendEmail(args: {
   html: string;
 }): Promise<void> {
   const apiKey = requireResendApiKey();
-  const from = processEnv?.RESEND_FROM_EMAIL?.trim() || DEFAULT_FROM;
+  const from = processEnv?.RESEND_FROM_EMAIL?.trim();
+  if (!from) {
+    throw new Error("RESEND_FROM_EMAIL is not set. See infinidata/EMAIL.md.");
+  }
 
   const response = await fetch(API_BASE_URL, {
     method: "POST",

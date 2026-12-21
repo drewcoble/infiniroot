@@ -248,6 +248,15 @@ export default defineSchema({
     .index("phone", ["phone"])
     .index("by_clerk_user_id", ["clerkUserId"]),
 
+  // Addresses internal.email.send never mails (convex/email.tsx), stored
+  // lowercased (convex/lib/emailSuppressions.ts). Story 179 adds rows from
+  // Resend's bounce and complaint webhooks.
+  emailSuppressions: defineTable({
+    email: v.string(),
+    reason: v.union(v.literal("bounced"), v.literal("complained"), v.literal("manual")),
+    createdAt: v.number(),
+  }).index("by_email", ["email"]),
+
   userProfiles: defineTable({
     // Optional + still indexed during migration away from tokenIdentifier;
     // see convex/users.ts for the legacy-lookup/self-heal path.
