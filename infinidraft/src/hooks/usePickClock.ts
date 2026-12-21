@@ -1,0 +1,132 @@
+import { useEffect, useState } from "react";
+import { useMutation } from "convex/react";
+import { api } from "@infinidata/api";
+import type { FunctionReturnType } from "convex/server";
+
+// The live clock as the server returns it (convex/infinidraft/draft/
+// pickClock.ts's getPickClock().live / getPickClockPublic).
+export type LivePickClock = NonNullable<
+  FunctionReturnType<typeof api.infinidraft.draft.pickClock.getPickClockPublic>
+>;
+
+export type PickClockView =
+  | { kind: "running"; remainingMs: number; urgent: boolean }
+  | { kind: "overnight"; remainingMs: number; resumesAt: number }
+  | { kind: "paused"; remainingMs: number }
+  | { kind: "expired" };
+
+// Server time minus device time, measured once per page load and shared by
+// every clock on the page, so a phone whose clock is a minute off still
+// shows the same countdown as the TV board.
+let cachedOffsetMs: number | null = null;
+let pendingOffset: Promise<number> | null = null;
+
+function useServerTimeOffset(enabled: boolean): number {
+  const getServerTime = useMutation(
+    api.infinidraft.draft.pickClock.getServerTime,
+  );
+  const [offsetMs, setOffsetMs] = useState(() => cachedOffsetMs ?? 0);
+  useEffect(() => {
+    if (!enabled) return;
+    let cancelled = false;
+    pendingOffset ??= (async () => {
+      const sentAt = Date.now();
+      const serverNow = await getServerTime({});
+      const receivedAt = Date.now();
+      // Assume the server read its clock halfway through the round trip.
+      return serverNow - (sentAt + receivedAt) / 2;
+    })();
+    pendingOffset.then(
+      (offset) => {
+        cachedOffsetMs = offset;
+        if (!cancelled) setOffsetMs(offset);
+      },
+      () => {
+        // Fall back to the device clock; try again next mount.
+        pendingOffset = null;
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled, getServerTime]);
+  return offsetMs;
+}
+
+// Ticks once a second while a clock is counting down. Nothing is written
+// anywhere per second: the countdown is endsAt minus server time.
+function useServerNow(ticking: boolean, offsetMs: number): number {
+  const [deviceNow, setDeviceNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!ticking) return;
+    const id = window.setInterval(() => setDeviceNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [ticking]);
+  return deviceNow + offsetMs;
+}
+
+// Last 10 seconds of a normal clock, or the last hour of a slow draft.
+function urgentThresholdMs(clock: LivePickClock): number {
+  return clock.isSlowDraft ? 60 * 60 * 1000 : 10 * 1000;
+}
+
+export function usePickClockView(
+  clock: LivePickClock | null | undefined,
+): PickClockView | null {
+  const offsetMs = useServerTimeOffset(Boolean(clock));
+  const now = useServerNow(clock?.state.status === "running", offsetMs);
+  if (!clock) return null;
+  const { state } = clock;
+  if (state.status === "expired") return { kind: "expired" };
+  if (state.status === "paused") {
+    return state.reason === "overnight"
+      ? {
+          kind: "overnight",
+          remainingMs: state.remainingMs,
+          resumesAt: state.resumesAt,
+        }
+      : { kind: "paused", remainingMs: state.remainingMs };
+  }
+  const remainingMs = state.endsAt - now;
+  // The server marks it expired a moment later; show it as up already.
+  if (remainingMs <= 0) return { kind: "expired" };
+  return {
+    kind: "running",
+    remainingMs,
+    urgent: remainingMs <= urgentThresholdMs(clock),
+  };
+}
+
+// "1:30" under an hour, "7h 05m" from an hour up (slow drafts). Rounds up
+// so the clock reads 0:01 until time is really gone.
+export function formatPickClock(ms: number): string {
+  const totalSeconds = Math.max(0, Math.ceil(ms / 1000));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  if (hours > 0) return `${hours}h ${String(minutes).padStart(2, "0")}m`;
+  return `${minutes}:${String(seconds).padStart(2, "0")}`;
+}
+
+// "8:00 AM ET" - pause hours are always Eastern (see pickClockMath.ts).
+export function formatEasternTime(ms: number): string {
+  const time = new Date(ms).toLocaleTimeString("en-US", {
+    timeZone: "America/New_York",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  return `${time} ET`;
+}
+
+export function pickClockStatusText(view: PickClockView): string {
+  switch (view.kind) {
+    case "running":
+      return "Time left";
+    case "overnight":
+      return `Paused overnight until ${formatEasternTime(view.resumesAt)}`;
+    case "paused":
+      return "Clock paused";
+    case "expired":
+      return "Time's up";
+  }
+}

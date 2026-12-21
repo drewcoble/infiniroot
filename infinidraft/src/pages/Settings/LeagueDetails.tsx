@@ -36,6 +36,7 @@ import { SettingsForm } from "./components/SettingsForm";
 import { SeasonHistoryPanel } from "./components/SeasonHistoryPanel";
 import { TeamsPanel } from "./components/TeamsPanel";
 import { PickSlotsPanel } from "./components/PickSlotsPanel";
+import { PickClockPanel } from "./components/PickClockPanel";
 import { SharingPanel } from "./components/SharingPanel";
 import { LeagueCreateChoice } from "./components/LeagueCreateChoice";
 import { LeagueImportWizard } from "./components/LeagueImportWizard";
@@ -923,6 +924,16 @@ export function LeagueDetails({
           teams={draftTeams ?? []}
           maxRounds={totalRounds}
           isDraftStarted={isStarted}
+        />
+      )}
+
+      {(settings.draftType ?? "auction") !== "auction" && (
+        <PickClockPanel
+          seasonId={settings._id}
+          isDraftStarted={isStarted}
+          isLiveSynced={Boolean(
+            settings.sleeperSyncEnabled || settings.yahooSyncEnabled,
+          )}
         />
       )}
 

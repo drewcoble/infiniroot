@@ -4,6 +4,7 @@ import { internal } from "../../_generated/api";
 import { isDraftComplete } from "../../lib/rosterSlots";
 import { scoringConfigFromSeason } from "../../scoring";
 import { countForfeitedByRound } from "./pickSlots";
+import { syncDraftClock } from "./pickClock";
 
 // Mirrors src/constants/general.ts's WEEK - no shared module across the
 // convex/ bundler boundary (same duplication convention as
@@ -93,4 +94,9 @@ export async function syncDraftStatus(
       );
     }
   }
+
+  // Every pick write ends here, so this is also where the snake/linear pick
+  // clock (story 458) notices the on-the-clock slot moved - a pick, undo,
+  // removal or start/reopen. A no-op read when the slot didn't change.
+  await syncDraftClock(ctx, draftId);
 }

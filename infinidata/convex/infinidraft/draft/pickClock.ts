@@ -1,0 +1,402 @@
+import { v } from "convex/values";
+import {
+  internalMutation,
+  mutation,
+  query,
+  type MutationCtx,
+  type QueryCtx,
+} from "../../_generated/server";
+import { internal } from "../../_generated/api";
+import type { Doc, Id } from "../../_generated/dataModel";
+import {
+  requireDraftNotStarted,
+  requireDraftOwner,
+  requireDraftStarted,
+  requireRealDraft,
+} from "../../lib/access";
+import { resolveDraftType } from "../../draftType";
+import { expandRosterSlots } from "../../lib/rosterSlots";
+import {
+  filledPositions,
+  findNextOpenSlot,
+  forfeitedPositions,
+  slotKey,
+} from "./pickSlots";
+import {
+  DEFAULT_PAUSE_END_MINUTE,
+  DEFAULT_PAUSE_START_MINUTE,
+  DEFAULT_PICK_SECONDS,
+  effectivePauseWindow,
+  isSlowDraft,
+  nextPickClockTransition,
+  pausePickClock as pauseClockState,
+  resumePickClock as resumeClockState,
+  settlePickClock,
+  startPickClock,
+  validatePickClockSettings,
+  type PickClockSettings,
+  type PickClockState,
+} from "./pickClockMath";
+
+// Server-run pick clock for snake/linear drafts (story 458). The turn
+// engine (pickSlots.ts's findNextOpenSlot, picks.ts's draftPick) decides
+// who's on the clock; this file only adds time on top of it:
+//
+// - syncDraftClock runs at the end of every mutation that can move the
+//   next open slot (it's called from status.ts's syncDraftStatus, which
+//   every pick write already ends with). A new slot starts a fresh clock;
+//   the same slot leaves the running clock alone.
+// - Each clock has exactly one scheduled job, at its next transition
+//   (expiry, or the start/end of the overnight pause). advancePickClock
+//   ignores a job whose generation no longer matches, so a pick, undo or
+//   pause can never be followed by a stale expiry.
+// - Drafts mirrored live from Sleeper or Yahoo don't run this clock - the
+//   platform's own clock is the real one there.
+//
+// What happens when time runs out (autopick) is story 459 - see
+// onPickClockExpired below.
+
+type ClockRow = Doc<"draftClocks">;
+
+export const DEFAULT_PICK_CLOCK_SETTINGS: PickClockSettings = {
+  enabled: false,
+  pickSeconds: DEFAULT_PICK_SECONDS,
+  overnightPause: false,
+  pauseStartMinute: DEFAULT_PAUSE_START_MINUTE,
+  pauseEndMinute: DEFAULT_PAUSE_END_MINUTE,
+};
+
+function enabledSettings(draft: Doc<"drafts">): PickClockSettings | null {
+  return draft.pickClock?.enabled ? draft.pickClock : null;
+}
+
+async function loadClock(
+  ctx: QueryCtx,
+  draftId: Id<"drafts">,
+): Promise<ClockRow | null> {
+  return await ctx.db
+    .query("draftClocks")
+    .withIndex("by_draft", (q) => q.eq("draftId", draftId))
+    .unique();
+}
+
+// The slot a clock should be timing right now, or null when no clock
+// should run at all: clock off, draft not live, an auction, a live-synced
+// draft, no draft order, or every slot already filled.
+async function resolveClockTarget(
+  ctx: QueryCtx,
+  draft: Doc<"drafts">,
+): Promise<{ settings: PickClockSettings; turnKey: string } | null> {
+  const settings = enabledSettings(draft);
+  if (!settings) return null;
+  if (draft.startedAt === undefined || draft.status !== "in_progress") {
+    return null;
+  }
+  if (draft.sleeperSyncEnabled || draft.yahooSyncEnabled) return null;
+  const draftOrder = draft.draftOrder;
+  if (!draftOrder || draftOrder.length === 0) return null;
+  const season = await ctx.db.get(draft.seasonId);
+  if (!season) return null;
+  const mode = resolveDraftType(season, draft);
+  if (mode === "auction") return null;
+
+  const picks = await ctx.db
+    .query("draftPicks")
+    .withIndex("by_draft_sequence", (q) => q.eq("draftId", draft._id))
+    .collect();
+  const forfeited = await forfeitedPositions(
+    ctx,
+    draft._id,
+    draftOrder,
+    mode,
+    draft.reversalRounds ?? [],
+  );
+  // Same resolution draftPick and getSnakeBoardPublic use, so the clock is
+  // always timing the slot the board shows as on the clock.
+  const next = findNextOpenSlot(
+    draftOrder.length,
+    filledPositions(picks),
+    forfeited,
+  );
+  if (next.round > expandRosterSlots(season.rosterSlots).length) return null;
+  return { settings, turnKey: slotKey(next.round, next.pickInRound) };
+}
+
+async function cancelScheduledJob(
+  ctx: MutationCtx,
+  jobId: Id<"_scheduled_functions"> | undefined,
+) {
+  if (!jobId) return;
+  const job = await ctx.db.system.get(jobId);
+  if (job && job.state.kind === "pending") {
+    await ctx.scheduler.cancel(jobId);
+  }
+}
+
+async function clearClock(ctx: MutationCtx, clock: ClockRow) {
+  await cancelScheduledJob(ctx, clock.scheduledJobId);
+  await ctx.db.delete(clock._id);
+}
+
+// Saves a new state, replacing the clock's one scheduled job with one at
+// the new state's next transition (if any).
+async function writeClock(
+  ctx: MutationCtx,
+  draftId: Id<"drafts">,
+  existing: ClockRow | null,
+  next: { turnKey: string; pickMs: number; state: PickClockState },
+  settings: PickClockSettings,
+  now: number,
+) {
+  if (existing) await cancelScheduledJob(ctx, existing.scheduledJobId);
+  const generation = (existing?.generation ?? 0) + 1;
+  const transitionAt = nextPickClockTransition(
+    next.state,
+    effectivePauseWindow(settings),
+  );
+  const scheduledJobId =
+    transitionAt === null
+      ? undefined
+      : await ctx.scheduler.runAt(
+          transitionAt,
+          internal.infinidraft.draft.pickClock.advancePickClock,
+          { draftId, generation },
+        );
+  const fields = {
+    turnKey: next.turnKey,
+    pickMs: next.pickMs,
+    generation,
+    state: next.state,
+    updatedAt: now,
+  };
+  if (existing) {
+    // undefined clears the field when nothing is due (paused or expired).
+    await ctx.db.patch(existing._id, {
+      ...fields,
+      nextTransitionAt: transitionAt ?? undefined,
+      scheduledJobId,
+    });
+  } else {
+    await ctx.db.insert("draftClocks", {
+      draftId,
+      ...fields,
+      ...(transitionAt !== null ? { nextTransitionAt: transitionAt } : {}),
+      ...(scheduledJobId ? { scheduledJobId } : {}),
+    });
+  }
+}
+
+async function startTurn(
+  ctx: MutationCtx,
+  draftId: Id<"drafts">,
+  existing: ClockRow | null,
+  target: { settings: PickClockSettings; turnKey: string },
+  now: number,
+) {
+  const pickMs = target.settings.pickSeconds * 1000;
+  await writeClock(
+    ctx,
+    draftId,
+    existing,
+    {
+      turnKey: target.turnKey,
+      pickMs,
+      state: startPickClock(now, pickMs, effectivePauseWindow(target.settings)),
+    },
+    target.settings,
+    now,
+  );
+}
+
+// Brings the clock in line with the draft. Cheap to call after anything
+// that might have changed whose turn it is: when the on-the-clock slot is
+// unchanged it only reads.
+export async function syncDraftClock(
+  ctx: MutationCtx,
+  draftId: Id<"drafts">,
+): Promise<void> {
+  const draft = await ctx.db.get(draftId);
+  const existing = await loadClock(ctx, draftId);
+  const target = draft ? await resolveClockTarget(ctx, draft) : null;
+  if (!target) {
+    if (existing) await clearClock(ctx, existing);
+    return;
+  }
+  if (existing && existing.turnKey === target.turnKey) return;
+  await startTurn(ctx, draftId, existing, target, Date.now());
+}
+
+// The hook story 459 (autopick when the clock runs out) builds on. Runs
+// once per expired turn, inside the same transaction that marks the clock
+// expired, with the turn's slot. Nothing else happens at expiry yet: the
+// clock shows that time ran out and waits for the host to enter the pick.
+async function onPickClockExpired(
+  draftId: Id<"drafts">,
+  turnKey: string,
+): Promise<void> {
+  console.log(`Pick clock expired: draft ${draftId}, slot ${turnKey}`);
+}
+
+export const advancePickClock = internalMutation({
+  args: { draftId: v.id("drafts"), generation: v.number() },
+  handler: async (ctx, args) => {
+    const clock = await loadClock(ctx, args.draftId);
+    if (!clock || clock.generation !== args.generation) return null;
+    const draft = await ctx.db.get(args.draftId);
+    const target = draft ? await resolveClockTarget(ctx, draft) : null;
+    if (!draft || !target) {
+      await clearClock(ctx, clock);
+      return null;
+    }
+    // Self-healing: if some write moved the turn without syncing the clock,
+    // time the new turn instead of expiring the old one.
+    if (target.turnKey !== clock.turnKey) {
+      await startTurn(ctx, args.draftId, clock, target, Date.now());
+      return null;
+    }
+    // A job never runs early in practice; the max just guarantees the
+    // transition it was scheduled for is applied even under clock skew.
+    const now = Math.max(Date.now(), clock.nextTransitionAt ?? 0);
+    const state = settlePickClock(
+      clock.state,
+      now,
+      effectivePauseWindow(target.settings),
+    );
+    const justExpired =
+      state.status === "expired" && clock.state.status !== "expired";
+    await writeClock(
+      ctx,
+      args.draftId,
+      clock,
+      { turnKey: clock.turnKey, pickMs: clock.pickMs, state },
+      target.settings,
+      Date.now(),
+    );
+    if (justExpired) await onPickClockExpired(args.draftId, clock.turnKey);
+    return null;
+  },
+});
+
+// The commissioner's manual pause and resume, any time mid-draft.
+export const pausePickClock = mutation({
+  args: { seasonId: v.id("seasons") },
+  handler: async (ctx, args) => {
+    const { draft } = await requireDraftStarted(ctx, args.seasonId);
+    const clock = await loadClock(ctx, draft._id);
+    const settings = enabledSettings(draft);
+    if (!clock || !settings) throw new Error("The pick clock isn't running.");
+    const now = Date.now();
+    const state = pauseClockState(
+      clock.state,
+      now,
+      effectivePauseWindow(settings),
+    );
+    await writeClock(
+      ctx,
+      draft._id,
+      clock,
+      { turnKey: clock.turnKey, pickMs: clock.pickMs, state },
+      settings,
+      now,
+    );
+    return null;
+  },
+});
+
+export const resumePickClock = mutation({
+  args: { seasonId: v.id("seasons") },
+  handler: async (ctx, args) => {
+    const { draft } = await requireDraftStarted(ctx, args.seasonId);
+    const clock = await loadClock(ctx, draft._id);
+    const settings = enabledSettings(draft);
+    if (!clock || !settings) throw new Error("The pick clock isn't running.");
+    const now = Date.now();
+    const state = resumeClockState(
+      clock.state,
+      now,
+      effectivePauseWindow(settings),
+    );
+    await writeClock(
+      ctx,
+      draft._id,
+      clock,
+      { turnKey: clock.turnKey, pickMs: clock.pickMs, state },
+      settings,
+      now,
+    );
+    return null;
+  },
+});
+
+const pickClockSettingsArgs = {
+  enabled: v.boolean(),
+  pickSeconds: v.number(),
+  overnightPause: v.boolean(),
+  pauseStartMinute: v.number(),
+  pauseEndMinute: v.number(),
+};
+
+// Pre-draft only, like the draft order and every other draft setting.
+export const setPickClock = mutation({
+  args: { seasonId: v.id("seasons"), ...pickClockSettingsArgs },
+  handler: async (ctx, args) => {
+    const { draft } = await requireDraftNotStarted(ctx, args.seasonId);
+    const settings: PickClockSettings = {
+      enabled: args.enabled,
+      pickSeconds: args.pickSeconds,
+      overnightPause: args.overnightPause,
+      pauseStartMinute: args.pauseStartMinute,
+      pauseEndMinute: args.pauseEndMinute,
+    };
+    const error = validatePickClockSettings(settings);
+    if (error) throw new Error(error);
+    await ctx.db.patch(draft._id, { pickClock: settings });
+    return null;
+  },
+});
+
+// Lets clients count down against the server's clock instead of the
+// device's: the client measures the round trip and keeps the offset.
+// A mutation, not a query, because queries are cached and mustn't read
+// the wall clock.
+export const getServerTime = mutation({
+  args: {},
+  handler: async () => Date.now(),
+});
+
+function liveClock(draft: Doc<"drafts">, clock: ClockRow | null) {
+  const settings = enabledSettings(draft);
+  if (!settings || !clock) return null;
+  const window = effectivePauseWindow(settings);
+  return {
+    turnKey: clock.turnKey,
+    pickMs: clock.pickMs,
+    isSlowDraft: isSlowDraft(settings.pickSeconds),
+    overnightPause: window,
+    state: clock.state,
+  };
+}
+
+// Settings (for the settings panel) plus the live clock.
+export const getPickClock = query({
+  args: { seasonId: v.id("seasons") },
+  handler: async (ctx, args) => {
+    const { draft } = await requireDraftOwner(ctx, args.seasonId);
+    const clock = await loadClock(ctx, draft._id);
+    return {
+      settings: draft.pickClock ?? DEFAULT_PICK_CLOCK_SETTINGS,
+      live: liveClock(draft, clock),
+    };
+  },
+});
+
+// The live clock only, for the public TV board (no owner check, same as
+// getSnakeBoardPublic).
+export const getPickClockPublic = query({
+  args: { seasonId: v.id("seasons") },
+  handler: async (ctx, args) => {
+    const draft = await requireRealDraft(ctx, args.seasonId);
+    const clock = await loadClock(ctx, draft._id);
+    return liveClock(draft, clock);
+  },
+});

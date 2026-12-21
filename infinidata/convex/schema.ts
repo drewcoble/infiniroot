@@ -1107,6 +1107,23 @@ export default defineSchema({
     // Yahoo's own draft_status leaves "predraft" instead).
     yahooSyncEnabled: v.optional(v.boolean()),
     yahooSyncGeneration: v.optional(v.number()),
+    // Pick clock settings for a snake/linear draft (story 458) - absent
+    // means the clock is off, which is also every draft's default. Edited
+    // pre-draft only, like the rest of the draft settings. pickSeconds of 8
+    // hours or more is a slow draft; the overnight pause (Eastern time,
+    // minutes after midnight) only applies to a slow draft and is kept but
+    // ignored on a shorter clock. The live countdown itself lives in
+    // draftClocks below, not here. Auction drafts ignore this (their clock
+    // is a separate story).
+    pickClock: v.optional(
+      v.object({
+        enabled: v.boolean(),
+        pickSeconds: v.number(),
+        overnightPause: v.boolean(),
+        pauseStartMinute: v.number(),
+        pauseEndMinute: v.number(),
+      }),
+    ),
     createdAt: v.number(),
   })
     .index("by_season_kind", ["seasonId", "kind"])
@@ -1132,6 +1149,50 @@ export default defineSchema({
     lastSyncedAt: v.optional(v.number()),
     syncError: v.optional(v.string()),
     syncErrorCount: v.optional(v.number()),
+  }).index("by_draft", ["draftId"]),
+
+  // The live snake/linear pick clock (story 458), at most one row per draft,
+  // present only while a clock is actually running, paused or expired for
+  // the team on the clock. Kept off `drafts` for the same reason as
+  // draftSyncStatus above: it changes on every pick and at every overnight
+  // pause edge, and almost every Draft Room query reads the drafts doc.
+  // turnKey ("round:pickInRound") is the slot this clock is timing; a pick,
+  // undo or correction that moves the next open slot starts a fresh clock.
+  // generation is bumped on every write, and the one scheduled job
+  // (scheduledJobId, due at nextTransitionAt) carries the generation it was
+  // scheduled for, so a job left over from before a pick, pause or undo
+  // sees it's stale and does nothing. Clients count down from
+  // state.endsAt against server time - nothing writes once per second.
+  draftClocks: defineTable({
+    draftId: v.id("drafts"),
+    turnKey: v.string(),
+    pickMs: v.number(),
+    generation: v.number(),
+    state: v.union(
+      v.object({
+        status: v.literal("running"),
+        runningSince: v.number(),
+        endsAt: v.number(),
+      }),
+      v.object({
+        status: v.literal("paused"),
+        reason: v.literal("overnight"),
+        remainingMs: v.number(),
+        resumesAt: v.number(),
+      }),
+      v.object({
+        status: v.literal("paused"),
+        reason: v.literal("commissioner"),
+        remainingMs: v.number(),
+      }),
+      v.object({
+        status: v.literal("expired"),
+        expiredAt: v.number(),
+      }),
+    ),
+    nextTransitionAt: v.optional(v.number()),
+    scheduledJobId: v.optional(v.id("_scheduled_functions")),
+    updatedAt: v.number(),
   }).index("by_draft", ["draftId"]),
 
   // The season's durable team roster - one table shared by every draft in

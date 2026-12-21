@@ -6,6 +6,12 @@ import { api } from "@infinidata/api";
 import type { Id } from "@infinidata/dataModel";
 import { WEEK } from "../../constants/general";
 import { useDraftRoomPlayers } from "../../hooks/useDraftRoomPlayers";
+import {
+  formatPickClock,
+  pickClockStatusText,
+  usePickClockView,
+  type PickClockView,
+} from "../../hooks/usePickClock";
 import logo from "@shared/infini_logo.png";
 import type { Position } from "../../types";
 
@@ -30,10 +36,58 @@ const POS_COLORS: Record<Position, string> = {
 // How long the ticker bar's "JUST DRAFTED" flash holds before settling back
 // to "LAST PICK" - mirrors the mockup's ANNOUNCE_SECONDS, but driven by a
 // real pick actually landing (see the announcing effect below) instead of a
-// simulated timer, since no live pick-clock/countdown exists server-side
-// (SNAKE_DRAFT.md has no such field - a real countdown would need new
-// schema/mutations, out of scope for this board).
+// simulated timer.
 const ANNOUNCE_MS = 5000;
+
+// The pick clock (story 458) beside the on-the-clock team, in Barlow like
+// the rest of the app's clocks. Shown only when the draft has one running.
+function TvPickClock({
+  view,
+  compact,
+}: {
+  view: PickClockView;
+  compact: boolean;
+}) {
+  const alert =
+    view.kind === "expired" || (view.kind === "running" && view.urgent);
+  const value =
+    view.kind === "expired" ? "0:00" : formatPickClock(view.remainingMs);
+  return (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "baseline",
+        gap: 6,
+        flexShrink: 0,
+      }}
+    >
+      <span
+        style={{
+          fontFamily: '"Barlow", sans-serif',
+          fontSize: compact ? 15 : 20,
+          fontWeight: 700,
+          fontVariantNumeric: "tabular-nums",
+          color: alert
+            ? "#c56a63"
+            : view.kind === "running"
+              ? "#e7e8e5"
+              : "#9a9d97",
+        }}
+      >
+        {value}
+      </span>
+      <span
+        style={{
+          fontSize: compact ? 10 : 11,
+          color: alert ? "#c56a63" : "#7d8079",
+          whiteSpace: "nowrap",
+        }}
+      >
+        {view.kind === "running" ? "left" : pickClockStatusText(view)}
+      </span>
+    </div>
+  );
+}
 
 // Round-by-round TV board for a snake/linear draft - the round-by-round
 // counterpart to DraftBoard.tsx's team-roster view (auction only makes
@@ -61,6 +115,10 @@ export function SnakeDraftBoard({ seasonId }: SnakeDraftBoardProps) {
     seasonId,
   });
   const picks = useQuery(api.infinidraft.draft.picks.listDraftPicksPublic, { seasonId });
+  const pickClock = useQuery(api.infinidraft.draft.pickClock.getPickClockPublic, {
+    seasonId,
+  });
+  const clockView = usePickClockView(pickClock);
   // Picks are passed so every drafted player has a name, even one outside
   // the draft-relevant set (a deep pick or keeper).
   const { playerByFpid } = useDraftRoomPlayers(WEEK, picks);
@@ -267,6 +325,11 @@ export function SnakeDraftBoard({ seasonId }: SnakeDraftBoardProps) {
                     {board.onClockTeamName}
                   </span>
                 )}
+                {clockView && (
+                  <div style={{ marginLeft: 8 }}>
+                    <TvPickClock view={clockView} compact={false} />
+                  </div>
+                )}
               </div>
               <div
                 style={{
@@ -388,6 +451,11 @@ export function SnakeDraftBoard({ seasonId }: SnakeDraftBoardProps) {
                 >
                   {board.onClockTeamName}
                 </span>
+              )}
+              {clockView && (
+                <div style={{ marginLeft: "auto" }}>
+                  <TvPickClock view={clockView} compact />
+                </div>
               )}
             </div>
           </div>
