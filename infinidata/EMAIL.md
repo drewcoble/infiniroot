@@ -36,7 +36,7 @@ The component keeps every email it sends in its own tables. Nothing cleans them 
 
 ## Templates
 
-Templates are React Email components in `infinidata/emails/`, rendered to HTML plus plain text in the Node action. The shared frame is `emails/components/EmailLayout.tsx`: logo outside the card, dark-first site colors, a footer saying why they got it. Brand colors and app names are in `emails/brand.ts`.
+Templates are React Email components in `infinidata/emails/`, rendered to HTML plus plain text in the Node action. The shared frame is `emails/components/EmailLayout.tsx`: logo outside the card, a footer saying why they got it. Emails are light by default (the site's paper theme) and switch to its dark theme in mail apps that support `prefers-color-scheme`. Gmail's dark mode recolors the light version itself, and would flip a dark-first email to light. Give every colored element one of the `em-*` classes, or it stays light in dark mode. Brand colors and app names are in `emails/brand.ts`.
 
 To add a template:
 

@@ -1,7 +1,16 @@
 import { Button, Heading, Text } from "@react-email/components";
 import type { EmailApp } from "../convex/lib/emailMessages";
 import { ALL_APP_NAMES, appName } from "./brand";
-import { button, EmailLayout, finePrint, heading, paragraph } from "./components/EmailLayout";
+import {
+  button,
+  buttonClass,
+  EmailLayout,
+  finePrint,
+  heading,
+  mutedClass,
+  paragraph,
+  textClass,
+} from "./components/EmailLayout";
 
 export interface WelcomeEmailProps {
   app: EmailApp;
@@ -25,19 +34,23 @@ export default function WelcomeEmail({ app, appUrl, name, canReply }: WelcomeEma
       preview="Your account is ready."
       reason="You're getting this because you just created an infinifantasy account."
     >
-      <Heading as="h1" style={heading}>
+      <Heading as="h1" className={textClass} style={heading}>
         {welcomeSubject(app)}
       </Heading>
-      <Text style={paragraph}>Hi {firstName || "there"}, your account is all set.</Text>
-      <Text style={paragraph}>
+      <Text className={textClass} style={paragraph}>
+        Hi {firstName || "there"}, your account is all set.
+      </Text>
+      <Text className={textClass} style={paragraph}>
         The same sign-in works in {ALL_APP_NAMES.slice(0, -1).join(", ")} and{" "}
         {ALL_APP_NAMES.at(-1)}, so you can try any of them without making a new account.
       </Text>
-      <Button href={appUrl} style={button}>
+      <Button href={appUrl} className={buttonClass} style={button}>
         Open {appName(app)}
       </Button>
       {canReply && (
-        <Text style={finePrint}>Questions or ideas? Just reply to this email. A real person reads every one.</Text>
+        <Text className={mutedClass} style={finePrint}>
+          Questions or ideas? Just reply to this email. A real person reads every one.
+        </Text>
       )}
     </EmailLayout>
   );

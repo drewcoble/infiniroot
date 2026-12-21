@@ -2,9 +2,24 @@ import type { EmailApp } from "../convex/lib/emailMessages";
 
 // Colors and names for every email, matching the marketing site
 // (infinifantasy/src/styles.css, which mirrors shared-core/colors.ts).
-// Emails are dark-first like the site, with solid colors only: most mail
-// clients drop rgba and CSS variables.
+// Emails are light by default, the site's paper theme, and switch to its
+// dark theme where the mail app supports prefers-color-scheme (Apple Mail).
+// Gmail's dark mode recolors light emails to dark by itself; it would also
+// flip a dark email to light, which is why light is the default. Solid
+// colors only: most mail clients drop rgba and CSS variables.
 export const colors = {
+  bg: "#f5f4ef",
+  card: "#fbfaf6",
+  line: "#e2e0d8",
+  text: "#12161c",
+  muted: "#5c5f66",
+  accent: "#8f5f1f",
+  brown: "#8b4513",
+  brownFill: "#af591e",
+  onBrown: "#ffffff",
+} as const;
+
+export const darkColors = {
   bg: "#0c1310",
   card: "#121b17",
   line: "#26322c",
@@ -14,7 +29,7 @@ export const colors = {
   brown: "#af591e",
   brownFill: "#8b4513",
   onBrown: "#f5f4ef",
-} as const;
+} as const satisfies Record<keyof typeof colors, string>;
 
 export const fontFamily =
   "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";

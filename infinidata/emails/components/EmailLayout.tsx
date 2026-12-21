@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Body, Container, Head, Html, Img, Link, Preview, Section, Text } from "@react-email/components";
 import type { EmailApp } from "../../convex/lib/emailMessages";
-import { colors, fontFamily, LANDING_URL, LOGO_URL, wordmarkSuffix } from "../brand";
+import { colors, darkColors, fontFamily, LANDING_URL, LOGO_URL, wordmarkSuffix } from "../brand";
 
 interface EmailLayoutProps {
   app: EmailApp;
@@ -12,29 +12,53 @@ interface EmailLayoutProps {
   children: ReactNode;
 }
 
+// Dark mode for mail apps that support prefers-color-scheme. Inline styles
+// carry the light colors, so these need !important to win. React Email's
+// Body repeats its background on the table cell it wraps the email in,
+// hence the second .em-bg selector. Every colored
+// element takes one of these classes (exported below for templates).
+const darkModeCss = `
+  @media (prefers-color-scheme: dark) {
+    .em-bg,
+    .em-bg > table > tbody > tr > td { background-color: ${darkColors.bg} !important; }
+    .em-card { background-color: ${darkColors.card} !important; border-color: ${darkColors.line} !important; }
+    .em-text { color: ${darkColors.text} !important; }
+    .em-muted { color: ${darkColors.muted} !important; }
+    .em-accent { color: ${darkColors.accent} !important; }
+    .em-brown { color: ${darkColors.brown} !important; }
+    .em-button { background-color: ${darkColors.brownFill} !important; color: ${darkColors.onBrown} !important; }
+  }
+`;
+
 // The glass-cards frame every email shares: logo and wordmark above the
 // card, the message in one card, a short footer below.
 export function EmailLayout({ app, preview, reason, children }: EmailLayoutProps) {
   return (
     <Html lang="en">
       <Head>
-        <meta name="color-scheme" content="dark" />
-        <meta name="supported-color-schemes" content="dark" />
+        <meta name="color-scheme" content="light dark" />
+        <meta name="supported-color-schemes" content="light dark" />
+        <style>{darkModeCss}</style>
       </Head>
       <Preview>{preview}</Preview>
-      <Body style={body}>
+      <Body className="em-bg" style={body}>
         <Container style={container}>
           <Section style={header}>
             <Img src={LOGO_URL} alt="" width="56" height="56" style={logo} />
-            <Text style={wordmark}>
-              infini<span style={{ color: colors.brown }}>{wordmarkSuffix(app)}</span>
+            <Text className="em-text" style={wordmark}>
+              infini
+              <span className="em-brown" style={{ color: colors.brown }}>
+                {wordmarkSuffix(app)}
+              </span>
             </Text>
           </Section>
-          <Section style={card}>{children}</Section>
-          <Text style={footer}>
+          <Section className="em-card" style={card}>
+            {children}
+          </Section>
+          <Text className="em-muted" style={footer}>
             {reason}
             <br />
-            <Link href={LANDING_URL} style={footerLink}>
+            <Link href={LANDING_URL} className="em-accent" style={footerLink}>
               infinifantasy.com
             </Link>
           </Text>
@@ -43,6 +67,11 @@ export function EmailLayout({ app, preview, reason, children }: EmailLayoutProps
     </Html>
   );
 }
+
+// Class names for content inside the card, so it follows dark mode too.
+export const textClass = "em-text";
+export const mutedClass = "em-muted";
+export const buttonClass = "em-button";
 
 // Shared text styles for the content inside the card.
 export const heading = {
