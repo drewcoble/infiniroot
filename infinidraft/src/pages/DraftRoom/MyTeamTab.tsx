@@ -44,7 +44,7 @@ export function MyTeamTab({ seasonId, selfTeamId }: MyTeamTabProps) {
   const isAuction = (settings?.draftType ?? "auction") === "auction";
   const stats = useTeamBudget(seasonId, selfTeamId);
   const removePick = useMutation(api.infinidraft.draft.picks.removePick);
-  const injuries = useQuery(api.injuries.getInjuries, {});
+  const injuries = useQuery(api.injuries.getInjuryStatuses, {});
   const rookieFpids = useRookieFpids();
   const injuriesByFpid = useMemo(
     () => new Map((injuries ?? []).map((injury) => [injury.fpid, injury])),

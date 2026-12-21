@@ -2,10 +2,84 @@ import { v } from "convex/values";
 import { internalMutation, query, type MutationCtx } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
 
+// Every row with Jev's assessment - the injury report and InfiniLeague's
+// read. Not for the draft room: Jev's assessment writes re-run this query
+// and resend the whole list, so draft screens read getInjuryStatuses below.
 export const getInjuries = query({
   args: {},
   handler: async (ctx) => {
     return await ctx.db.query("injuries").collect();
+  },
+});
+
+export interface InjuryStatus {
+  fpid: number;
+  status: string;
+  statusShort: string;
+}
+
+// The draft room's injury read: just each injured player's designation,
+// from the injuryStatuses table (see its schema comment). Only a real
+// status change re-runs it, and what it resends is a few short strings per
+// player rather than full rows with assessments.
+export const getInjuryStatuses = query({
+  args: {},
+  handler: async (ctx): Promise<InjuryStatus[]> => {
+    const rows = await ctx.db.query("injuryStatuses").collect();
+    return rows.map(({ fpid, status, statusShort }) => ({ fpid, status, statusShort }));
+  },
+});
+
+// Brings injuryStatuses in line with `desired` (fpid -> designation, the
+// `injuries` table's state after this transaction's writes), writing only
+// the rows that differ. In sync -> no writes, so the draft room's query
+// isn't invalidated. Also self-heals: a missing table (first run after this
+// shipped) or a stray row is fixed by the next call. Returns rows written.
+export async function syncInjuryStatuses(
+  ctx: MutationCtx,
+  desired: ReadonlyMap<number, Omit<InjuryStatus, "fpid">>,
+): Promise<number> {
+  const current = await ctx.db.query("injuryStatuses").collect();
+  const seen = new Set<number>();
+  let written = 0;
+  for (const row of current) {
+    const want = desired.get(row.fpid);
+    if (!want || seen.has(row.fpid)) {
+      // No longer injured, or a duplicate row for the same player.
+      await ctx.db.delete(row._id);
+      written += 1;
+      continue;
+    }
+    seen.add(row.fpid);
+    if (row.status !== want.status || row.statusShort !== want.statusShort) {
+      await ctx.db.patch(row._id, { status: want.status, statusShort: want.statusShort });
+      written += 1;
+    }
+  }
+  for (const [fpid, want] of desired) {
+    if (seen.has(fpid)) continue;
+    await ctx.db.insert("injuryStatuses", {
+      fpid,
+      status: want.status,
+      statusShort: want.statusShort,
+    });
+    written += 1;
+  }
+  return written;
+}
+
+// One-off fill of injuryStatuses from the current `injuries` table, for
+// right after deploy (run it from the Convex dashboard) so draft rooms show
+// injury tags before the next 15-minute injury cron does the same thing.
+// Safe to run any time; writes nothing when already in sync.
+export const backfillInjuryStatuses = internalMutation({
+  args: {},
+  handler: async (ctx): Promise<{ written: number }> => {
+    const injuries = await ctx.db.query("injuries").collect();
+    const desired = new Map(
+      injuries.map((row) => [row.fpid, { status: row.status, statusShort: row.statusShort }]),
+    );
+    return { written: await syncInjuryStatuses(ctx, desired) };
   },
 });
 
@@ -38,6 +112,9 @@ export interface ApplyInjuryFetchResult {
   snapshots: Record<SnapshotKind, number>;
   changedFpids: number[];
   carriedForwardFpids: number[];
+  // injuryStatuses rows inserted/patched/deleted this run - 0 unless a
+  // designation actually changed (or the table was out of sync).
+  statusesWritten: number;
 }
 
 // Removal guard: if a fetch comes back with fewer than half as many injured
@@ -83,6 +160,9 @@ async function appendSnapshot(
 //   removal guard above trips)
 // Plus, once per new week: a "carryForward" snapshot for every player still
 // listed who doesn't already have a row for that week.
+// Last, injuryStatuses (the draft room's designation-only copy) is synced
+// to the result, writing only designations that moved - a run where only a
+// comment or practice report changed leaves it, and the draft room, alone.
 // changedFpids/carriedForwardFpids are returned for whatever needs to react
 // to them (e.g. re-deriving judgments) without re-diffing the table.
 export const applyInjuryFetch = internalMutation({
@@ -114,6 +194,11 @@ export const applyInjuryFetch = internalMutation({
 
     const existing = await ctx.db.query("injuries").collect();
     const existingByFpid = new Map(existing.map((row) => [row.fpid, row]));
+    // The `injuries` table's designations as of the end of this run, kept
+    // up to date below and handed to syncInjuryStatuses at the end.
+    const finalStatuses = new Map(
+      existing.map((row) => [row.fpid, { status: row.status, statusShort: row.statusShort }]),
+    );
     const listed = new Map<number, (typeof args.rows)[number]>();
     const changedFpids: number[] = [];
     let inserted = 0;
@@ -150,6 +235,7 @@ export const applyInjuryFetch = internalMutation({
         inserted += 1;
       }
       changedFpids.push(fpid);
+      finalStatuses.set(fpid, { status: source.status, statusShort: source.statusShort });
 
       const statusChanged =
         !match ||
@@ -175,6 +261,7 @@ export const applyInjuryFetch = internalMutation({
     } else {
       for (const row of toRemove) {
         await ctx.db.delete(row._id);
+        finalStatuses.delete(row.fpid);
         await appendSnapshot(
           ctx,
           snapshotArgs,
@@ -217,6 +304,8 @@ export const applyInjuryFetch = internalMutation({
       }
     }
 
+    const statusesWritten = await syncInjuryStatuses(ctx, finalStatuses);
+
     return {
       listed: listed.size,
       inserted,
@@ -226,6 +315,7 @@ export const applyInjuryFetch = internalMutation({
       snapshots,
       changedFpids,
       carriedForwardFpids,
+      statusesWritten,
     };
   },
 });
