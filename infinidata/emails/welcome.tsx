@@ -32,7 +32,7 @@ function appList() {
   return ALL_APPS.map((each, i) => (
     <Fragment key={each}>
       {i === 0 ? "" : i === ALL_APPS.length - 1 ? " and " : ", "}
-      <AppName app={each} />
+      <AppName app={each} bold />
     </Fragment>
   ));
 }

@@ -29,13 +29,17 @@ const darkModeCss = `
   }
 `;
 
-// An app's name in the body, "infini" plus its suffix in saddlebrown, the
-// way the apps' own wordmarks color it.
-export function AppName({ app }: { app: EmailApp }) {
+// An app's name, "infini" plus its suffix in saddlebrown, the way the apps'
+// own wordmarks color it. `bold` makes the suffix stand out in body text;
+// headings are bold already.
+export function AppName({ app, bold = false }: { app: EmailApp; bold?: boolean }) {
   return (
     <>
       infini
-      <span className="em-brown" style={{ color: colors.brown }}>
+      <span
+        className="em-brown"
+        style={{ color: colors.brown, ...(bold ? { fontWeight: 700 } : {}) }}
+      >
         {wordmarkSuffix(app)}
       </span>
     </>
