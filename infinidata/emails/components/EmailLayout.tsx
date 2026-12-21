@@ -4,7 +4,6 @@ import type { EmailApp } from "../../convex/lib/emailMessages";
 import { colors, darkColors, fontFamily, LANDING_URL, LOGO_URL, wordmarkSuffix } from "../brand";
 
 interface EmailLayoutProps {
-  app: EmailApp;
   // The inbox preview line shown after the subject.
   preview: string;
   // Why they got this email, in the footer.
@@ -30,9 +29,22 @@ const darkModeCss = `
   }
 `;
 
-// The glass-cards frame every email shares: logo and wordmark above the
-// card, the message in one card, a short footer below.
-export function EmailLayout({ app, preview, reason, children }: EmailLayoutProps) {
+// An app's name in the body, "infini" plus its suffix in saddlebrown, the
+// way the apps' own wordmarks color it.
+export function AppName({ app }: { app: EmailApp }) {
+  return (
+    <>
+      infini
+      <span className="em-brown" style={{ color: colors.brown }}>
+        {wordmarkSuffix(app)}
+      </span>
+    </>
+  );
+}
+
+// The glass-cards frame every email shares: the infinifantasy logo and
+// wordmark above the card, the message in one card, a short footer below.
+export function EmailLayout({ preview, reason, children }: EmailLayoutProps) {
   return (
     <Html lang="en">
       <Head>
@@ -46,10 +58,7 @@ export function EmailLayout({ app, preview, reason, children }: EmailLayoutProps
           <Section style={header}>
             <Img src={LOGO_URL} alt="" width="56" height="56" style={logo} />
             <Text className="em-text" style={wordmark}>
-              infini
-              <span className="em-brown" style={{ color: colors.brown }}>
-                {wordmarkSuffix(app)}
-              </span>
+              <AppName app={null} />
             </Text>
           </Section>
           <Section className="em-card" style={card}>
@@ -123,10 +132,13 @@ const container = { maxWidth: "480px", margin: "0 auto" } as const;
 
 const header = { textAlign: "center", paddingBottom: "24px" } as const;
 
-const logo = { display: "inline-block", margin: "0 auto" } as const;
+const logo = { display: "block", margin: "0 auto" } as const;
 
+// Negative top margin: logo.png has transparent space under the mark, so
+// this pulls the wordmark up to half the gap it had. Outlook ignores
+// negative margins and just shows the wider gap.
 const wordmark = {
-  margin: "8px 0 0",
+  margin: "-6px 0 0",
   color: colors.text,
   fontFamily,
   fontSize: "22px",

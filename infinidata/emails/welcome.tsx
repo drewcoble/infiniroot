@@ -1,7 +1,9 @@
 import { Button, Heading, Text } from "@react-email/components";
+import { Fragment } from "react";
 import type { EmailApp } from "../convex/lib/emailMessages";
-import { ALL_APP_NAMES, appName } from "./brand";
+import { ALL_APPS, appName } from "./brand";
 import {
+  AppName,
   button,
   buttonClass,
   EmailLayout,
@@ -24,25 +26,35 @@ export function welcomeSubject(app: EmailApp): string {
   return `Welcome to ${appName(app)}`;
 }
 
+// "infinidraft, infinileague, infinifaab and infiniyoffs", with the app
+// they signed up in colored like its wordmark.
+function appList(app: EmailApp) {
+  return ALL_APPS.map((each, i) => (
+    <Fragment key={each}>
+      {i === 0 ? "" : i === ALL_APPS.length - 1 ? " and " : ", "}
+      {each === app ? <AppName app={each} /> : appName(each)}
+    </Fragment>
+  ));
+}
+
 // Story 178: short, named for the app they signed up in, one button back to
 // it, and a line that the same account works in every app. No marketing.
 export default function WelcomeEmail({ app, appUrl, name, canReply }: WelcomeEmailProps) {
   const firstName = name?.trim().split(/\s+/)[0];
   return (
     <EmailLayout
-      app={app}
       preview="Your account is ready."
       reason="You're getting this because you just created an infinifantasy account."
     >
       <Heading as="h1" className={textClass} style={heading}>
-        {welcomeSubject(app)}
+        Welcome to <AppName app={app} />
       </Heading>
       <Text className={textClass} style={paragraph}>
         Hi {firstName || "there"}, your account is all set.
       </Text>
       <Text className={textClass} style={paragraph}>
-        The same sign-in works in {ALL_APP_NAMES.slice(0, -1).join(", ")} and{" "}
-        {ALL_APP_NAMES.at(-1)}, so you can try any of them without making a new account.
+        The same sign-in works in {appList(app)}, so you can try any of them without making a new
+        account.
       </Text>
       <Button href={appUrl} className={buttonClass} style={button}>
         Open {appName(app)}

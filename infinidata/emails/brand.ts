@@ -54,4 +54,4 @@ export function appName(app: EmailApp): string {
   return `infini${wordmarkSuffix(app)}`;
 }
 
-export const ALL_APP_NAMES = ["infinidraft", "infinileague", "infinifaab", "infiniyoffs"];
+export const ALL_APPS = ["infinidraft", "infinileague", "infinifaab", "infiniyoffs"] as const;
