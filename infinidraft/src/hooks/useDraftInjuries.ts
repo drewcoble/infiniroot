@@ -8,11 +8,12 @@ export interface DraftInjury {
 }
 
 // fpid -> injury status, the only injury fields any draft-room screen
-// shows (the status pill and its color). Every draft-room screen reads
-// injuries through this hook, so the read behind it can change in one
-// place (story 457 owns the injury read and its refresh).
+// shows (the status pill and its color), from injuryStatuses - written
+// only when a designation changes, so an injury refresh with nothing new,
+// or a Jev assessment, doesn't resend anything (story 457). Every
+// draft-room screen reads injuries through this hook.
 export function useDraftInjuries(): ReadonlyMap<number, DraftInjury> {
-  const injuries = useQuery(api.injuries.getInjuries, {});
+  const injuries = useQuery(api.injuries.getInjuryStatuses, {});
   return useMemo(() => {
     const map = new Map<number, DraftInjury>();
     for (const injury of injuries ?? []) {

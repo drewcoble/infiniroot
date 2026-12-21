@@ -772,6 +772,22 @@ export default defineSchema({
     fetchedAt: v.number(),
   }).index("by_fpid", ["fpid"]),
 
+  // The draft room's slice of `injuries` above: just the designation each
+  // draft-room table shows. Kept in its own table because Convex re-runs
+  // (and resends) a query whenever any document it read is written, and
+  // `injuries` rows are also written by Jev's assessment pass - up to 40
+  // patches a run, each one would otherwise resend the whole injury list
+  // to every open draft tab. Written only by convex/injuries.ts's
+  // syncInjuryStatuses (from applyInjuryFetch, in the same transaction),
+  // and only when status/statusShort actually change, so comment, practice
+  // and assessment updates never touch it. One row per currently-injured
+  // player, same as `injuries`.
+  injuryStatuses: defineTable({
+    fpid: v.number(),
+    status: v.string(),
+    statusShort: v.string(),
+  }).index("by_fpid", ["fpid"]),
+
   // Append-only injury-status history, captured going forward from whenever
   // this table was introduced - Sleeper's injury_status field (above) is a
   // "right now" value with no historical archive, so past seasons can never
