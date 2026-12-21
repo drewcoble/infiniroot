@@ -1,7 +1,7 @@
 import { Button, Heading, Text } from "@react-email/components";
 import { Fragment } from "react";
 import type { EmailApp } from "../convex/lib/emailMessages";
-import { ALL_APPS, appName } from "./brand";
+import { LISTED_APPS, appName } from "./brand";
 import {
   AppName,
   button,
@@ -26,12 +26,12 @@ export function welcomeSubject(app: EmailApp): string {
   return `Welcome to ${appName(app)}`;
 }
 
-// "infinidraft, infinileague, infinifaab and infiniyoffs", each colored
-// like its wordmark.
+// "infinidraft, infinileague and infiniyoffs", each colored like its
+// wordmark.
 function appList() {
-  return ALL_APPS.map((each, i) => (
+  return LISTED_APPS.map((each, i) => (
     <Fragment key={each}>
-      {i === 0 ? "" : i === ALL_APPS.length - 1 ? " and " : ", "}
+      {i === 0 ? "" : i === LISTED_APPS.length - 1 ? " and " : ", "}
       <AppName app={each} bold />
     </Fragment>
   ));

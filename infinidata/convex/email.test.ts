@@ -88,6 +88,7 @@ describe("welcome email", () => {
     expect(email!.html).toContain("Hi <!-- -->Drew");
     expect(email!.text).toContain(`Open ${app}`);
     expect(email!.text).toContain("Just reply to this email");
+    expect(email!.text).toContain("works in infinidraft, infinileague and infiniyoffs,");
   });
 
   it("uses the landing site when the account isn't tied to an app yet", async () => {

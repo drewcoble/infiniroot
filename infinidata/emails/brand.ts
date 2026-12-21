@@ -57,4 +57,6 @@ export function appName(app: EmailApp): string {
   return `infini${wordmarkSuffix(app)}`;
 }
 
-export const ALL_APPS = ["infinidraft", "infinileague", "infinifaab", "infiniyoffs"] as const;
+// The apps emails name when they say one account works everywhere.
+// infinifaab is left out on purpose while it's held back.
+export const LISTED_APPS = ["infinidraft", "infinileague", "infiniyoffs"] as const;
