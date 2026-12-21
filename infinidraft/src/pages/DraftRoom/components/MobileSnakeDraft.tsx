@@ -10,6 +10,7 @@ import { GlassSegmented } from "@shared/glass/GlassSegmented";
 import glass from "@shared/glass/GlassMatchupCard.module.css";
 import { draftCardData, draftCardStats, type DraftCardContext } from "../../../components/cards/draftCardData";
 import { GlassDraftPlayerRow } from "../../../components/cards/GlassDraftPlayerRow";
+import { useRookieFpids } from "../../../hooks/useRookieFpids";
 import { useDraftRoomPlayers } from "../../../hooks/useDraftRoomPlayers";
 import { useDraftInjuries } from "../../../hooks/useDraftInjuries";
 import { PlayerDetailModal } from "../../../components/PlayerDetailModal";
@@ -89,7 +90,10 @@ export function MobileSnakeDraft({ seasonId, teams }: MobileSnakeDraftProps) {
         }
       : "skip",
   ) as { isGeneric: boolean; rows: DraftTierRow[] } | undefined;
-  const { adpByFpid, rookieFpids } = useDraftRoomPlayers(WEEK, picks);
+  const { adpByFpid } = useDraftRoomPlayers(WEEK, picks);
+  // The available list here isn't trimmed to draft-relevant players, so
+  // rookie badges come from the full (indexed) rookie list instead.
+  const rookieFpids = useRookieFpids();
   const standardValues = useQuery(api.standardValues.getStandardValues, {
     season: thisSeason,
   });

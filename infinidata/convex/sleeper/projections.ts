@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 import { action, internalAction, ActionCtx } from "../_generated/server";
-import { api } from "../_generated/api";
+import { api, internal } from "../_generated/api";
 import { POSITIONS, BLENDED_POSITIONS } from "../positions";
 import {
   currentSeason,
@@ -217,7 +217,16 @@ export const fetchProjections = action({
   },
   handler: async (ctx, args) => {
     await requireSuperAdmin(ctx);
-    return fetchProjectionsHandler(ctx, args);
+    const result = await fetchProjectionsHandler(ctx, args);
+    // A manual fetch of the draft-prep week changes what the draft room's
+    // player set holds (rankings, K/DST projections, rookie flags), so
+    // rebuild it now rather than at the next daily run.
+    if (args.week === "0") {
+      await ctx.runMutation(internal.infinidraft.draft.roomPlayers.refreshDraftRoomPlayers, {
+        week: args.week,
+      });
+    }
+    return result;
   },
 });
 

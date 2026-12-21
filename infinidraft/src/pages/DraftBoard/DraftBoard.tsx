@@ -100,13 +100,18 @@ export function DraftBoard({ seasonId }: DraftBoardProps) {
     api.infinidraft.draft.nominationOrder.getCurrentNominatorPublic,
     nominationConfig?.nominationOrder ? { seasonId } : "skip",
   );
-  // Picks are passed so every drafted player has a name and points, even
-  // one outside the draft-relevant set (a deep pick or keeper).
+  // Picks and the active nomination are passed so every drafted or
+  // nominated player has a name and points, even one outside the
+  // draft-relevant set (a deep pick, a keeper, a synced nomination).
+  const neededPlayers = useMemo(
+    () => [...(picks ?? []), ...(activeNomination ? [activeNomination] : [])],
+    [picks, activeNomination],
+  );
   const {
     players: allProjections,
     playerByFpid,
     rookieFpids,
-  } = useDraftRoomPlayers(WEEK, picks);
+  } = useDraftRoomPlayers(WEEK, neededPlayers);
 
   // Sourced from raw projections (every player, keeper or not), NOT the $
   // value engine (`getDraftValuesPublic`'s `values`) - that pool
@@ -218,8 +223,17 @@ export function DraftBoard({ seasonId }: DraftBoardProps) {
     team: string | null;
     position: NonNullable<typeof activeNomination>["position"];
   } | null>(null);
-  if (activeNomination && activeNomination.fpid !== stickyOnBlock?.fpid) {
-    const player = playerByFpid.get(activeNomination.fpid);
+  const nominatedPlayer = activeNomination
+    ? playerByFpid.get(activeNomination.fpid)
+    : undefined;
+  if (
+    activeNomination &&
+    (activeNomination.fpid !== stickyOnBlock?.fpid ||
+      // The name arrived after the nomination did (a player outside the
+      // draft-relevant set is looked up separately) - take it now.
+      (nominatedPlayer !== undefined && stickyOnBlock?.name !== nominatedPlayer.name))
+  ) {
+    const player = nominatedPlayer;
     setStickyOnBlock({
       fpid: activeNomination.fpid,
       name: player?.name ?? `#${activeNomination.fpid}`,

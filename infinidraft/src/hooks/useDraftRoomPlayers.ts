@@ -1,5 +1,5 @@
 import { useQuery } from "convex/react";
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import { api } from "@infinidata/api";
 import { POSITIONS, type Position } from "../types";
 
@@ -73,10 +73,16 @@ export function useDraftRoomPlayers(
     return [...byFpid.values()].sort((a, b) => a.fpid - b.fpid);
   }, [set, custom, needed]);
 
-  const extra = useQuery(
+  const extraResult = useQuery(
     api.infinidraft.draft.roomPlayers.getDraftRoomPlayersByFpids,
     missing.length > 0 ? { week, players: missing } : "skip",
   );
+  // While the lookup reloads for a newly needed player, keep the players it
+  // already returned, so earlier deep picks don't lose their names and
+  // points for a moment.
+  const lastExtra = useRef<DraftRoomPlayer[]>([]);
+  if (extraResult !== undefined) lastExtra.current = extraResult;
+  const extra = missing.length > 0 ? (extraResult ?? lastExtra.current) : undefined;
 
   return useMemo(() => {
     const playerByFpid = new Map<number, DraftRoomPlayer>();
