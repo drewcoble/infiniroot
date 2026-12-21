@@ -304,6 +304,20 @@ describe("clock off", () => {
     expect(await pendingJobs(s)).toHaveLength(0);
   });
 
+  it("starts when the commissioner turns live sync off mid-draft", async () => {
+    const s = await setup(NORMAL, { sleeperSyncEnabled: true });
+    await s.owner.mutation(api.infinidraft.draft.lifecycle.startDraft, {
+      seasonId: s.seasonId,
+    });
+    await s.owner.mutation(api.sleeper.draftSync.disableLiveSync, {
+      seasonId: s.seasonId,
+    });
+    expect((await clockRow(s))!).toMatchObject({
+      turnKey: "1:1",
+      state: { status: "running" },
+    });
+  });
+
   it("clears itself if live sync was switched on while it ran", async () => {
     const s = await setup(NORMAL);
     await s.owner.mutation(api.infinidraft.draft.lifecycle.startDraft, {
@@ -352,6 +366,22 @@ describe("commissioner pause", () => {
     });
     await advance(s, 60_010);
     expect((await clockRow(s))!.state.status).toBe("expired");
+  });
+
+  it("keeps the draft paused when the host enters a pick during the pause", async () => {
+    const s = await setup(NORMAL);
+    await s.owner.mutation(api.infinidraft.draft.lifecycle.startDraft, {
+      seasonId: s.seasonId,
+    });
+    await s.owner.mutation(api.infinidraft.draft.pickClock.pausePickClock, {
+      seasonId: s.seasonId,
+    });
+    await pick(s, 1, 0);
+    expect((await clockRow(s))!).toMatchObject({
+      turnKey: "1:2",
+      state: { status: "paused", reason: "commissioner", remainingMs: 90_000 },
+    });
+    expect(await pendingJobs(s)).toHaveLength(0);
   });
 
   it("can't pause a clock that isn't running", async () => {

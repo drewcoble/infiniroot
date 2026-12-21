@@ -87,6 +87,18 @@ describe("Eastern time helpers", () => {
     expect(end - start).toBe(9 * HOUR);
   });
 
+  it("moves a boundary inside the spring-forward gap past it", () => {
+    // 2:30 AM doesn't exist on March 14, 2027 (local time jumps 2:00 ->
+    // 3:00); it moves forward an hour to 3:30, never back before the gap.
+    expect(nextEtMinuteAfter(est(2027, 3, 13, 23, 0), 2 * 60 + 30)).toBe(
+      edt(2027, 3, 14, 3, 30),
+    );
+    // A real time right after the change still lands exactly.
+    expect(nextEtMinuteAfter(est(2027, 3, 13, 23, 0), 3 * 60)).toBe(
+      edt(2027, 3, 14, 3, 0),
+    );
+  });
+
   it("follows the fall-back night (11 real hours)", () => {
     // DST ends 2 AM Sunday November 7, 2027.
     const start = edt(2027, 11, 6, 22, 0);

@@ -59,8 +59,16 @@ function useServerNow(ticking: boolean, offsetMs: number): number {
   const [deviceNow, setDeviceNow] = useState(() => Date.now());
   useEffect(() => {
     if (!ticking) return;
-    const id = window.setInterval(() => setDeviceNow(Date.now()), 1000);
-    return () => window.clearInterval(id);
+    // Read the time right away too: while stopped (paused overnight, say)
+    // the stored reading goes stale, and the first frame after resuming
+    // would otherwise count from it.
+    const tick = () => setDeviceNow(Date.now());
+    const first = window.setTimeout(tick, 0);
+    const id = window.setInterval(tick, 1000);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(id);
+    };
   }, [ticking]);
   return deviceNow + offsetMs;
 }

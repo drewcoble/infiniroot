@@ -138,6 +138,15 @@ async function clearClock(ctx: MutationCtx, clock: ClockRow) {
   await ctx.db.delete(clock._id);
 }
 
+// For deleting a draft outright (league deletion).
+export async function deleteDraftClock(
+  ctx: MutationCtx,
+  draftId: Id<"drafts">,
+): Promise<void> {
+  const clock = await loadClock(ctx, draftId);
+  if (clock) await clearClock(ctx, clock);
+}
+
 // Saves a new state, replacing the clock's one scheduled job with one at
 // the new state's next transition (if any).
 async function writeClock(
@@ -194,15 +203,19 @@ async function startTurn(
   now: number,
 ) {
   const pickMs = target.settings.pickSeconds * 1000;
+  // A commissioner pause is a break for the whole draft, not just one pick:
+  // if the host enters a pick while it's on, the next team starts paused
+  // with its full time.
+  const state: PickClockState =
+    existing?.state.status === "paused" &&
+    existing.state.reason === "commissioner"
+      ? { status: "paused", reason: "commissioner", remainingMs: pickMs }
+      : startPickClock(now, pickMs, effectivePauseWindow(target.settings));
   await writeClock(
     ctx,
     draftId,
     existing,
-    {
-      turnKey: target.turnKey,
-      pickMs,
-      state: startPickClock(now, pickMs, effectivePauseWindow(target.settings)),
-    },
+    { turnKey: target.turnKey, pickMs, state },
     target.settings,
     now,
   );

@@ -154,9 +154,12 @@ export function etMinuteOfDay(ms: number): number {
 }
 
 // The UTC instant of an Eastern wall-clock time. `day` may overflow the
-// month (Date.UTC normalizes it). Two passes settle the offset across a DST
-// change; a time inside the spring-forward gap (2:00-2:59 AM) lands an hour
-// to one side of it, which is close enough for a pause boundary.
+// month (Date.UTC normalizes it). Near a DST change the offset at the
+// guess can be the wrong one, so both candidate offsets are tried and the
+// one that really reads as that wall time wins. A time that doesn't exist
+// (inside the spring-forward gap, 2:00-2:59 AM) moves forward an hour
+// (2:30 becomes 3:30 EDT), the usual handling of a skipped time, so it
+// never lands before the gap.
 function etWallToUtc(
   year: number,
   month: number,
@@ -165,10 +168,12 @@ function etWallToUtc(
 ): number {
   const wallAsUtc = Date.UTC(year, month - 1, day, 0, minuteOfDay);
   const firstOffset = etOffsetMs(wallAsUtc);
-  let utc = wallAsUtc - firstOffset;
-  const secondOffset = etOffsetMs(utc);
-  if (secondOffset !== firstOffset) utc = wallAsUtc - secondOffset;
-  return utc;
+  const first = wallAsUtc - firstOffset;
+  const second = wallAsUtc - etOffsetMs(first);
+  for (const candidate of [first, second]) {
+    if (etOffsetMs(candidate) + candidate === wallAsUtc) return candidate;
+  }
+  return Math.max(first, second);
 }
 
 // The first instant strictly after `ms` whose Eastern time of day is

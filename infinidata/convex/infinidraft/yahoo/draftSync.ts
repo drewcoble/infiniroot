@@ -175,6 +175,8 @@ export const disableLiveSync = mutation({
   handler: async (ctx, args) => {
     const { draft } = await requireDraftOwner(ctx, args.seasonId);
     await ctx.db.patch(draft._id, { yahooSyncEnabled: false });
+    // Back to manual entry: our pick clock (if on) takes over.
+    await syncDraftClock(ctx, draft._id);
     return null;
   },
 });
@@ -576,6 +578,7 @@ export const recordSyncError = internalMutation({
     });
     if (disabled) {
       await ctx.db.patch(args.draftId, { yahooSyncEnabled: false });
+      await syncDraftClock(ctx, args.draftId);
     }
     return {
       stopped: disabled,
