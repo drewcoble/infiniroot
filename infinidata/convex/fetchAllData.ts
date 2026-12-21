@@ -7,6 +7,10 @@ import { ALL_SCORING_CONFIGS, scoringConfigFromSeason } from "./scoring";
 import { BLENDED_POSITIONS } from "./positions";
 import { refreshAllRosVor } from "./rosVor";
 
+// The season-long draft-prep dataset's "week" (infinidraft's WEEK) - the
+// only week the draft room reads.
+const DRAFT_PREP_WEEK = "0";
+
 // Prefetches every remaining week's projections, not just the current one,
 // so a team page browsing ahead (see infinileague's team page) isn't
 // looking at a week the nightly cron never populated - it otherwise only
@@ -182,6 +186,17 @@ async function fetchAllHandler(
     });
   }
 
+  // The draft room's player set reads exactly what was just written for
+  // the draft-prep week (projections, rankings, rookie flags), so rebuild
+  // it now - for a manual fetch of that week too, not only the live one,
+  // since nothing else rebuilds it from those rows. A no-op write when
+  // nothing changed (see infinidraft/draft/roomPlayers.ts).
+  if (week === DRAFT_PREP_WEEK) {
+    await ctx.runMutation(internal.infinidraft.draft.roomPlayers.refreshDraftRoomPlayers, {
+      week,
+    });
+  }
+
   // Every other remaining week of the season, each as its own independently
   // scheduled job (fetchWeekProjectionsInternal below) rather than another
   // turn of an inline loop - a week that far out failing (e.g. Sleeper/ESPN
@@ -324,5 +339,10 @@ export const refreshCaches = action({
     const season = currentSeason();
 
     await refreshCachedComputations(ctx, { week, season });
+    // The draft room's player set is always the draft-prep week's, whatever
+    // the live week is.
+    await ctx.runMutation(internal.infinidraft.draft.roomPlayers.refreshDraftRoomPlayers, {
+      week: DRAFT_PREP_WEEK,
+    });
   },
 });

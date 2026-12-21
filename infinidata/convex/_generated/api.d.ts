@@ -52,6 +52,7 @@ import type * as infinidraft_draft_picks from "../infinidraft/draft/picks.js";
 import type * as infinidraft_draft_plan from "../infinidraft/draft/plan.js";
 import type * as infinidraft_draft_playerDetail from "../infinidraft/draft/playerDetail.js";
 import type * as infinidraft_draft_reportCard from "../infinidraft/draft/reportCard.js";
+import type * as infinidraft_draft_roomPlayers from "../infinidraft/draft/roomPlayers.js";
 import type * as infinidraft_draft_status from "../infinidraft/draft/status.js";
 import type * as infinidraft_draft_tags from "../infinidraft/draft/tags.js";
 import type * as infinidraft_draft_teams from "../infinidraft/draft/teams.js";
@@ -268,6 +269,7 @@ declare const fullApi: ApiFromModules<{
   "infinidraft/draft/plan": typeof infinidraft_draft_plan;
   "infinidraft/draft/playerDetail": typeof infinidraft_draft_playerDetail;
   "infinidraft/draft/reportCard": typeof infinidraft_draft_reportCard;
+  "infinidraft/draft/roomPlayers": typeof infinidraft_draft_roomPlayers;
   "infinidraft/draft/status": typeof infinidraft_draft_status;
   "infinidraft/draft/tags": typeof infinidraft_draft_tags;
   "infinidraft/draft/teams": typeof infinidraft_draft_teams;

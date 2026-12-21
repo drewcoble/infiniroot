@@ -15,6 +15,8 @@ import { tagActions } from "../../components/cards/draftCardActions";
 import { GlassDraftPlayerRow } from "../../components/cards/GlassDraftPlayerRow";
 import { GlassPickList } from "../../components/cards/GlassPickList";
 import { useRookieFpids } from "../../hooks/useRookieFpids";
+import { useDraftRoomPlayers } from "../../hooks/useDraftRoomPlayers";
+import { useDraftInjuries } from "../../hooks/useDraftInjuries";
 import { scoringConfigFromSeason } from "@shared/relevantPlayers";
 import { formatSleeperDraftSchedule } from "../../lib/sleeperDraftSchedule";
 import { buildStandardValueByFpid } from "../../lib/standardValues";
@@ -101,14 +103,16 @@ export function SnakeDraftTab({ seasonId, teams }: SnakeDraftTabProps) {
         }
       : "skip",
   ) as { isGeneric: boolean; rows: DraftTierRow[] } | undefined;
-  const allRankings = useQuery(api.rankings.getAllRankings, { week: WEEK });
+  const { adpByFpid } = useDraftRoomPlayers(WEEK, picks);
+  // The available list here isn't trimmed to draft-relevant players, so
+  // rookie badges come from the full (indexed) rookie list instead.
+  const rookieFpids = useRookieFpids();
   const standardValues = useQuery(api.standardValues.getStandardValues, {
     season: thisSeason,
   });
 
   const playerTags = useQuery(api.infinidraft.draft.tags.listPlayerTags, { seasonId });
-  const injuries = useQuery(api.injuries.getInjuryStatuses, {});
-  const rookieFpids = useRookieFpids();
+  const injuriesByFpid = useDraftInjuries();
   const valueGaps = useQuery(
     api.valueGaps.getAllValueGaps,
     settings
@@ -151,15 +155,6 @@ export function SnakeDraftTab({ seasonId, teams }: SnakeDraftTabProps) {
     () => new Set((picks ?? []).map((pick) => pick.fpid)),
     [picks],
   );
-
-  const adpByFpid = useMemo(() => {
-    const map = new Map<
-      number,
-      { adpStd: number; adpHalf: number; adpPpr: number }
-    >();
-    for (const row of allRankings ?? []) map.set(row.fpid, row);
-    return map;
-  }, [allRankings]);
 
   // Same blended ADP/our-rank this app uses everywhere else (PlayersTable.tsx
   // pre-draft, PlayersLeftTab.tsx in-draft) via lib/valueRank.ts, so this
@@ -262,11 +257,6 @@ export function SnakeDraftTab({ seasonId, teams }: SnakeDraftTabProps) {
     for (const row of playerTags ?? []) map.set(row.fpid, row.tag);
     return map;
   }, [playerTags]);
-  const injuriesByFpid = useMemo(() => {
-    const map = new Map<number, { status: string; statusShort: string }>();
-    for (const injury of injuries ?? []) map.set(injury.fpid, injury);
-    return map;
-  }, [injuries]);
   const valueGapByFpid = useMemo(() => {
     const map = new Map<number, ValueGap>();
     for (const gap of valueGaps ?? []) map.set(gap.fpid, gap);

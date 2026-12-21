@@ -5,6 +5,7 @@ import { useMediaQuery } from "@mantine/hooks";
 import { api } from "@infinidata/api";
 import type { Id } from "@infinidata/dataModel";
 import { WEEK } from "../../constants/general";
+import { useDraftRoomPlayers } from "../../hooks/useDraftRoomPlayers";
 import logo from "@shared/infini_logo.png";
 import type { Position } from "../../types";
 
@@ -60,18 +61,9 @@ export function SnakeDraftBoard({ seasonId }: SnakeDraftBoardProps) {
     seasonId,
   });
   const picks = useQuery(api.infinidraft.draft.picks.listDraftPicksPublic, { seasonId });
-  const allProjections = useQuery(api.projections.getAllProjections, {
-    week: WEEK,
-  });
-
-  const playerByFpid = useMemo(() => {
-    const map = new Map<
-      number,
-      { name: string; team: string | null; position: Position }
-    >();
-    for (const row of allProjections ?? []) map.set(row.fpid, row);
-    return map;
-  }, [allProjections]);
+  // Picks are passed so every drafted player has a name, even one outside
+  // the draft-relevant set (a deep pick or keeper).
+  const { playerByFpid } = useDraftRoomPlayers(WEEK, picks);
 
   const lastPick = useMemo(() => {
     // Keepers are draftPicks rows too (isKeeper: true), locked in during

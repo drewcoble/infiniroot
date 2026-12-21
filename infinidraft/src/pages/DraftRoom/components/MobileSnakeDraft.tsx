@@ -11,6 +11,8 @@ import glass from "@shared/glass/GlassMatchupCard.module.css";
 import { draftCardData, draftCardStats, type DraftCardContext } from "../../../components/cards/draftCardData";
 import { GlassDraftPlayerRow } from "../../../components/cards/GlassDraftPlayerRow";
 import { useRookieFpids } from "../../../hooks/useRookieFpids";
+import { useDraftRoomPlayers } from "../../../hooks/useDraftRoomPlayers";
+import { useDraftInjuries } from "../../../hooks/useDraftInjuries";
 import { PlayerDetailModal } from "../../../components/PlayerDetailModal";
 import { WEEK } from "../../../constants/general";
 import { getErrorMessage } from "@shared/errors";
@@ -88,14 +90,16 @@ export function MobileSnakeDraft({ seasonId, teams }: MobileSnakeDraftProps) {
         }
       : "skip",
   ) as { isGeneric: boolean; rows: DraftTierRow[] } | undefined;
-  const allRankings = useQuery(api.rankings.getAllRankings, { week: WEEK });
+  const { adpByFpid } = useDraftRoomPlayers(WEEK, picks);
+  // The available list here isn't trimmed to draft-relevant players, so
+  // rookie badges come from the full (indexed) rookie list instead.
+  const rookieFpids = useRookieFpids();
   const standardValues = useQuery(api.standardValues.getStandardValues, {
     season: thisSeason,
   });
 
   const draftPick = useMutation(api.infinidraft.draft.picks.draftPick);
-  const injuries = useQuery(api.injuries.getInjuryStatuses, {});
-  const rookieFpids = useRookieFpids();
+  const injuriesByFpid = useDraftInjuries();
 
   // Same ordering rationale as SnakeDraftTab's - the chip row should read in
   // the order teams actually pick in (board.teamOrder is drafts.draftOrder
@@ -116,15 +120,6 @@ export function MobileSnakeDraft({ seasonId, teams }: MobileSnakeDraftProps) {
     () => new Set((picks ?? []).map((pick) => pick.fpid)),
     [picks],
   );
-
-  const adpByFpid = useMemo(() => {
-    const map = new Map<
-      number,
-      { adpStd: number; adpHalf: number; adpPpr: number }
-    >();
-    for (const row of allRankings ?? []) map.set(row.fpid, row);
-    return map;
-  }, [allRankings]);
 
   // Same blended ADP/our-rank this app uses everywhere else (PlayersTable.tsx
   // pre-draft, PlayersLeftTab.tsx in-draft, SnakeDraftTab.tsx's desktop
@@ -254,7 +249,7 @@ export function MobileSnakeDraft({ seasonId, teams }: MobileSnakeDraftProps) {
     ourRankByFpid,
     valueGapByFpid: new Map(),
     tagByFpid: new Map(),
-    injuriesByFpid: new Map((injuries ?? []).map((injury) => [injury.fpid, injury])),
+    injuriesByFpid,
     rookieFpids,
   };
   const confirmRow = availableRows.find((row) => row.fpid === confirmFpid);

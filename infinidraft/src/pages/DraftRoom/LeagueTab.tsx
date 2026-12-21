@@ -8,7 +8,7 @@ import { useMemo, useState } from "react";
 import { api } from "@infinidata/api";
 import type { Doc, Id } from "@infinidata/dataModel";
 import { PlayerDetailModal } from "../../components/PlayerDetailModal";
-import { useRookieFpids } from "../../hooks/useRookieFpids";
+import { useDraftRoomPlayers } from "../../hooks/useDraftRoomPlayers";
 import {
   pointsForScoringConfig,
   scoringConfigFromSeason,
@@ -54,16 +54,19 @@ export function LeagueTab({ seasonId, teams, selfTeamId }: LeagueTabProps) {
   // actual roster fill (user report, 2026-08-30).
   const isAuction = (settings?.draftType ?? "auction") === "auction";
   const picks = useQuery(api.infinidraft.draft.picks.listDraftPicks, { seasonId });
-  const allProjections = useQuery(api.projections.getAllProjections, {
-    week: WEEK,
-  });
+  // Picks are passed so every drafted player has a name and points, even
+  // one outside the draft-relevant set (a deep pick or keeper).
+  const {
+    players: allProjections,
+    playerByFpid: nameByFpid,
+    rookieFpids,
+  } = useDraftRoomPlayers(WEEK, picks);
   const [expandedTeamIds, setExpandedTeamIds] = useState<Set<string>>(
     new Set(),
   );
   const [selectedFpid, setSelectedFpid] = useState<number | null>(null);
   const removePick = useMutation(api.infinidraft.draft.picks.removePick);
   const [removeError, setRemoveError] = useState<string | null>(null);
-  const rookieFpids = useRookieFpids();
 
   const handleRemove = async (pickId: Id<"draftPicks">) => {
     setRemoveError(null);
@@ -73,12 +76,6 @@ export function LeagueTab({ seasonId, teams, selfTeamId }: LeagueTabProps) {
       setRemoveError(getErrorMessage(err, "Failed to remove pick."));
     }
   };
-
-  const nameByFpid = useMemo(() => {
-    const map = new Map<number, { name: string; team: string | null }>();
-    for (const row of allProjections ?? []) map.set(row.fpid, row);
-    return map;
-  }, [allProjections]);
 
   // Sourced from raw projections (every player, keeper or not), NOT the $
   // value engine's `values` - that pool deliberately excludes keepers
