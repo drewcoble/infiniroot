@@ -15,11 +15,10 @@
   "dependencies": {
     "@convex-dev/auth": "^0.0.94",
     "@convex-dev/resend": "^0.2.10",
-    "@react-email/components": "^1.0.12",
-    "@react-email/render": "^2.3.2",
     "convex": "^1.16.0",
     "react": "^19.2.3",
     "react-dom": "^19.2.3",
+    "react-email": "^6.11.21",
     "stripe": "^22.4.0"
   },
   "devDependencies": {
@@ -30,7 +29,6 @@
     "convex-test": "^0.0.76",
     "eslint": "^10.8.0",
     "globals": "^17.8.0",
-    "react-email": "^6.11.21",
     "typescript": "^5.5.4",
     "typescript-eslint": "^8.65.0",
     "vitest": "^5.1.2"

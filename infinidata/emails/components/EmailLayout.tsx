@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Body, Container, Head, Html, Img, Link, Preview, Section, Text } from "@react-email/components";
+import { Body, Container, Head, Html, Img, Link, Preview, Section, Text } from "react-email";
 import type { EmailApp } from "../../convex/lib/emailMessages";
 import { colors, darkColors, fontFamily, LANDING_URL, LOGO_URL, wordmarkSuffix } from "../brand";
 

@@ -1,4 +1,4 @@
-import { Button, Heading, Text } from "@react-email/components";
+import { Button, Heading, Text } from "react-email";
 import { Fragment } from "react";
 import type { EmailApp } from "../convex/lib/emailMessages";
 import { LISTED_APPS, appName } from "./brand";

@@ -1,4 +1,4 @@
-import { render } from "@react-email/render";
+import { render } from "react-email";
 import type { ReactElement } from "react";
 import type { EmailApp, EmailMessage } from "../convex/lib/emailMessages";
 import WelcomeEmail, { welcomeSubject } from "./welcome";
