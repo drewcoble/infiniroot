@@ -27,7 +27,8 @@ import {
 import { expandRosterSlots } from "../../lib/rosterSlots";
 import { useTeamBudget } from "../../hooks/useTeamBudget";
 import { usePlanSlots } from "../../hooks/usePlanSlots";
-import { useRookieFpids } from "../../hooks/useRookieFpids";
+import { useDraftRoomPlayers } from "../../hooks/useDraftRoomPlayers";
+import { useDraftInjuries } from "../../hooks/useDraftInjuries";
 import {
   isNearAnyOpenSlot,
   matchPlanSlot,
@@ -148,8 +149,8 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
   const activeNomination = useQuery(api.infinidraft.draft.picks.getActiveNomination, {
     seasonId,
   });
-  const allRankings = useQuery(api.rankings.getAllRankings, { week: WEEK });
-  const injuries = useQuery(api.injuries.getInjuries, {});
+  const { adpByFpid, rookieFpids } = useDraftRoomPlayers(WEEK, picks);
+  const injuriesByFpid = useDraftInjuries();
   const playerTags = useQuery(api.infinidraft.draft.tags.listPlayerTags, {
     seasonId,
   });
@@ -170,7 +171,7 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
     api.infinidraft.draft.pickSlots.getSnakeBoardPublic,
     isAuction ? "skip" : { seasonId },
   );
-  // Same "stable for the live draft" reasoning as tieredValues/allRankings
+  // Same "stable for the live draft" reasoning as tieredValues/ADP
   // above - last season's stats and this season's projections don't change
   // mid-draft, so this is its own subscription rather than folded into
   // getDraftBoard. `season` is only set on leagues advanced through
@@ -251,27 +252,6 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
     for (const row of playerTags ?? []) map.set(row.fpid, row.tag);
     return map;
   }, [playerTags]);
-
-  const rookieFpids = useRookieFpids();
-
-  const injuriesByFpid = useMemo(() => {
-    const map = new Map<number, { status: string; statusShort: string }>();
-    for (const injury of injuries ?? []) {
-      map.set(injury.fpid, injury);
-    }
-    return map;
-  }, [injuries]);
-
-  const adpByFpid = useMemo(() => {
-    const map = new Map<
-      number,
-      { adpStd: number; adpHalf: number; adpPpr: number }
-    >();
-    for (const ranking of allRankings ?? []) {
-      map.set(ranking.fpid, ranking);
-    }
-    return map;
-  }, [allRankings]);
 
   const pickByFpid = useMemo(() => {
     const map = new Map<number, Doc<"draftPicks">>();

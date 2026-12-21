@@ -9,10 +9,10 @@ import { useTeamBudget } from "../../hooks/useTeamBudget";
 import { GlassSlotChip } from "@shared/league/components/cards/GlassMatchupCard";
 import { StatGroups } from "@shared/glass/StatGroups";
 import glass from "@shared/glass/GlassMatchupCard.module.css";
-import type { Position } from "@shared/positionColors";
 import { Trash2 } from "lucide-react";
 import { GlassDraftPlayerRow } from "../../components/cards/GlassDraftPlayerRow";
-import { useRookieFpids } from "../../hooks/useRookieFpids";
+import { useDraftRoomPlayers } from "../../hooks/useDraftRoomPlayers";
+import { useDraftInjuries } from "../../hooks/useDraftInjuries";
 import { WEEK } from "../../constants/general";
 import { PlayerDetailModal } from "../../components/PlayerDetailModal";
 import {
@@ -31,9 +31,13 @@ export function MyTeamTab({ seasonId, selfTeamId }: MyTeamTabProps) {
   const settingsList = useQuery(api.leagues.listSeasons, {});
   const picks = useQuery(api.infinidraft.draft.picks.listDraftPicks, { seasonId });
   const plan = useQuery(api.infinidraft.draft.plan.getLiveBudgetPlan, { seasonId });
-  const allProjections = useQuery(api.projections.getAllProjections, {
-    week: WEEK,
-  });
+  // Picks are passed so every drafted player has a name and points, even
+  // one outside the draft-relevant set (a deep pick or keeper).
+  const {
+    players: allProjections,
+    playerByFpid: nameByFpid,
+    rookieFpids,
+  } = useDraftRoomPlayers(WEEK, picks);
   const settings = settingsList?.find((s) => s._id === seasonId);
   // AUCTION.md/SNAKE.md's standard frontend pattern - gates the $-budget
   // stat, SlotTable's Budget column, and the "Where the money went" card
@@ -44,12 +48,7 @@ export function MyTeamTab({ seasonId, selfTeamId }: MyTeamTabProps) {
   const isAuction = (settings?.draftType ?? "auction") === "auction";
   const stats = useTeamBudget(seasonId, selfTeamId);
   const removePick = useMutation(api.infinidraft.draft.picks.removePick);
-  const injuries = useQuery(api.injuries.getInjuries, {});
-  const rookieFpids = useRookieFpids();
-  const injuriesByFpid = useMemo(
-    () => new Map((injuries ?? []).map((injury) => [injury.fpid, injury])),
-    [injuries],
-  );
+  const injuriesByFpid = useDraftInjuries();
   const [removeError, setRemoveError] = useState<string | null>(null);
   const [selectedFpid, setSelectedFpid] = useState<number | null>(null);
 
@@ -61,14 +60,6 @@ export function MyTeamTab({ seasonId, selfTeamId }: MyTeamTabProps) {
       setRemoveError(getErrorMessage(err, "Failed to remove pick."));
     }
   };
-
-  const nameByFpid = useMemo(() => {
-    const map = new Map<number, { name: string; team: string | null; position: Position }>();
-    for (const row of allProjections ?? []) {
-      map.set(row.fpid, row);
-    }
-    return map;
-  }, [allProjections]);
 
   const myPicks = useMemo(
     () => (picks ?? []).filter((pick) => pick.teamId === selfTeamId),

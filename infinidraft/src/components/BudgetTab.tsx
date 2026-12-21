@@ -35,6 +35,7 @@ import {
 import { MOBILE_HEADER_HEIGHT } from "@shared/constants";
 import { PlayerDetailModal } from "./PlayerDetailModal";
 import { GenericValuesNotice } from "./GenericValuesNotice";
+import { useDraftRoomPlayers } from "../hooks/useDraftRoomPlayers";
 import {
   SlotRow,
   type FilledSlotPlayer,
@@ -134,16 +135,9 @@ export function BudgetTab({ seasonId, mode }: BudgetTabProps) {
   // Name lookup for a filled slot's assigned player (see filledSlotPlayers
   // below) - unlike draftValues, this isn't drafted/kept-filtered, so it
   // covers keepers too.
-  const allProjections = useQuery(api.projections.getAllProjections, {
-    week: WEEK,
-  });
-  const nameByFpid = useMemo(() => {
-    const map = new Map<number, { name: string }>();
-    for (const row of allProjections ?? []) {
-      map.set(row.fpid, row);
-    }
-    return map;
-  }, [allProjections]);
+  // Picks are passed so a keeper outside the draft-relevant set still has
+  // a name.
+  const { playerByFpid: nameByFpid } = useDraftRoomPlayers(WEEK, picks);
 
   const [amounts, setAmounts] = useState<Record<string, number>>({});
   const [selectedFpid, setSelectedFpid] = useState<number | null>(null);

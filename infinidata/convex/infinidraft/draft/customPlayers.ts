@@ -19,9 +19,9 @@ export const addCustomPlayer = mutation({
     seasonId: v.id("seasons"),
     name: v.string(),
     position: positionValidator,
-    // Matches whatever week the caller's own getAllProjections subscription
-    // is reading (src/constants/general.ts's WEEK) so the projections row
-    // below actually shows up in it.
+    // Matches the week the draft room reads (src/constants/general.ts's
+    // WEEK) so the projections row below shows up in its custom-player read
+    // (roomPlayers.ts's getCustomDraftPlayers).
     week: v.string(),
   },
   handler: async (ctx, args) => {
@@ -75,8 +75,9 @@ export const addCustomPlayer = mutation({
     // $0/no-stats row, immune to the daily Sleeper/ESPN refetch's stale-row
     // prune (see projections.ts's upsertProjections, which skips negative
     // fpids specifically for this) - so this keeps resolving everywhere
-    // getAllProjections is read, indefinitely, without a parallel lookup
-    // path in every one of those call sites.
+    // projections are read, indefinitely, without a parallel lookup path in
+    // every one of those call sites (the draft room picks it up through
+    // roomPlayers.ts's getCustomDraftPlayers).
     await ctx.db.insert("projections", {
       fpid,
       season: season.year,

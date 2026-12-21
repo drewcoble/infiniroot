@@ -5,6 +5,7 @@ import { positionValidator, POSITIONS } from "../../positions";
 import { scoringConfigValidator } from "../../scoring";
 import { requireDraftOwner } from "../../lib/access";
 import { computeTiers } from "./tiers";
+import { loadDraftRoomAdp } from "./roomPlayers";
 
 type Position = (typeof POSITIONS)[number];
 
@@ -63,26 +64,18 @@ export const getDraftBoard = query({
 
     // ADP doesn't change during a live draft (same reasoning as the keepers
     // read documented above), so joining it here doesn't reintroduce the
-    // per-pick recompute this query otherwise avoids. Positions are read off
-    // `values` itself (rather than re-deriving activePositions from the
-    // season) since that's already exactly the set of positions this call
-    // needs.
-    const positions = Array.from(new Set(values.map((row) => row.position)));
+    // per-pick recompute this query otherwise avoids. Read from the draft
+    // room's stored player set (one document, see roomPlayers.ts) rather
+    // than every rankings row; it holds every ADP under the relevance
+    // ceiling in any format, which is every ADP computeTiers uses.
     const adpByFpid = new Map<
       number,
       { adpStd: number; adpHalf: number; adpPpr: number }
     >();
-    for (const position of positions) {
-      const rankings = await ctx.db
-        .query("rankings")
-        .withIndex("by_position_week_fpid", (q) =>
-          q.eq("position", position).eq("week", args.week),
-        )
-        .collect();
-      for (const ranking of rankings) {
-        adpByFpid.set(ranking.fpid, ranking);
-      }
+    for (const ranking of await loadDraftRoomAdp(ctx, args.week)) {
+      adpByFpid.set(ranking.fpid, ranking);
     }
+    const positions = Array.from(new Set(values.map((row) => row.position)));
 
     const tiersByFpid = computeTiers(values, adpByFpid, args.scoringConfig.scoring);
     const withTiers = values.map((row) => ({

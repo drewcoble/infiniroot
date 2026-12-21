@@ -265,13 +265,17 @@ export const listForNameMatch = internalQuery({
 // Rookie fpids (years_exp === 0), for badge lookups anywhere a player row
 // only carries an fpid (projections/draftValues/faabValues rows all
 // snapshot identity independently and don't otherwise carry yearsExp) - see
-// src/hooks/useRookieFpids.ts, the sole client of this query.
+// infinidraft's src/hooks/useRookieFpids.ts and infinileague's player
+// lists. Reads only the rookies, by index, not every player (story 456).
+// The draft room itself takes its rookie flags from
+// infinidraft/draft/roomPlayers.ts instead.
 export const getRookieFpids = query({
   args: {},
   handler: async (ctx) => {
-    const players = await ctx.db.query("players").collect();
-    return players
-      .filter((player) => player.yearsExp === 0)
-      .map((player) => player.fpid);
+    const rookies = await ctx.db
+      .query("players")
+      .withIndex("by_years_exp", (q) => q.eq("yearsExp", 0))
+      .collect();
+    return rookies.map((player) => player.fpid);
   },
 });

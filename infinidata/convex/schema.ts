@@ -376,7 +376,11 @@ export default defineSchema({
     .index("by_yahoo_id", ["yahooId"])
     .index("by_yahoo_name_position", ["yahooNameKey", "position"])
     .index("by_match_name_team", ["matchName", "team"])
-    .index("by_match_last_name", ["matchLastName", "position", "team"]),
+    .index("by_match_last_name", ["matchLastName", "position", "team"])
+    // Rookies only (yearsExp === 0), for players.ts's getRookieFpids and the
+    // draft-room player set's rookie flags, so neither reads every player
+    // (story 456).
+    .index("by_years_exp", ["yearsExp"]),
 
   // A platform's own position for a player, only where it differs from
   // players.position (Sleeper's) - ESPN lists Velus Jones Jr. at RB, Sleeper
@@ -2668,6 +2672,49 @@ export default defineSchema({
     "teScoring",
     "sixPointPassTds",
   ]),
+
+  // The draft room's player list for one week, as one document (story
+  // 456): every draft-relevant player's name, team, position, the three
+  // scoring formats' points, the two stats the TE-premium and six-point
+  // passing TD bonuses need, and a rookie flag; plus Sleeper ADP for every
+  // player with a real ADP in any format. Replaces the draft room's
+  // subscriptions to the whole projections, rankings and players tables,
+  // which shipped every row (stats blobs included) to every open tab.
+  // "Draft-relevant" is a superset of every league's filterRelevantPlayers
+  // result (shared/relevantPlayers.ts): skill players under the ADP ceiling
+  // in any scoring format, every DST, and every K projected above 0 in any
+  // format. Players outside it that a draft still needs (a deep pick or
+  // keeper, or a custom player) come from infinidraft/draft/roomPlayers.ts's
+  // two small indexed reads instead. Rebuilt by refreshDraftRoomPlayers
+  // after each projections fetch for the week, skipping the write when
+  // nothing changed; getDraftRoomPlayers computes it live if it's missing.
+  draftRoomPlayerSets: defineTable({
+    week: v.string(),
+    players: v.array(
+      v.object({
+        fpid: v.number(),
+        name: v.string(),
+        team: v.union(v.string(), v.null()),
+        position: positionValidator,
+        pointsStd: v.number(),
+        pointsHalf: v.number(),
+        pointsPpr: v.number(),
+        // Only rec and pass_td, and only when the projection has them -
+        // the inputs to the scoring bonuses (scoring.ts's bonusPoints).
+        stats: v.record(v.string(), v.number()),
+        isRookie: v.boolean(),
+      }),
+    ),
+    adp: v.array(
+      v.object({
+        fpid: v.number(),
+        adpStd: v.number(),
+        adpHalf: v.number(),
+        adpPpr: v.number(),
+      }),
+    ),
+    computedAt: v.number(),
+  }).index("by_week", ["week"]),
 
   // AI-written (Gemini) narrative recap for one completed real draft's
   // Report Card - see convex/infinidraft/gemini/reportSummary.ts's generateReportSummary
