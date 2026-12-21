@@ -20,3 +20,10 @@ export type EmailMessage = Infer<typeof emailMessageValidator>;
 export const emailAppValidator = v.union(signInAppValidator, v.null());
 
 export type EmailApp = Infer<typeof emailAppValidator>;
+
+// How long after a new account's row is created the welcome email goes
+// out (convex/welcomeEmail.ts). When the Clerk webhook creates the row
+// before their first sign-in, this gives that sign-in time to record which
+// app they're in (createdApp, see linkClerkUser), so the email can be named
+// for it. A sign-in later than this gets the infinifantasy-wide version.
+export const WELCOME_EMAIL_DELAY_MS = 60_000;

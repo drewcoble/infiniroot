@@ -4,7 +4,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import type { signInAppValidator } from "../schema";
 import { internal } from "../_generated/api";
-import { WELCOME_EMAIL_DELAY_MS } from "../welcomeEmail";
+import { WELCOME_EMAIL_DELAY_MS } from "./emailMessages";
 
 // Linking a Clerk account to OUR users row (story 166). Shared by
 // ensureCurrentUser (convex/users.ts, runs on every app's sign-in) and the
