@@ -60,7 +60,7 @@ export function EmailLayout({ preview, reason, children }: EmailLayoutProps) {
       <Body className="em-bg" style={body}>
         <Container style={container}>
           <Section style={header}>
-            <Img src={LOGO_URL} alt="" width="56" height="56" style={logo} />
+            <Img src={LOGO_URL} alt="" width="50" height="24" style={logo} />
             <Text className="em-text" style={wordmark}>
               <AppName app={null} />
             </Text>
@@ -138,11 +138,8 @@ const header = { textAlign: "center", paddingBottom: "24px" } as const;
 
 const logo = { display: "block", margin: "0 auto" } as const;
 
-// Negative top margin: logo.png has transparent space under the mark, so
-// this pulls the wordmark up to half the gap it had. Outlook ignores
-// negative margins and just shows the wider gap.
 const wordmark = {
-  margin: "-6px 0 0",
+  margin: "6px 0 0",
   color: colors.text,
   fontFamily,
   fontSize: "22px",

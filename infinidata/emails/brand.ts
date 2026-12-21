@@ -35,7 +35,10 @@ export const fontFamily =
   "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
 
 export const LANDING_URL = "https://www.infinifantasy.com";
-export const LOGO_URL = `${LANDING_URL}/logo.png`;
+// The mark cropped tight (infinifantasy/public/email-logo.png, 150x71):
+// logo.png has wide transparent margins, and Gmail strips the negative
+// margins that could pull text up over them.
+export const LOGO_URL = `${LANDING_URL}/email-logo.png`;
 
 // The part of each wordmark after "infini", in saddlebrown.
 const SUFFIX: Record<NonNullable<EmailApp> | "fantasy", string> = {
