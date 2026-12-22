@@ -5,6 +5,7 @@ import { api } from "@infinidata/api";
 import type { Doc, Id } from "@infinidata/dataModel";
 import { PlayerDetailModal } from "../../components/PlayerDetailModal";
 import { PickClockReadout } from "../../components/PickClockReadout";
+import { AutopickControls } from "../../components/AutopickControls";
 import { isPickOpen, usePickClockView } from "../../hooks/usePickClock";
 import { GenericValuesNotice } from "../../components/GenericValuesNotice";
 import { getErrorMessage } from "@shared/errors";
@@ -403,6 +404,13 @@ export function SnakeDraftTab({ seasonId, teams }: SnakeDraftTabProps) {
           onChange={(value) => setPickingTeamId(value as Id<"seasonTeams"> | null)}
           allowDeselect={false}
         />
+        {pickClock?.live && (
+          <AutopickControls
+            seasonId={seasonId}
+            teams={orderedTeams}
+            pickingTeamId={effectivePickingTeamId}
+          />
+        )}
         <div className={glass.actionRow}>
           <button
             type="button"

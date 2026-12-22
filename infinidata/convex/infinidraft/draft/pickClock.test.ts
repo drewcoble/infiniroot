@@ -586,15 +586,20 @@ describe("changing settings mid-draft", () => {
     await s.owner.mutation(api.infinidraft.draft.lifecycle.startDraft, {
       seasonId: s.seasonId,
     });
-    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    // This fixture has no ranked players, so autopick has nothing to draft
+    // and says so; the hook still puts the team on autopick.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     // Past the end, but the scheduled job hasn't run yet.
     vi.advanceTimersByTime(95_000);
     await set(s, { ...NORMAL, pickSeconds: 120 });
     expect((await clockRow(s))!.state.status).toBe("expired");
-    expect(
-      log.mock.calls.filter((args) => String(args[0]).includes("Pick clock expired")),
-    ).toHaveLength(1);
-    log.mockRestore();
+    const autopick = await s.t.run(async (ctx) =>
+      ctx.db.query("draftAutopickTeams").collect(),
+    );
+    expect(autopick.map((row) => [row.teamId, row.reason])).toEqual([
+      [s.teams[0], "missed"],
+    ]);
+    warn.mockRestore();
   });
 
   it("clears the clock when it's turned off and starts one when it's turned on", async () => {

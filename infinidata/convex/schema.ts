@@ -1192,8 +1192,26 @@ export default defineSchema({
     ),
     nextTransitionAt: v.optional(v.number()),
     scheduledJobId: v.optional(v.id("_scheduled_functions")),
+    // The team on the clock is on autopick (story 459): this turn runs a
+    // short clock (pickClock.ts's AUTOPICK_TURN_MS) and autopicks when it
+    // ends. Absent on clocks from before autopick, which means false.
+    autopick: v.optional(v.boolean()),
     updatedAt: v.number(),
   }).index("by_draft", ["draftId"]),
+
+  // Teams on autopick in a snake/linear draft (story 459), one row per
+  // team that's on it - absence means off. A team goes on autopick when
+  // its pick clock runs out ("missed") or when the host turns it on
+  // ("host"), and stays on until the host turns it off or makes a pick for
+  // it (the manager is back). Kept off `drafts` for the same reason as
+  // draftClocks: it changes mid-draft and almost every Draft Room query
+  // reads the drafts doc.
+  draftAutopickTeams: defineTable({
+    draftId: v.id("drafts"),
+    teamId: v.id("seasonTeams"),
+    reason: v.union(v.literal("missed"), v.literal("host")),
+    since: v.number(),
+  }).index("by_draft_team", ["draftId", "teamId"]),
 
   // The season's durable team roster - one table shared by every draft in
   // the season (mock or real), so mocks can't diverge in team count/shape.
@@ -2434,6 +2452,10 @@ export default defineSchema({
     // convex/infinidraft/draft/history.ts's getPlayerPriceHistory, which only surfaces
     // a team name to callers (e.g. Recommended Keepers) when this is true.
     teamAssignmentConfirmed: v.optional(v.boolean()),
+    // Made by autopick when the team's pick clock ran out or the team was
+    // on autopick (story 459) - the board marks these. Absent means a pick
+    // someone entered.
+    isAutopick: v.optional(v.boolean()),
     createdAt: v.number(),
   })
     .index("by_draft_sequence", ["draftId", "sequence"])

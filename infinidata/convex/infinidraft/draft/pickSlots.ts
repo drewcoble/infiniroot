@@ -46,6 +46,39 @@ async function listTouchedSlots(ctx: QueryCtx, draftId: Id<"drafts">) {
     .collect();
 }
 
+// Who owns each touched slot, keyed "round:originalTeamId" - null for a
+// forfeited slot. A slot with no entry still belongs to its original team.
+export async function loadSlotOverrides(
+  ctx: QueryCtx,
+  draftId: Id<"drafts">,
+): Promise<Map<string, Id<"seasonTeams"> | null>> {
+  const rows = await listTouchedSlots(ctx, draftId);
+  return new Map(
+    rows.map((row) => [`${row.round}:${row.originalTeamId}`, row.currentTeamId]),
+  );
+}
+
+// The team that picks in (round, pickInRound), after trades - null when
+// the slot is forfeited or the position is out of range. The same
+// resolution getSnakeBoardPublic uses for its cells.
+export function slotOwner(
+  draftOrder: readonly Id<"seasonTeams">[],
+  mode: "linear" | "snake",
+  reversalRounds: readonly number[],
+  overrides: ReadonlyMap<string, Id<"seasonTeams"> | null>,
+  round: number,
+  pickInRound: number,
+): Id<"seasonTeams"> | null {
+  const originalTeamId = draftOrder.find(
+    (teamId) =>
+      resolveTeamPositionInRound(draftOrder, mode, reversalRounds, round, teamId) ===
+      pickInRound,
+  );
+  if (!originalTeamId) return null;
+  const key = `${round}:${originalTeamId}`;
+  return overrides.has(key) ? overrides.get(key)! : originalTeamId;
+}
+
 // How many of this round's teamCount slots are forfeited - the only thing
 // round/pickInRound numbering needs to know about slot ownership (a trade
 // changes *who* picks a slot, not whether it exists, so trades don't
@@ -382,6 +415,7 @@ export const getSnakeBoardPublic = query({
                   fpid: pick.fpid,
                   position: pick.position,
                   isKeeper: pick.isKeeper ?? false,
+                  isAutopick: pick.isAutopick ?? false,
                   teamId: pick.teamId,
                 }
               : null,

@@ -24,7 +24,9 @@ export function PickClockReadout({
 }: PickClockReadoutProps) {
   const value =
     view.kind === "expired" ? "0:00" : formatPickClock(view.remainingMs);
-  const alert = view.kind === "expired" || (view.kind === "running" && view.urgent);
+  const alert =
+    !view.autopick &&
+    (view.kind === "expired" || (view.kind === "running" && view.urgent));
   const stopped = view.kind === "paused" || view.kind === "overnight";
   return (
     <div style={{ textAlign: align, minWidth: 0 }}>

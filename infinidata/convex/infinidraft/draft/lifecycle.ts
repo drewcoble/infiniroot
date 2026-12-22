@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import { internalMutation, mutation } from "../../_generated/server";
 import { requireDraftOwner } from "../../lib/access";
 import { syncDraftStatus } from "./status";
+import { clearDraftAutopick } from "./autopick";
 
 // The one deliberate "begin the live auction" action - previously the app
 // had no such moment at all (drafts.status was purely derived from pick
@@ -49,6 +50,8 @@ export const reopenPreDraft = mutation({
       );
     }
     await ctx.db.patch(draft._id, { startedAt: undefined });
+    // Nobody stays on autopick from the live draft (story 459).
+    await clearDraftAutopick(ctx, draft._id);
     await syncDraftStatus(ctx, draft._id);
     return null;
   },

@@ -81,7 +81,10 @@ export function GlassPickList({
               data={{
                 ...base,
                 chip: pickLabel(pick),
-                detailText: teamNameById.get(pick.teamId) ?? "—",
+                // Autopicks (story 459) say so, like the board does.
+                detailText: `${teamNameById.get(pick.teamId) ?? "—"}${
+                  pick.isAutopick ? " · Autopick" : ""
+                }`,
                 keeperLabel: keeper,
                 // Auction: what he went for, against our value for him.
                 ...(ctx.isAuction && pick.price !== undefined

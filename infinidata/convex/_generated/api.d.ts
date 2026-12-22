@@ -32,6 +32,8 @@ import type * as infinidraft_billing_pricing from "../infinidraft/billing/pricin
 import type * as infinidraft_billing_queries from "../infinidraft/billing/queries.js";
 import type * as infinidraft_billing_stripeClient from "../infinidraft/billing/stripeClient.js";
 import type * as infinidraft_billing_webhookHandler from "../infinidraft/billing/webhookHandler.js";
+import type * as infinidraft_draft_autopick from "../infinidraft/draft/autopick.js";
+import type * as infinidraft_draft_autopickMath from "../infinidraft/draft/autopickMath.js";
 import type * as infinidraft_draft_board from "../infinidraft/draft/board.js";
 import type * as infinidraft_draft_budgetAutoAdjust from "../infinidraft/draft/budgetAutoAdjust.js";
 import type * as infinidraft_draft_consistency from "../infinidraft/draft/consistency.js";
@@ -55,6 +57,7 @@ import type * as infinidraft_draft_plan from "../infinidraft/draft/plan.js";
 import type * as infinidraft_draft_playerDetail from "../infinidraft/draft/playerDetail.js";
 import type * as infinidraft_draft_reportCard from "../infinidraft/draft/reportCard.js";
 import type * as infinidraft_draft_roomPlayers from "../infinidraft/draft/roomPlayers.js";
+import type * as infinidraft_draft_snakePick from "../infinidraft/draft/snakePick.js";
 import type * as infinidraft_draft_status from "../infinidraft/draft/status.js";
 import type * as infinidraft_draft_tags from "../infinidraft/draft/tags.js";
 import type * as infinidraft_draft_teams from "../infinidraft/draft/teams.js";
@@ -251,6 +254,8 @@ declare const fullApi: ApiFromModules<{
   "infinidraft/billing/queries": typeof infinidraft_billing_queries;
   "infinidraft/billing/stripeClient": typeof infinidraft_billing_stripeClient;
   "infinidraft/billing/webhookHandler": typeof infinidraft_billing_webhookHandler;
+  "infinidraft/draft/autopick": typeof infinidraft_draft_autopick;
+  "infinidraft/draft/autopickMath": typeof infinidraft_draft_autopickMath;
   "infinidraft/draft/board": typeof infinidraft_draft_board;
   "infinidraft/draft/budgetAutoAdjust": typeof infinidraft_draft_budgetAutoAdjust;
   "infinidraft/draft/consistency": typeof infinidraft_draft_consistency;
@@ -274,6 +279,7 @@ declare const fullApi: ApiFromModules<{
   "infinidraft/draft/playerDetail": typeof infinidraft_draft_playerDetail;
   "infinidraft/draft/reportCard": typeof infinidraft_draft_reportCard;
   "infinidraft/draft/roomPlayers": typeof infinidraft_draft_roomPlayers;
+  "infinidraft/draft/snakePick": typeof infinidraft_draft_snakePick;
   "infinidraft/draft/status": typeof infinidraft_draft_status;
   "infinidraft/draft/tags": typeof infinidraft_draft_tags;
   "infinidraft/draft/teams": typeof infinidraft_draft_teams;
