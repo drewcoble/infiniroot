@@ -89,7 +89,35 @@ export function PickClockPanel({
   const isSlow = settings.pickSeconds >= SLOW_MIN_HOURS * HOUR_SECONDS;
   const locked = isSaving;
 
+  // Mid-draft, a change applies to the pick on the clock. Turning the clock
+  // off, or shortening it to less than the time already used, can't be
+  // taken back for that pick, so ask first.
+  const confirmMidDraftChange = (changes: Partial<ClockSettings>): boolean => {
+    const live = data.live;
+    if (!live || live.state.status === "expired") return true;
+    if (changes.enabled === false) {
+      return window.confirm(
+        "Turn the pick clock off? The team on the clock loses its timer, and turning it back on starts a full clock.",
+      );
+    }
+    if (changes.pickSeconds !== undefined) {
+      const { state } = live;
+      const remaining =
+        state.status === "running"
+          ? Math.min(state.endsAt - Date.now(), state.endsAt - state.runningSince)
+          : state.remainingMs;
+      const used = live.pickMs - remaining;
+      if (changes.pickSeconds * 1000 <= used) {
+        return window.confirm(
+          "The team on the clock has already used more than that, so its time runs out now. Change it anyway?",
+        );
+      }
+    }
+    return true;
+  };
+
   const save = async (changes: Partial<ClockSettings>) => {
+    if (isDraftStarted && !confirmMidDraftChange(changes)) return;
     setError(null);
     setIsSaving(true);
     try {

@@ -423,6 +423,11 @@ export const setPickClock = mutation({
           settings,
           now,
         );
+        // Time ran out before its job got to it: the save just cancelled
+        // that job, so run the expiry hook here instead.
+        if (state.status === "expired" && clock.state.status !== "expired") {
+          await onPickClockExpired(draft._id, clock.turnKey);
+        }
         return null;
       }
     }

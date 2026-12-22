@@ -5,7 +5,7 @@ import { api } from "@infinidata/api";
 import type { Doc, Id } from "@infinidata/dataModel";
 import { PlayerDetailModal } from "../../components/PlayerDetailModal";
 import { PickClockReadout } from "../../components/PickClockReadout";
-import { usePickClockView } from "../../hooks/usePickClock";
+import { isPickOpen, usePickClockView } from "../../hooks/usePickClock";
 import { GenericValuesNotice } from "../../components/GenericValuesNotice";
 import { getErrorMessage } from "@shared/errors";
 import { GlassPositionFilter } from "@shared/glass/GlassPositionFilter";
@@ -488,7 +488,8 @@ export function SnakeDraftTab({ seasonId, teams }: SnakeDraftTabProps) {
                     label: "Draft",
                     color: "saddlebrown",
                     tinted: true,
-                    disabled: isPicking || !effectivePickingTeamId,
+                    disabled:
+                      isPicking || !effectivePickingTeamId || !isPickOpen(clockView),
                     onClick: () => handleDraft(row.fpid),
                   },
                 ]}

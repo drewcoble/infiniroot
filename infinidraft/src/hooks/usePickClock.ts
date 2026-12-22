@@ -10,7 +10,9 @@ export type LivePickClock = NonNullable<
 >;
 
 export type PickClockView =
-  | { kind: "running"; remainingMs: number; urgent: boolean }
+  // waitingToStart: inside the few seconds after a pick before this clock
+  // starts - not shown, but the next pick isn't open yet.
+  | { kind: "running"; remainingMs: number; urgent: boolean; waitingToStart: boolean }
   | { kind: "overnight"; remainingMs: number; resumesAt: number }
   | { kind: "paused"; remainingMs: number }
   | { kind: "expired" };
@@ -104,7 +106,14 @@ export function usePickClockView(
     kind: "running",
     remainingMs,
     urgent: remainingMs <= urgentThresholdMs(clock),
+    waitingToStart: now < state.runningSince,
   };
+}
+
+// False only in the few seconds after a pick before the next clock starts,
+// when the server refuses picks (pickClock.ts's assertPickOpen).
+export function isPickOpen(view: PickClockView | null): boolean {
+  return !(view?.kind === "running" && view.waitingToStart);
 }
 
 // "1:30" under an hour, "7h 05m" from an hour up (slow drafts). Rounds up

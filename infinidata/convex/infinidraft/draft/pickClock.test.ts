@@ -581,6 +581,22 @@ describe("changing settings mid-draft", () => {
     expect((await clockRow(s))!.state.status).toBe("expired");
   });
 
+  it("still runs the expiry hook when a save lands after time ran out", async () => {
+    const s = await setup(NORMAL);
+    await s.owner.mutation(api.infinidraft.draft.lifecycle.startDraft, {
+      seasonId: s.seasonId,
+    });
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    // Past the end, but the scheduled job hasn't run yet.
+    vi.advanceTimersByTime(95_000);
+    await set(s, { ...NORMAL, pickSeconds: 120 });
+    expect((await clockRow(s))!.state.status).toBe("expired");
+    expect(
+      log.mock.calls.filter((args) => String(args[0]).includes("Pick clock expired")),
+    ).toHaveLength(1);
+    log.mockRestore();
+  });
+
   it("clears the clock when it's turned off and starts one when it's turned on", async () => {
     const s = await setup(NORMAL);
     await s.owner.mutation(api.infinidraft.draft.lifecycle.startDraft, {

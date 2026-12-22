@@ -15,7 +15,7 @@ import { useDraftRoomPlayers } from "../../../hooks/useDraftRoomPlayers";
 import { useDraftInjuries } from "../../../hooks/useDraftInjuries";
 import { PlayerDetailModal } from "../../../components/PlayerDetailModal";
 import { PickClockReadout } from "../../../components/PickClockReadout";
-import { usePickClockView } from "../../../hooks/usePickClock";
+import { isPickOpen, usePickClockView } from "../../../hooks/usePickClock";
 import { WEEK } from "../../../constants/general";
 import { getErrorMessage } from "@shared/errors";
 import { scoringConfigFromSeason } from "@shared/relevantPlayers";
@@ -377,7 +377,8 @@ export function MobileSnakeDraft({ seasonId, teams }: MobileSnakeDraftProps) {
                     label: "Draft",
                     color: "saddlebrown",
                     tinted: true,
-                    disabled: isPicking || !effectivePickingTeamId,
+                    disabled:
+                      isPicking || !effectivePickingTeamId || !isPickOpen(clockView),
                     onClick: () => void handleDraft(row.fpid),
                   },
                 ]}
@@ -422,7 +423,9 @@ export function MobileSnakeDraft({ seasonId, teams }: MobileSnakeDraftProps) {
                       "--pill-tint": "var(--mantine-color-saddlebrown-6)",
                     } as CSSProperties
                   }
-                  disabled={isPicking || !effectivePickingTeamId}
+                  disabled={
+                    isPicking || !effectivePickingTeamId || !isPickOpen(clockView)
+                  }
                   onClick={() => void handleDraft(confirmRow.fpid)}
                 >
                   Draft
