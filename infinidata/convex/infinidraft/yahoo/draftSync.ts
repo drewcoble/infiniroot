@@ -14,6 +14,7 @@ import { resolveDraftType } from "../../draftType";
 import { resolveTeamPositionInRound } from "../draft/pickOrder";
 import { countForfeitedByRound, countRealSlotsThroughRound } from "../draft/pickSlots";
 import { syncDraftStatus } from "../draft/status";
+import { syncDraftClock } from "../draft/pickClock";
 import { upsertSyncStatus } from "../draft/draftSyncShared";
 import { expandRosterSlots } from "../../lib/rosterSlots";
 import { invalidateDraftValues } from "../../draftValues";
@@ -91,6 +92,8 @@ export const enableSync = internalMutation({
       syncError: undefined,
       syncErrorCount: undefined,
     });
+    // A live-synced draft follows the platform's own clock, so stop ours.
+    await syncDraftClock(ctx, args.draftId);
     return generation;
   },
 });
@@ -172,6 +175,8 @@ export const disableLiveSync = mutation({
   handler: async (ctx, args) => {
     const { draft } = await requireDraftOwner(ctx, args.seasonId);
     await ctx.db.patch(draft._id, { yahooSyncEnabled: false });
+    // Back to manual entry: our pick clock (if on) takes over.
+    await syncDraftClock(ctx, draft._id);
     return null;
   },
 });
@@ -573,6 +578,7 @@ export const recordSyncError = internalMutation({
     });
     if (disabled) {
       await ctx.db.patch(args.draftId, { yahooSyncEnabled: false });
+      await syncDraftClock(ctx, args.draftId);
     }
     return {
       stopped: disabled,

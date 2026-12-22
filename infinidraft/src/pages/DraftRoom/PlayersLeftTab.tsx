@@ -46,6 +46,7 @@ import { buildBlendedAdpByFpid, buildOurRankByFpid } from "../../lib/valueRank";
 import { MOBILE_STATS_ROW_HEIGHT, WEEK } from "../../constants/general";
 import { BUDGET_MATCH_WINDOW } from "../../constants/playersLeft";
 import { PlayerDetailModal } from "../../components/PlayerDetailModal";
+import { isPickOpen, usePickClockView } from "../../hooks/usePickClock";
 import { GenericValuesNotice } from "../../components/GenericValuesNotice";
 import {
   computeConsistencyThresholds,
@@ -171,6 +172,12 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
     api.infinidraft.draft.pickSlots.getSnakeBoardPublic,
     isAuction ? "skip" : { seasonId },
   );
+  // The pick clock's few seconds between picks, when Draft isn't open.
+  const pickClock = useQuery(
+    api.infinidraft.draft.pickClock.getPickClockPublic,
+    isAuction ? "skip" : { seasonId },
+  );
+  const pickOpen = isPickOpen(usePickClockView(pickClock));
   // Same "stable for the live draft" reasoning as tieredValues/ADP
   // above - last season's stats and this season's projections don't change
   // mid-draft, so this is its own subscription rather than folded into
@@ -857,6 +864,7 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
                           label: "Draft",
                           color: "saddlebrown",
                           tinted: true,
+                          disabled: !pickOpen,
                           onClick: () => handleDraft(row.fpid),
                         },
                   ]}

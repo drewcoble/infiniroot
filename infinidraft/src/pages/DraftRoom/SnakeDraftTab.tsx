@@ -4,6 +4,8 @@ import { useMemo, useState } from "react";
 import { api } from "@infinidata/api";
 import type { Doc, Id } from "@infinidata/dataModel";
 import { PlayerDetailModal } from "../../components/PlayerDetailModal";
+import { PickClockReadout } from "../../components/PickClockReadout";
+import { isPickOpen, usePickClockView } from "../../hooks/usePickClock";
 import { GenericValuesNotice } from "../../components/GenericValuesNotice";
 import { getErrorMessage } from "@shared/errors";
 import { GlassPositionFilter } from "@shared/glass/GlassPositionFilter";
@@ -126,6 +128,17 @@ export function SnakeDraftTab({ seasonId, teams }: SnakeDraftTabProps) {
   const setPlayerTag = useMutation(api.infinidraft.draft.tags.setPlayerTag);
   const draftPick = useMutation(api.infinidraft.draft.picks.draftPick);
   const undoLastPick = useMutation(api.infinidraft.draft.picks.undoLastPick);
+  // Story 458's pick clock - null when it's off, pre-draft or done.
+  const pickClock = useQuery(api.infinidraft.draft.pickClock.getPickClock, {
+    seasonId,
+  });
+  const clockView = usePickClockView(pickClock?.live);
+  const pausePickClock = useMutation(
+    api.infinidraft.draft.pickClock.pausePickClock,
+  );
+  const resumePickClock = useMutation(
+    api.infinidraft.draft.pickClock.resumePickClock,
+  );
 
   const teamNameById = useMemo(() => {
     const map = new Map<string, string>();
@@ -365,13 +378,23 @@ export function SnakeDraftTab({ seasonId, teams }: SnakeDraftTabProps) {
         </Text>
       )}
       <div className={glass.card} style={{ padding: 16, gap: 12 }}>
-        <div>
-          <span className={glass.sectionLabel}>
-            {board?.draftStarted ? "On the clock" : "Draft not started"}
-          </span>
-          <div className={glass.expandedName}>
-            {currentTeamId ? (teamNameById.get(currentTeamId) ?? "—") : "—"}
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "flex-start",
+            gap: 12,
+          }}
+        >
+          <div style={{ minWidth: 0 }}>
+            <span className={glass.sectionLabel}>
+              {board?.draftStarted ? "On the clock" : "Draft not started"}
+            </span>
+            <div className={glass.expandedName}>
+              {currentTeamId ? (teamNameById.get(currentTeamId) ?? "—") : "—"}
+            </div>
           </div>
+          {clockView && <PickClockReadout view={clockView} />}
         </div>
         <Select
           label="Picking as"
@@ -389,6 +412,24 @@ export function SnakeDraftTab({ seasonId, teams }: SnakeDraftTabProps) {
           >
             Undo last pick
           </button>
+          {/* The commissioner's manual pause - for a break or a dispute.
+              Nothing to pause once time has run out. */}
+          {clockView && clockView.kind !== "expired" && (
+            <button
+              type="button"
+              className={glass.actionButton}
+              disabled={isPicking}
+              onClick={() =>
+                runAction(() =>
+                  clockView.kind === "paused"
+                    ? resumePickClock({ seasonId })
+                    : pausePickClock({ seasonId }),
+                )
+              }
+            >
+              {clockView.kind === "paused" ? "Resume clock" : "Pause clock"}
+            </button>
+          )}
         </div>
       </div>
 
@@ -447,7 +488,8 @@ export function SnakeDraftTab({ seasonId, teams }: SnakeDraftTabProps) {
                     label: "Draft",
                     color: "saddlebrown",
                     tinted: true,
-                    disabled: isPicking || !effectivePickingTeamId,
+                    disabled:
+                      isPicking || !effectivePickingTeamId || !isPickOpen(clockView),
                     onClick: () => handleDraft(row.fpid),
                   },
                 ]}

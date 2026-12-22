@@ -14,6 +14,8 @@ import { useRookieFpids } from "../../../hooks/useRookieFpids";
 import { useDraftRoomPlayers } from "../../../hooks/useDraftRoomPlayers";
 import { useDraftInjuries } from "../../../hooks/useDraftInjuries";
 import { PlayerDetailModal } from "../../../components/PlayerDetailModal";
+import { PickClockReadout } from "../../../components/PickClockReadout";
+import { isPickOpen, usePickClockView } from "../../../hooks/usePickClock";
 import { WEEK } from "../../../constants/general";
 import { getErrorMessage } from "@shared/errors";
 import { scoringConfigFromSeason } from "@shared/relevantPlayers";
@@ -99,6 +101,10 @@ export function MobileSnakeDraft({ seasonId, teams }: MobileSnakeDraftProps) {
   });
 
   const draftPick = useMutation(api.infinidraft.draft.picks.draftPick);
+  const pickClock = useQuery(api.infinidraft.draft.pickClock.getPickClock, {
+    seasonId,
+  });
+  const clockView = usePickClockView(pickClock?.live);
   const injuriesByFpid = useDraftInjuries();
 
   // Same ordering rationale as SnakeDraftTab's - the chip row should read in
@@ -284,15 +290,18 @@ export function MobileSnakeDraft({ seasonId, teams }: MobileSnakeDraftProps) {
                 </div>
               )}
             </div>
-            <button
-              type="button"
-              className={glass.closeButton}
-              style={{ margin: 0 }}
-              onClick={() => setOpened(false)}
-              aria-label="Close"
-            >
-              <X size={16} strokeWidth={2.5} />
-            </button>
+            <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
+              {clockView && <PickClockReadout view={clockView} size="small" />}
+              <button
+                type="button"
+                className={glass.closeButton}
+                style={{ margin: 0 }}
+                onClick={() => setOpened(false)}
+                aria-label="Close"
+              >
+                <X size={16} strokeWidth={2.5} />
+              </button>
+            </div>
           </div>
 
           {actionError && (
@@ -368,7 +377,8 @@ export function MobileSnakeDraft({ seasonId, teams }: MobileSnakeDraftProps) {
                     label: "Draft",
                     color: "saddlebrown",
                     tinted: true,
-                    disabled: isPicking || !effectivePickingTeamId,
+                    disabled:
+                      isPicking || !effectivePickingTeamId || !isPickOpen(clockView),
                     onClick: () => void handleDraft(row.fpid),
                   },
                 ]}
@@ -413,7 +423,9 @@ export function MobileSnakeDraft({ seasonId, teams }: MobileSnakeDraftProps) {
                       "--pill-tint": "var(--mantine-color-saddlebrown-6)",
                     } as CSSProperties
                   }
-                  disabled={isPicking || !effectivePickingTeamId}
+                  disabled={
+                    isPicking || !effectivePickingTeamId || !isPickOpen(clockView)
+                  }
                   onClick={() => void handleDraft(confirmRow.fpid)}
                 >
                   Draft

@@ -38,6 +38,7 @@ import {
   FREE_LEAGUES_PER_YEAR,
   hasProAccess,
 } from "./lib/entitlements";
+import { deleteDraftClock } from "./infinidraft/draft/pickClock";
 
 // Mirrors src/constants/general.ts's WEEK - the single season-long
 // draft-prep dataset every Draft Room query reads (not a real NFL week). See
@@ -1021,6 +1022,7 @@ async function deleteOneSeason(ctx: MutationCtx, seasonId: Id<"seasons">) {
       .collect()) {
       await ctx.db.delete(row._id);
     }
+    await deleteDraftClock(ctx, draft._id);
     for (const row of await ctx.db
       .query("draftReportSummaries")
       .withIndex("by_draft_week_scoring", (q) => q.eq("draftId", draft._id))

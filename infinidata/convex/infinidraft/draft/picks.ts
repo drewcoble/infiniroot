@@ -15,6 +15,7 @@ import { expandRosterSlots } from "../../lib/rosterSlots";
 import { getPreviousSeason } from "./history";
 import { invalidateDraftValues } from "../../draftValues";
 import { syncDraftStatus } from "./status";
+import { assertPickOpen } from "./pickClock";
 import { autoAdjustLiveBudgetForPick } from "./budgetAutoAdjust";
 import { resolveDraftType } from "../../draftType";
 import {
@@ -346,6 +347,7 @@ export const draftPick = mutation({
     if (!draft.draftOrder || draft.draftOrder.length === 0) {
       throw new Error("Set the draft order before picking.");
     }
+    await assertPickOpen(ctx, draft._id);
 
     const alreadyPicked = await ctx.db
       .query("draftPicks")

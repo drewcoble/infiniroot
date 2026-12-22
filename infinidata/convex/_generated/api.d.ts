@@ -46,6 +46,8 @@ import type * as infinidraft_draft_lifecycle from "../infinidraft/draft/lifecycl
 import type * as infinidraft_draft_lineupOptimizer from "../infinidraft/draft/lineupOptimizer.js";
 import type * as infinidraft_draft_manualHistory from "../infinidraft/draft/manualHistory.js";
 import type * as infinidraft_draft_nominationOrder from "../infinidraft/draft/nominationOrder.js";
+import type * as infinidraft_draft_pickClock from "../infinidraft/draft/pickClock.js";
+import type * as infinidraft_draft_pickClockMath from "../infinidraft/draft/pickClockMath.js";
 import type * as infinidraft_draft_pickOrder from "../infinidraft/draft/pickOrder.js";
 import type * as infinidraft_draft_pickSlots from "../infinidraft/draft/pickSlots.js";
 import type * as infinidraft_draft_picks from "../infinidraft/draft/picks.js";
@@ -263,6 +265,8 @@ declare const fullApi: ApiFromModules<{
   "infinidraft/draft/lineupOptimizer": typeof infinidraft_draft_lineupOptimizer;
   "infinidraft/draft/manualHistory": typeof infinidraft_draft_manualHistory;
   "infinidraft/draft/nominationOrder": typeof infinidraft_draft_nominationOrder;
+  "infinidraft/draft/pickClock": typeof infinidraft_draft_pickClock;
+  "infinidraft/draft/pickClockMath": typeof infinidraft_draft_pickClockMath;
   "infinidraft/draft/pickOrder": typeof infinidraft_draft_pickOrder;
   "infinidraft/draft/pickSlots": typeof infinidraft_draft_pickSlots;
   "infinidraft/draft/picks": typeof infinidraft_draft_picks;
