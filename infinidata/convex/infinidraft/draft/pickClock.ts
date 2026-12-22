@@ -19,8 +19,15 @@ import {
   filledPositions,
   findNextOpenSlot,
   forfeitedPositions,
+  loadSlotOverrides,
   slotKey,
+  slotOwner,
 } from "./pickSlots";
+import {
+  clearDraftAutopick,
+  isTeamOnAutopick,
+  putTeamOnAutopick,
+} from "./autopick";
 import {
   DEFAULT_PAUSE_END_MINUTE,
   DEFAULT_PAUSE_START_MINUTE,
@@ -55,10 +62,17 @@ import {
 // - Drafts mirrored live from Sleeper or Yahoo don't run this clock - the
 //   platform's own clock is the real one there.
 //
-// What happens when time runs out (autopick) is story 459 - see
-// onPickClockExpired below.
+// When time runs out the team goes on autopick (story 459, autopick.ts) -
+// see onPickClockExpired below. A team on autopick gets a short clock
+// (AUTOPICK_TURN_MS) instead of the full one, so its turn still shows on
+// the board, pauses with the draft, and ends in an autopick.
 
 type ClockRow = Doc<"draftClocks">;
+
+// How long a team on autopick stays on the clock before the autopick
+// lands - after the few seconds' gap every pick gets, so the room sees
+// whose turn it was.
+export const AUTOPICK_TURN_MS = 3_000;
 
 export const DEFAULT_PICK_CLOCK_SETTINGS: PickClockSettings = {
   enabled: false,
@@ -82,13 +96,21 @@ async function loadClock(
     .unique();
 }
 
+interface ClockTarget {
+  settings: PickClockSettings;
+  turnKey: string;
+  // Who picks in that slot (after trades); null only if the draft order
+  // can't place it.
+  teamId: Id<"seasonTeams"> | null;
+}
+
 // The slot a clock should be timing right now, or null when no clock
 // should run at all: clock off, draft not live, an auction, a live-synced
 // draft, no draft order, or every slot already filled.
 async function resolveClockTarget(
   ctx: QueryCtx,
   draft: Doc<"drafts">,
-): Promise<{ settings: PickClockSettings; turnKey: string } | null> {
+): Promise<ClockTarget | null> {
   const settings = enabledSettings(draft);
   if (!settings) return null;
   if (draft.startedAt === undefined || draft.status !== "in_progress") {
@@ -121,7 +143,16 @@ async function resolveClockTarget(
     forfeited,
   );
   if (next.round > expandRosterSlots(season.rosterSlots).length) return null;
-  return { settings, turnKey: slotKey(next.round, next.pickInRound) };
+  const overrides = await loadSlotOverrides(ctx, draft._id);
+  const teamId = slotOwner(
+    draftOrder,
+    mode,
+    draft.reversalRounds ?? [],
+    overrides,
+    next.round,
+    next.pickInRound,
+  );
+  return { settings, turnKey: slotKey(next.round, next.pickInRound), teamId };
 }
 
 async function cancelScheduledJob(
@@ -147,6 +178,7 @@ export async function deleteDraftClock(
 ): Promise<void> {
   const clock = await loadClock(ctx, draftId);
   if (clock) await clearClock(ctx, clock);
+  await clearDraftAutopick(ctx, draftId);
 }
 
 // Saves a new state, replacing the clock's one scheduled job with one at
@@ -155,7 +187,12 @@ async function writeClock(
   ctx: MutationCtx,
   draftId: Id<"drafts">,
   existing: ClockRow | null,
-  next: { turnKey: string; pickMs: number; state: PickClockState },
+  next: {
+    turnKey: string;
+    pickMs: number;
+    state: PickClockState;
+    autopick: boolean;
+  },
   settings: PickClockSettings,
   now: number,
 ) {
@@ -178,6 +215,7 @@ async function writeClock(
     pickMs: next.pickMs,
     generation,
     state: next.state,
+    autopick: next.autopick,
     updatedAt: now,
   };
   if (existing) {
@@ -208,16 +246,22 @@ async function startTurn(
   ctx: MutationCtx,
   draftId: Id<"drafts">,
   existing: ClockRow | null,
-  target: { settings: PickClockSettings; turnKey: string },
+  target: ClockTarget,
   now: number,
+  // Override for when the clock starts (refreshAutopickTurn keeps a gap
+  // already under way).
+  startOverride?: number,
 ) {
-  const pickMs = target.settings.pickSeconds * 1000;
+  const autopick = target.teamId
+    ? await isTeamOnAutopick(ctx, draftId, target.teamId)
+    : false;
+  const pickMs = autopick ? AUTOPICK_TURN_MS : target.settings.pickSeconds * 1000;
   // After a pick (the on-the-clock slot moved forward), the next team's
   // clock starts PICK_GAP_MS later so the "just drafted" flash has its
   // moment. The draft starting, an undo or a correction starts right away.
   const afterPick =
     existing !== null && slotOrder(target.turnKey) > slotOrder(existing.turnKey);
-  const startAt = afterPick ? now + PICK_GAP_MS : now;
+  const startAt = startOverride ?? (afterPick ? now + PICK_GAP_MS : now);
   // A commissioner pause is a break for the whole draft, not just one pick:
   // if the host enters a pick while it's on, the next team starts paused
   // with its full time.
@@ -230,7 +274,7 @@ async function startTurn(
     ctx,
     draftId,
     existing,
-    { turnKey: target.turnKey, pickMs, state },
+    { turnKey: target.turnKey, pickMs, state, autopick },
     target.settings,
     now,
   );
@@ -267,15 +311,66 @@ export async function assertPickOpen(
   }
 }
 
-// The hook story 459 (autopick when the clock runs out) builds on. Runs
-// once per expired turn, inside the same transaction that marks the clock
-// expired, with the turn's slot. Nothing else happens at expiry yet: the
-// clock shows that time ran out and waits for the host to enter the pick.
+// Runs once per expired turn, inside the same transaction that marks the
+// clock expired: the team goes on autopick (if it wasn't already), and the
+// autopick itself is scheduled as its own transaction (story 459). Kept
+// separate so nothing the autopick does can undo the expiry: if it ever
+// failed, the clock would still read "Time's up" and the host could pick.
+// The pick moves the turn on, which starts the next team's clock.
 async function onPickClockExpired(
+  ctx: MutationCtx,
+  draftId: Id<"drafts">,
+  turnKey: string,
+  teamId: Id<"seasonTeams"> | null,
+): Promise<void> {
+  if (teamId) await putTeamOnAutopick(ctx, draftId, teamId, "missed");
+  await scheduleAutopick(ctx, draftId, turnKey);
+}
+
+async function scheduleAutopick(
+  ctx: MutationCtx,
   draftId: Id<"drafts">,
   turnKey: string,
 ): Promise<void> {
-  console.log(`Pick clock expired: draft ${draftId}, slot ${turnKey}`);
+  await ctx.scheduler.runAfter(
+    0,
+    internal.infinidraft.draft.autopick.autopickExpiredTurn,
+    { draftId, turnKey },
+  );
+}
+
+// After a team's autopick is turned on or off: if that team is on the
+// clock, restart its turn with the clock that now fits it (short for
+// autopick, full otherwise). If its time had already run out, turning
+// autopick on picks right away.
+export async function refreshAutopickTurn(
+  ctx: MutationCtx,
+  draftId: Id<"drafts">,
+): Promise<void> {
+  const draft = await ctx.db.get(draftId);
+  const clock = await loadClock(ctx, draftId);
+  const target = draft ? await resolveClockTarget(ctx, draft) : null;
+  if (!clock || !target) return;
+  if (target.turnKey !== clock.turnKey) {
+    await syncDraftClock(ctx, draftId);
+    return;
+  }
+  const autopick = target.teamId
+    ? await isTeamOnAutopick(ctx, draftId, target.teamId)
+    : false;
+  if ((clock.autopick ?? false) === autopick) return;
+  if (clock.state.status === "expired" && autopick) {
+    await scheduleAutopick(ctx, draftId, clock.turnKey);
+    return;
+  }
+  // Still in the few seconds after the last pick: keep that gap, so the
+  // "just drafted" moment isn't cut short and picks don't open early.
+  const now = Date.now();
+  const startAt =
+    clock.state.status === "running" && clock.state.runningSince > now
+      ? clock.state.runningSince
+      : now;
+  await startTurn(ctx, draftId, clock, target, now, startAt);
 }
 
 export const advancePickClock = internalMutation({
@@ -309,11 +404,18 @@ export const advancePickClock = internalMutation({
       ctx,
       args.draftId,
       clock,
-      { turnKey: clock.turnKey, pickMs: clock.pickMs, state },
+      {
+        turnKey: clock.turnKey,
+        pickMs: clock.pickMs,
+        state,
+        autopick: clock.autopick ?? false,
+      },
       target.settings,
       Date.now(),
     );
-    if (justExpired) await onPickClockExpired(args.draftId, clock.turnKey);
+    if (justExpired) {
+      await onPickClockExpired(ctx, args.draftId, clock.turnKey, target.teamId);
+    }
     return null;
   },
 });
@@ -336,7 +438,12 @@ export const pausePickClock = mutation({
       ctx,
       draft._id,
       clock,
-      { turnKey: clock.turnKey, pickMs: clock.pickMs, state },
+      {
+        turnKey: clock.turnKey,
+        pickMs: clock.pickMs,
+        state,
+        autopick: clock.autopick ?? false,
+      },
       settings,
       now,
     );
@@ -361,7 +468,12 @@ export const resumePickClock = mutation({
       ctx,
       draft._id,
       clock,
-      { turnKey: clock.turnKey, pickMs: clock.pickMs, state },
+      {
+        turnKey: clock.turnKey,
+        pickMs: clock.pickMs,
+        state,
+        autopick: clock.autopick ?? false,
+      },
       settings,
       now,
     );
@@ -397,6 +509,10 @@ export const setPickClock = mutation({
     if (error) throw new Error(error);
     const previous = enabledSettings(draft);
     await ctx.db.patch(draft._id, { pickClock: settings });
+    // Autopick only runs on the clock, so turning the clock off takes every
+    // team off autopick too - otherwise they'd come back on 3-second turns
+    // whenever the clock did, with nothing showing it meanwhile.
+    if (!settings.enabled) await clearDraftAutopick(ctx, draft._id);
 
     const clock = await loadClock(ctx, draft._id);
     if (clock && previous && settings.enabled) {
@@ -406,7 +522,11 @@ export const setPickClock = mutation({
       });
       if (target && target.turnKey === clock.turnKey) {
         const now = Date.now();
-        const pickMs = settings.pickSeconds * 1000;
+        // A team on autopick keeps its short turn; only a full clock
+        // follows the new length.
+        const pickMs = clock.autopick
+          ? clock.pickMs
+          : settings.pickSeconds * 1000;
         const state = retimePickClock(
           clock.state,
           now,
@@ -419,14 +539,19 @@ export const setPickClock = mutation({
           ctx,
           draft._id,
           clock,
-          { turnKey: clock.turnKey, pickMs, state },
+          {
+            turnKey: clock.turnKey,
+            pickMs,
+            state,
+            autopick: clock.autopick ?? false,
+          },
           settings,
           now,
         );
         // Time ran out before its job got to it: the save just cancelled
         // that job, so run the expiry hook here instead.
         if (state.status === "expired" && clock.state.status !== "expired") {
-          await onPickClockExpired(draft._id, clock.turnKey);
+          await onPickClockExpired(ctx, draft._id, clock.turnKey, target.teamId);
         }
         return null;
       }
@@ -453,6 +578,7 @@ function liveClock(draft: Doc<"drafts">, clock: ClockRow | null) {
     turnKey: clock.turnKey,
     pickMs: clock.pickMs,
     isSlowDraft: isSlowDraft(settings.pickSeconds),
+    autopick: clock.autopick ?? false,
     overnightPause: window,
     state: clock.state,
   };

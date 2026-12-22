@@ -9,13 +9,18 @@ export type LivePickClock = NonNullable<
   FunctionReturnType<typeof api.infinidraft.draft.pickClock.getPickClockPublic>
 >;
 
-export type PickClockView =
+export type PickClockView = (
   // waitingToStart: inside the few seconds after a pick before this clock
   // starts - not shown, but the next pick isn't open yet.
   | { kind: "running"; remainingMs: number; urgent: boolean; waitingToStart: boolean }
   | { kind: "overnight"; remainingMs: number; resumesAt: number }
   | { kind: "paused"; remainingMs: number }
-  | { kind: "expired" };
+  | { kind: "expired" }
+) & {
+  // The team on the clock is on autopick (story 459): a short turn that
+  // ends in an autopick, not a countdown to worry about.
+  autopick: boolean;
+};
 
 // Server time minus device time, measured once per page load and shared by
 // every clock on the page, so a phone whose clock is a minute off still
@@ -87,26 +92,32 @@ export function usePickClockView(
   const now = useServerNow(clock?.state.status === "running", offsetMs);
   if (!clock) return null;
   const { state } = clock;
-  if (state.status === "expired") return { kind: "expired" };
+  const autopick = clock.autopick;
+  // Once the server says time's up, the autopick runs right after; if
+  // it's still expired, the autopick couldn't pick and the host has to.
+  if (state.status === "expired") return { kind: "expired", autopick: false };
   if (state.status === "paused") {
     return state.reason === "overnight"
       ? {
           kind: "overnight",
           remainingMs: state.remainingMs,
           resumesAt: state.resumesAt,
+          autopick,
         }
-      : { kind: "paused", remainingMs: state.remainingMs };
+      : { kind: "paused", remainingMs: state.remainingMs, autopick };
   }
   // During the few seconds after a pick (runningSince still ahead) this
   // holds at the full pick time, so the gap itself never shows.
   const remainingMs = Math.min(state.endsAt - now, state.endsAt - state.runningSince);
   // The server marks it expired a moment later; show it as up already.
-  if (remainingMs <= 0) return { kind: "expired" };
+  if (remainingMs <= 0) return { kind: "expired", autopick };
   return {
     kind: "running",
     remainingMs,
-    urgent: remainingMs <= urgentThresholdMs(clock),
+    // A short autopick turn isn't a deadline anyone has to beat.
+    urgent: !autopick && remainingMs <= urgentThresholdMs(clock),
     waitingToStart: now < state.runningSince,
+    autopick,
   };
 }
 
@@ -140,12 +151,15 @@ export function formatEasternTime(ms: number): string {
 export function pickClockStatusText(view: PickClockView): string {
   switch (view.kind) {
     case "running":
-      return "Time left";
+      return view.autopick ? "Autopicking" : "Time left";
     case "overnight":
       return `Paused overnight until ${formatEasternTime(view.resumesAt)}`;
     case "paused":
       return "Clock paused";
     case "expired":
-      return "Time's up";
+      // autopick is only set here in the moment before the server ends an
+      // autopick turn. A clock the server marked expired reads "Time's up"
+      // (if autopick couldn't pick, it's the host's pick).
+      return view.autopick ? "Autopicking" : "Time's up";
   }
 }

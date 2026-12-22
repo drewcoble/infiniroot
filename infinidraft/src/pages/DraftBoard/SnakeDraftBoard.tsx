@@ -49,7 +49,8 @@ function TvPickClock({
   compact: boolean;
 }) {
   const alert =
-    view.kind === "expired" || (view.kind === "running" && view.urgent);
+    !view.autopick &&
+    (view.kind === "expired" || (view.kind === "running" && view.urgent));
   const value =
     view.kind === "expired" ? "0:00" : formatPickClock(view.remainingMs);
   return (
@@ -83,7 +84,9 @@ function TvPickClock({
           whiteSpace: "nowrap",
         }}
       >
-        {view.kind === "running" ? "left" : pickClockStatusText(view)}
+        {view.kind === "running" && !view.autopick
+          ? "left"
+          : pickClockStatusText(view)}
       </span>
     </div>
   );
@@ -1030,6 +1033,7 @@ export function SnakeDraftBoard({ seasonId }: SnakeDraftBoardProps) {
                               >
                                 {cell.pick.position}
                                 {cell.pick.isKeeper ? " · K" : ""}
+                                {cell.pick.isAutopick ? " · AUTO" : ""}
                               </span>
                             )}
                           </div>

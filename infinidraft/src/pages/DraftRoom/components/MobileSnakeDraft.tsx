@@ -15,6 +15,7 @@ import { useDraftRoomPlayers } from "../../../hooks/useDraftRoomPlayers";
 import { useDraftInjuries } from "../../../hooks/useDraftInjuries";
 import { PlayerDetailModal } from "../../../components/PlayerDetailModal";
 import { PickClockReadout } from "../../../components/PickClockReadout";
+import { AutopickControls } from "../../../components/AutopickControls";
 import { isPickOpen, usePickClockView } from "../../../hooks/usePickClock";
 import { WEEK } from "../../../constants/general";
 import { getErrorMessage } from "@shared/errors";
@@ -328,6 +329,13 @@ export function MobileSnakeDraft({ seasonId, teams }: MobileSnakeDraftProps) {
               onSelect={(id) => setPickingTeamId(id)}
             />
           </Stack>
+          {pickClock?.live && (
+            <AutopickControls
+              seasonId={seasonId}
+              teams={orderedTeams}
+              pickingTeamId={effectivePickingTeamId}
+            />
+          )}
 
           <GlassSearch
             value={search}
