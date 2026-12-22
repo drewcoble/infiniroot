@@ -95,7 +95,9 @@ export function usePickClockView(
         }
       : { kind: "paused", remainingMs: state.remainingMs };
   }
-  const remainingMs = state.endsAt - now;
+  // During the few seconds after a pick (runningSince still ahead) this
+  // holds at the full pick time, so the gap itself never shows.
+  const remainingMs = Math.min(state.endsAt - now, state.endsAt - state.runningSince);
   // The server marks it expired a moment later; show it as up already.
   if (remainingMs <= 0) return { kind: "expired" };
   return {

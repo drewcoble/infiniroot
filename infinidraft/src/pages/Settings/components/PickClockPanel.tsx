@@ -15,8 +15,9 @@ import { getErrorMessage } from "@shared/errors";
 
 interface PickClockPanelProps {
   seasonId: Id<"seasons">;
-  // Clock settings are pre-draft only, like the draft order
-  // (convex/infinidraft/draft/pickClock.ts's setPickClock).
+  // Settings stay editable mid-draft and apply to the pick on the clock
+  // (convex/infinidraft/draft/pickClock.ts's setPickClock); this only
+  // changes the note under them.
   isDraftStarted: boolean;
   // A draft mirrored live from Sleeper or Yahoo follows that platform's
   // clock, so ours doesn't run.
@@ -86,7 +87,7 @@ export function PickClockPanel({
   if (!data) return null;
   const settings = data.settings;
   const isSlow = settings.pickSeconds >= SLOW_MIN_HOURS * HOUR_SECONDS;
-  const locked = isDraftStarted || isSaving;
+  const locked = isSaving;
 
   const save = async (changes: Partial<ClockSettings>) => {
     setError(null);
@@ -227,8 +228,8 @@ export function PickClockPanel({
         )}
         {isDraftStarted && (
           <Text size="xs" c="dimmed">
-            Locked once the draft starts. You can still pause and resume the
-            clock from the draft room.
+            Changes apply right away, including to the pick on the clock:
+            time already used counts against the new length.
           </Text>
         )}
         {error && (

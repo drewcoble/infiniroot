@@ -9,6 +9,7 @@ import {
   nextPickClockTransition,
   pausePickClock,
   resumePickClock,
+  retimePickClock,
   settlePickClock,
   startPickClock,
   validatePickClockSettings,
@@ -303,5 +304,65 @@ describe("commissioner pause and resume", () => {
     const paused = pausePickClock(running, start, null);
     expect(() => pausePickClock(paused, start, null)).toThrow(/already paused/);
     expect(() => resumePickClock(running, start, null)).toThrow(/isn't paused/);
+  });
+});
+
+describe("settings changed mid-pick", () => {
+  it("counts used time against the new length", () => {
+    const start = est(2027, 1, 15, 9, 0);
+    const state = startPickClock(start, 12 * HOUR, null);
+    const now = start + 4 * HOUR;
+    expect(retimePickClock(state, now, 12 * HOUR, 8 * HOUR, null, null)).toEqual({
+      status: "running",
+      runningSince: now,
+      endsAt: now + 4 * HOUR,
+    });
+    expect(retimePickClock(state, now, 12 * HOUR, 24 * HOUR, null, null)).toEqual({
+      status: "running",
+      runningSince: now,
+      endsAt: now + 20 * HOUR,
+    });
+  });
+
+  it("runs out at once when the used time is past the new length", () => {
+    const start = est(2027, 1, 15, 9, 0);
+    const state = startPickClock(start, 12 * HOUR, null);
+    const now = start + 10 * HOUR;
+    expect(retimePickClock(state, now, 12 * HOUR, 8 * HOUR, null, null)).toEqual({
+      status: "running",
+      runningSince: now,
+      endsAt: now,
+    });
+  });
+
+  it("keeps a gap's start time and a commissioner pause", () => {
+    const now = est(2027, 1, 15, 9, 0);
+    const gapped = startPickClock(now + 5_000, 90_000, null);
+    expect(retimePickClock(gapped, now, 90_000, 60_000, null, null)).toEqual({
+      status: "running",
+      runningSince: now + 5_000,
+      endsAt: now + 65_000,
+    });
+    const paused = { status: "paused", reason: "commissioner", remainingMs: 60_000 } as const;
+    expect(retimePickClock(paused, now, 90_000, 120_000, null, null)).toEqual({
+      status: "paused",
+      reason: "commissioner",
+      remainingMs: 90_000,
+    });
+  });
+
+  it("applies a new pause window from now", () => {
+    const start = est(2027, 1, 15, 20, 0);
+    const state = startPickClock(start, 8 * HOUR, OVERNIGHT);
+    const now = est(2027, 1, 15, 21, 0);
+    const earlier = { startMinute: 20 * 60 + 30, endMinute: 8 * 60 };
+    expect(
+      retimePickClock(state, now, 8 * HOUR, 8 * HOUR, OVERNIGHT, earlier),
+    ).toEqual({
+      status: "paused",
+      reason: "overnight",
+      remainingMs: 7 * HOUR,
+      resumesAt: est(2027, 1, 16, 8, 0),
+    });
   });
 });

@@ -22,6 +22,12 @@ export const DEFAULT_PAUSE_START_MINUTE = 22 * 60;
 export const DEFAULT_PAUSE_END_MINUTE = 8 * 60;
 export const DEFAULT_PICK_SECONDS = 90;
 
+// After each pick, the next team's clock waits this long before it starts
+// (Drew: time for the TV board's "just drafted" flash). Not shown anywhere:
+// the clock just holds at the full pick time until it starts, and no pick
+// can be made during the gap.
+export const PICK_GAP_MS = 5000;
+
 const MINUTES_PER_DAY = 24 * 60;
 
 export interface PickClockSettings {
@@ -204,22 +210,46 @@ export function isInPauseWindow(ms: number, window: PauseWindow): boolean {
 
 // --- State machine --------------------------------------------------------
 
-// A team just came on the clock with `durationMs` to pick. Starting inside
-// the overnight window holds the full time until the window ends.
+// A team comes on the clock with `durationMs` to pick, counting from
+// `startAt` (now, or a few seconds from now after a pick - see
+// PICK_GAP_MS). Starting inside the overnight window holds the full time
+// until the window ends.
 export function startPickClock(
-  now: number,
+  startAt: number,
   durationMs: number,
   window: PauseWindow | null,
 ): PickClockState {
-  if (window && isInPauseWindow(now, window)) {
+  if (window && isInPauseWindow(startAt, window)) {
     return {
       status: "paused",
       reason: "overnight",
       remainingMs: durationMs,
-      resumesAt: nextEtMinuteAfter(now, window.endMinute),
+      resumesAt: nextEtMinuteAfter(startAt, window.endMinute),
     };
   }
-  return { status: "running", runningSince: now, endsAt: now + durationMs };
+  return {
+    status: "running",
+    runningSince: startAt,
+    endsAt: startAt + durationMs,
+  };
+}
+
+// True while a running clock is still in the gap after a pick: it hasn't
+// started counting yet, and the next pick isn't open.
+export function isInPickGap(state: PickClockState, now: number): boolean {
+  return state.status === "running" && state.runningSince > now;
+}
+
+// Time left at `now` on a running clock; the gap before it starts doesn't
+// count, so this never exceeds the pick time.
+export function runningRemainingMs(
+  state: Extract<PickClockState, { status: "running" }>,
+  now: number,
+): number {
+  return Math.max(
+    Math.min(state.endsAt - now, state.endsAt - state.runningSince),
+    0,
+  );
 }
 
 // When the server next has to act on this clock (expire it, pause it for
@@ -294,7 +324,7 @@ export function pausePickClock(
     return {
       status: "paused",
       reason: "commissioner",
-      remainingMs: Math.max(settled.endsAt - now, 0),
+      remainingMs: runningRemainingMs(settled, now),
     };
   }
   if (settled.reason === "commissioner") {
@@ -318,4 +348,40 @@ export function resumePickClock(
     throw new Error("The clock isn't paused.");
   }
   return startPickClock(now, state.remainingMs, window);
+}
+
+// The commissioner changed the clock settings while a team is on the
+// clock. Time already used on this pick counts against the new length (a
+// 12-hour pick with 4 hours used has 4 hours left at 8 hours, 20 at 24),
+// and the new pause window applies from now. A pick whose used time is
+// already past the new length runs out right away (the server expires it
+// on its next job, at `now`). A clock that already ran out stays expired,
+// and a commissioner pause stays paused.
+export function retimePickClock(
+  state: PickClockState,
+  now: number,
+  oldPickMs: number,
+  newPickMs: number,
+  oldWindow: PauseWindow | null,
+  newWindow: PauseWindow | null,
+): PickClockState {
+  const settled = settlePickClock(state, now, oldWindow);
+  if (settled.status === "expired") return settled;
+  if (settled.status === "running" && settled.runningSince > now) {
+    // Still in the gap after a pick: start on time with the new length.
+    return startPickClock(settled.runningSince, newPickMs, newWindow);
+  }
+  const remaining =
+    settled.status === "running"
+      ? runningRemainingMs(settled, now)
+      : settled.remainingMs;
+  const used = Math.max(oldPickMs - remaining, 0);
+  const newRemaining = Math.max(newPickMs - used, 0);
+  if (settled.status === "paused" && settled.reason === "commissioner") {
+    return { status: "paused", reason: "commissioner", remainingMs: newRemaining };
+  }
+  if (newRemaining === 0) {
+    return { status: "running", runningSince: now, endsAt: now };
+  }
+  return startPickClock(now, newRemaining, newWindow);
 }

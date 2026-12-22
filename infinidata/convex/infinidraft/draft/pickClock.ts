@@ -9,7 +9,6 @@ import {
 import { internal } from "../../_generated/api";
 import type { Doc, Id } from "../../_generated/dataModel";
 import {
-  requireDraftNotStarted,
   requireDraftOwner,
   requireDraftStarted,
   requireRealDraft,
@@ -26,11 +25,14 @@ import {
   DEFAULT_PAUSE_END_MINUTE,
   DEFAULT_PAUSE_START_MINUTE,
   DEFAULT_PICK_SECONDS,
+  PICK_GAP_MS,
   effectivePauseWindow,
+  isInPickGap,
   isSlowDraft,
   nextPickClockTransition,
   pausePickClock as pauseClockState,
   resumePickClock as resumeClockState,
+  retimePickClock,
   settlePickClock,
   startPickClock,
   validatePickClockSettings,
@@ -195,6 +197,13 @@ async function writeClock(
   }
 }
 
+// "round:pickInRound" in draft order, for telling a pick (forward) from an
+// undo or correction (back).
+function slotOrder(turnKey: string): number {
+  const [round, pickInRound] = turnKey.split(":").map(Number);
+  return (round ?? 0) * 10_000 + (pickInRound ?? 0);
+}
+
 async function startTurn(
   ctx: MutationCtx,
   draftId: Id<"drafts">,
@@ -203,6 +212,12 @@ async function startTurn(
   now: number,
 ) {
   const pickMs = target.settings.pickSeconds * 1000;
+  // After a pick (the on-the-clock slot moved forward), the next team's
+  // clock starts PICK_GAP_MS later so the "just drafted" flash has its
+  // moment. The draft starting, an undo or a correction starts right away.
+  const afterPick =
+    existing !== null && slotOrder(target.turnKey) > slotOrder(existing.turnKey);
+  const startAt = afterPick ? now + PICK_GAP_MS : now;
   // A commissioner pause is a break for the whole draft, not just one pick:
   // if the host enters a pick while it's on, the next team starts paused
   // with its full time.
@@ -210,7 +225,7 @@ async function startTurn(
     existing?.state.status === "paused" &&
     existing.state.reason === "commissioner"
       ? { status: "paused", reason: "commissioner", remainingMs: pickMs }
-      : startPickClock(now, pickMs, effectivePauseWindow(target.settings));
+      : startPickClock(startAt, pickMs, effectivePauseWindow(target.settings));
   await writeClock(
     ctx,
     draftId,
@@ -237,6 +252,19 @@ export async function syncDraftClock(
   }
   if (existing && existing.turnKey === target.turnKey) return;
   await startTurn(ctx, draftId, existing, target, Date.now());
+}
+
+// No pick during the few seconds after the previous one, before the next
+// team's clock starts (Drew's call - easy to drop if picks should be open
+// right away). Only applies while a pick clock is on. Called by draftPick.
+export async function assertPickOpen(
+  ctx: QueryCtx,
+  draftId: Id<"drafts">,
+): Promise<void> {
+  const clock = await loadClock(ctx, draftId);
+  if (clock && isInPickGap(clock.state, Date.now())) {
+    throw new Error("The next pick opens in a few seconds.");
+  }
 }
 
 // The hook story 459 (autopick when the clock runs out) builds on. Runs
@@ -349,11 +377,15 @@ const pickClockSettingsArgs = {
   pauseEndMinute: v.number(),
 };
 
-// Pre-draft only, like the draft order and every other draft setting.
+// Any time, before or during the draft (Drew: the commissioner can change
+// settings after the draft starts). Mid-draft, a change applies to the pick
+// on the clock right away - see retimePickClock for how its time left is
+// worked out. Turning the clock off clears it; turning it on mid-draft
+// starts a full clock for the team on the clock.
 export const setPickClock = mutation({
   args: { seasonId: v.id("seasons"), ...pickClockSettingsArgs },
   handler: async (ctx, args) => {
-    const { draft } = await requireDraftNotStarted(ctx, args.seasonId);
+    const { draft } = await requireDraftOwner(ctx, args.seasonId);
     const settings: PickClockSettings = {
       enabled: args.enabled,
       pickSeconds: args.pickSeconds,
@@ -363,7 +395,38 @@ export const setPickClock = mutation({
     };
     const error = validatePickClockSettings(settings);
     if (error) throw new Error(error);
+    const previous = enabledSettings(draft);
     await ctx.db.patch(draft._id, { pickClock: settings });
+
+    const clock = await loadClock(ctx, draft._id);
+    if (clock && previous && settings.enabled) {
+      const target = await resolveClockTarget(ctx, {
+        ...draft,
+        pickClock: settings,
+      });
+      if (target && target.turnKey === clock.turnKey) {
+        const now = Date.now();
+        const pickMs = settings.pickSeconds * 1000;
+        const state = retimePickClock(
+          clock.state,
+          now,
+          clock.pickMs,
+          pickMs,
+          effectivePauseWindow(previous),
+          effectivePauseWindow(settings),
+        );
+        await writeClock(
+          ctx,
+          draft._id,
+          clock,
+          { turnKey: clock.turnKey, pickMs, state },
+          settings,
+          now,
+        );
+        return null;
+      }
+    }
+    await syncDraftClock(ctx, draft._id);
     return null;
   },
 });
