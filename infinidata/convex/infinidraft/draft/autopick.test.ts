@@ -267,16 +267,31 @@ describe("when the clock runs out", () => {
     expect((await picksOf(s))[0]!.fpid).toBe(9);
   });
 
-  it("skips a player listed Out", async () => {
+  it.each([
+    ["Out", "O"],
+    ["IR", "IR"],
+    ["PUP", "PUP"],
+    ["Suspended", "SUS"],
+  ])("skips a player listed %s", async (status, statusShort) => {
     const s = await setup();
     await s.t.run(async (ctx) => {
-      await ctx.db.insert("injuryStatuses", { fpid: 1, status: "Out", statusShort: "O" });
+      await ctx.db.insert("injuryStatuses", { fpid: 1, status, statusShort });
     });
     await start(s);
     await advance(s, 90_010);
-    // QB 1 is out, so the best QB left is 2 (QBs are short with three
+    // QB 1 can't play, so the best QB left is 2 (QBs are short with three
     // teams and three QBs ranked).
     expect((await picksOf(s))[0]!.fpid).toBe(2);
+  });
+
+  it("still drafts a Questionable player", async () => {
+    const s = await setup();
+    await s.t.run(async (ctx) => {
+      await ctx.db.insert("injuryStatuses", { fpid: 1, status: "Questionable", statusShort: "Q" });
+    });
+    await start(s);
+    await advance(s, 90_010);
+    expect((await picksOf(s))[0]!.fpid).toBe(1);
   });
 });
 

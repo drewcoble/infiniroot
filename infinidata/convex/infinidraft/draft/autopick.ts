@@ -46,8 +46,10 @@ import {
 // WEEK) - no shared module across the convex/ bundler boundary.
 const DRAFT_WEEK = "0";
 
-// Injury designations autopick skips: the player can't play.
-const OUT_STATUSES = new Set(["Out", "O", "IR"]);
+// Designations autopick skips because the player can't play: Out and IR,
+// plus PUP and suspended (Drew, Dec 22), by Sleeper's status or its short
+// badge code (sleeper/client.ts's INJURY_STATUS_SHORT).
+const OUT_STATUSES = new Set(["Out", "O", "IR", "PUP", "Suspended", "SUS"]);
 
 async function autopickRow(
   ctx: QueryCtx,
