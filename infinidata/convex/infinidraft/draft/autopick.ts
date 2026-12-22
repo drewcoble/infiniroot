@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 import {
+  internalMutation,
   mutation,
   query,
   type MutationCtx,
@@ -10,7 +11,6 @@ import { requireDraftOwner } from "../../lib/access";
 import { resolveDraftType } from "../../draftType";
 import { expandRosterSlots } from "../../lib/rosterSlots";
 import { RELEVANT_ADP_CEILING } from "./tiers";
-import { computeDraftRoomPlayerSet } from "./roomPlayers";
 import { recordSnakePick } from "./snakePick";
 import { refreshAutopickTurn } from "./pickClock";
 import {
@@ -95,7 +95,7 @@ export async function clearDraftAutopick(
   for (const row of rows) await ctx.db.delete(row._id);
 }
 
-async function putTeamOnAutopick(
+export async function putTeamOnAutopick(
   ctx: MutationCtx,
   draftId: Id<"drafts">,
   teamId: Id<"seasonTeams">,
@@ -145,11 +145,14 @@ async function consensusRanking(
   season: Doc<"seasons">,
   superflex: boolean,
 ): Promise<Array<{ fpid: number; position: Position; team: string }>> {
-  const set =
-    (await ctx.db
-      .query("draftRoomPlayerSets")
-      .withIndex("by_week", (q) => q.eq("week", DRAFT_WEEK))
-      .unique()) ?? (await computeDraftRoomPlayerSet(ctx, DRAFT_WEEK));
+  // The stored set only: rebuilding it here would read every projection
+  // inside the autopick. The refresh keeps it current; without it there's
+  // nothing to rank, and autopick says so and leaves the pick to the host.
+  const set = await ctx.db
+    .query("draftRoomPlayerSets")
+    .withIndex("by_week", (q) => q.eq("week", DRAFT_WEEK))
+    .first();
+  if (!set) return [];
   const adpByFpid = new Map<number, number>();
   for (const row of set.adp) {
     const adp = adpFor(row, season.scoring);
@@ -262,19 +265,27 @@ async function loadAutopickTurn(
     picksByTeam.set(pick.teamId, list);
   }
 
-  // The open slots after this one, up to this team's next turn.
+  // The open slots after this one: who picks before this team's next
+  // turn, and how many picks this team has left (this one included) -
+  // traded picks make that differ from its open roster spots.
   let picksBeforeNextTurn = 0;
+  let picksLeft = 1;
+  let reachedNextTurn = false;
   const teamsAhead = new Set<Id<"seasonTeams">>();
-  scan: for (let round = next.round; round <= totalRounds; round++) {
+  for (let round = next.round; round <= totalRounds; round++) {
     for (let position = 1; position <= teamCount; position++) {
       if (round === next.round && position <= next.pickInRound) continue;
       const key = slotKey(round, position);
       if (filled.has(key) || forfeited.has(key)) continue;
       const slotTeam = owner(round, position);
       if (!slotTeam) continue;
-      if (slotTeam === teamId) break scan;
-      picksBeforeNextTurn++;
-      teamsAhead.add(slotTeam);
+      if (slotTeam === teamId) {
+        picksLeft++;
+        reachedNextTurn = true;
+      } else if (!reachedNextTurn) {
+        picksBeforeNextTurn++;
+        teamsAhead.add(slotTeam);
+      }
     }
   }
 
@@ -312,7 +323,7 @@ async function loadAutopickTurn(
     if (player) positionByFpid.set(fpid, player.position);
   }
 
-  const unavailable = new Set(avoid);
+  const unavailable = new Set<number>();
   const injured = await ctx.db.query("injuryStatuses").collect();
   for (const row of injured) {
     if (OUT_STATUSES.has(row.status) || OUT_STATUSES.has(row.statusShort)) {
@@ -340,6 +351,8 @@ async function loadAutopickTurn(
       ranked,
       drafted: new Set(picks.map((pick) => pick.fpid)),
       unavailable,
+      avoid,
+      picksLeft,
       teamPicks: picksByTeam.get(teamId) ?? [],
       queue,
       positionByFpid,
@@ -352,38 +365,32 @@ async function loadAutopickTurn(
   };
 }
 
-// Autopicks for the team on the clock in `turnKey`. markMissed puts the
-// team on autopick first (its clock just ran out). Returns the new pick,
-// or null when there's nothing to do - the slot already moved on, or
-// (never in a real draft) no player is left.
+// Autopicks for the team on the clock in `turnKey`. Returns the new pick,
+// or null when there's nothing to do - the slot already moved on, or no
+// player is left to rank (no stored player set).
 export async function runAutopick(
   ctx: MutationCtx,
   draftId: Id<"drafts">,
   turnKey: string,
-  options: { markMissed: boolean },
 ): Promise<Id<"draftPicks"> | null> {
   const turn = await loadAutopickTurn(ctx, draftId, turnKey);
   if (!turn) return null;
-  if (options.markMissed) {
-    await putTeamOnAutopick(ctx, draftId, turn.teamId, "missed");
-  }
   // A ranked player missing from the players table (it shouldn't happen -
   // the room's player set comes from the same sync) would make the pick
-  // write throw and undo the expiry with it, so check first and skip.
-  const skipped = new Set(turn.input.unavailable);
+  // write throw, so check first and skip.
+  let input = turn.input;
   for (let attempt = 0; attempt < 10; attempt++) {
-    const choice = chooseAutopick({ ...turn.input, unavailable: skipped });
+    const choice = chooseAutopick(input);
     if (!choice) break;
     const player = await ctx.db
       .query("players")
       .withIndex("by_fpid", (q) => q.eq("fpid", choice.fpid))
       .first();
     if (!player) {
-      skipped.add(choice.fpid);
-      turn.input = {
-        ...turn.input,
-        queue: turn.input.queue.filter((fpid) => fpid !== choice.fpid),
-        ranked: turn.input.ranked.filter((p) => p.fpid !== choice.fpid),
+      input = {
+        ...input,
+        queue: input.queue.filter((fpid) => fpid !== choice.fpid),
+        ranked: input.ranked.filter((p) => p.fpid !== choice.fpid),
       };
       continue;
     }
@@ -399,6 +406,24 @@ export async function runAutopick(
   console.warn(`Autopick found no player: draft ${draftId}, slot ${turnKey}`);
   return null;
 }
+
+// Scheduled by pickClock.ts when a turn's time is up, in a transaction of
+// its own so a failure here never undoes the expiry. Does nothing unless
+// that turn is still the one on the clock and still expired (the host may
+// have picked in between).
+export const autopickExpiredTurn = internalMutation({
+  args: { draftId: v.id("drafts"), turnKey: v.string() },
+  handler: async (ctx, args) => {
+    const clock = await ctx.db
+      .query("draftClocks")
+      .withIndex("by_draft", (q) => q.eq("draftId", args.draftId))
+      .unique();
+    if (!clock || clock.turnKey !== args.turnKey) return null;
+    if (clock.state.status !== "expired") return null;
+    await runAutopick(ctx, args.draftId, args.turnKey);
+    return null;
+  },
+});
 
 // The teams on autopick, for the draft room.
 export const listAutopickTeams = query({

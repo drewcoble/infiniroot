@@ -93,7 +93,9 @@ export function usePickClockView(
   if (!clock) return null;
   const { state } = clock;
   const autopick = clock.autopick;
-  if (state.status === "expired") return { kind: "expired", autopick };
+  // Once the server says time's up, the autopick runs right after; if
+  // it's still expired, the autopick couldn't pick and the host has to.
+  if (state.status === "expired") return { kind: "expired", autopick: false };
   if (state.status === "paused") {
     return state.reason === "overnight"
       ? {
@@ -155,6 +157,9 @@ export function pickClockStatusText(view: PickClockView): string {
     case "paused":
       return "Clock paused";
     case "expired":
+      // autopick is only set here in the moment before the server ends an
+      // autopick turn. A clock the server marked expired reads "Time's up"
+      // (if autopick couldn't pick, it's the host's pick).
       return view.autopick ? "Autopicking" : "Time's up";
   }
 }

@@ -64,8 +64,10 @@ function input(
     league: ONE_QB,
     drafted: new Set(),
     unavailable: new Set(),
+    avoid: new Set(),
     teamPicks: [],
     queue: [],
+    picksLeft: Infinity,
     positionByFpid,
     picksBeforeNextTurn: 0,
     teamsBeforeNextTurn: [],
@@ -97,6 +99,14 @@ describe("queue", () => {
     );
     // No bench: a second QB has nowhere to go, so ranking takes over.
     expect(choice).toEqual({ fpid: 3, reason: "rank" });
+  });
+
+  it("skips a queued player who can't play", () => {
+    const ranked = withDepth(rankingOf(["RB", "WR"]));
+    const choice = chooseAutopick(
+      input({ ranked, queue: [2], unavailable: new Set([2]) }),
+    );
+    expect(choice).toEqual({ fpid: 1, reason: "rank" });
   });
 
   it("honors a queued kicker early - it's the manager's call", () => {
@@ -183,6 +193,39 @@ describe("ranking with roster sense", () => {
       "QB", "RB", "RB", "WR", "WR", "RB", "RB", "RB", "WR", "WR", "QB", "WR", "DST",
     );
     expect(chooseAutopick(input({ ranked, teamPicks }))?.fpid).toBe(2);
+  });
+
+  it("passes over the team's avoid tags", () => {
+    const ranked = withDepth(rankingOf(["RB", "WR"]));
+    expect(chooseAutopick(input({ ranked, avoid: new Set([1]) }))?.fpid).toBe(2);
+  });
+
+  it("goes by the team's picks left when it traded its last pick away", () => {
+    const ranked = withDepth(rankingOf(["RB", "K", "DST"]));
+    // 13 of 15 spots filled, K and DST open, but only one pick left: it
+    // has to fill a starter, and the RB would go to the bench.
+    const teamPicks = picks(
+      "QB", "RB", "RB", "WR", "WR", "TE", "RB", "RB", "RB", "WR", "WR", "QB", "TE",
+    );
+    expect(chooseAutopick(input({ ranked, teamPicks, picksLeft: 1 }))?.fpid).toBe(2);
+    // With both picks it takes the K first too, but a bench RB with 8 left.
+    expect(
+      chooseAutopick(input({ ranked, teamPicks: teamPicks.slice(0, 7), picksLeft: 8 }))
+        ?.fpid,
+    ).toBe(1);
+  });
+
+  it("never falls back to a player who can't play while others are left", () => {
+    // A full roster with extra picks: nothing fits anywhere.
+    const league: AutopickLeague = {
+      ...ONE_QB,
+      rosterSlots: { ...ONE_QB.rosterSlots, BENCH: 0, FLEX: 0, K: 0, DST: 0 },
+    };
+    const ranked = rankingOf(["RB", "WR"]);
+    const teamPicks = picks("QB", "RB", "RB", "WR", "WR", "TE");
+    expect(
+      chooseAutopick(input({ league, ranked, teamPicks, unavailable: new Set([1]) })),
+    ).toEqual({ fpid: 2, reason: "fallback" });
   });
 
   it("falls back to anyone who fits when no rule can be met", () => {
@@ -325,6 +368,53 @@ describe("starter shortage", () => {
       fpid: 6,
       reason: "shortage",
     });
+  });
+
+  it("lets the ranking decide once a position's starters are gone", () => {
+    const league: AutopickLeague = { ...ONE_QB, teamCount: 2 };
+    // 2 teams x 1 TE: both starter TEs drafted, a backup TE ranked last.
+    const ranked2 = withDepth(rankingOf(["TE", "TE", "WR", "TE"]));
+    const choice = chooseAutopick(
+      input({
+        league,
+        ranked: ranked2,
+        drafted: new Set([1, 2]),
+        picksBeforeNextTurn: 2,
+        teamsBeforeNextTurn: [picks()],
+      }),
+    );
+    expect(choice).toEqual({ fpid: 3, reason: "rank" });
+  });
+
+  it("takes a starting QB, not a backup ranked above the starters", () => {
+    // fpid 50 is a backup QB ranked first; the depth-chart starters follow.
+    const ranked2 = [{ fpid: 50, position: "QB" as Position }, ...order];
+    const choice = chooseAutopick(
+      input({
+        league: SUPERFLEX_18,
+        ranked: ranked2,
+        qbStarters,
+        teamPicks: needsQb,
+        picksBeforeNextTurn: 10,
+        teamsBeforeNextTurn: [needsQb, needsQb, needsQb],
+      }),
+    );
+    expect(choice).toEqual({ fpid: 1, reason: "shortage" });
+  });
+
+  it("counts the team's avoid tags as starters still on the board", () => {
+    const base = {
+      league: SUPERFLEX_18,
+      ranked: order,
+      qbStarters,
+      teamPicks: needsQb,
+      picksBeforeNextTurn: 10,
+      teamsBeforeNextTurn: [needsQb, needsQb],
+    };
+    // 4 starters, 2 teams ahead: 2 left, not short - avoiding one doesn't
+    // make it short. Can't play does.
+    expect(isShort("QB", input({ ...base, avoid: new Set([1]) }))).toBe(false);
+    expect(isShort("QB", input({ ...base, unavailable: new Set([1]) }))).toBe(true);
   });
 
   it("is skipped for K and DST", () => {

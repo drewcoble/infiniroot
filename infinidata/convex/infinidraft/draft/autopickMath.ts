@@ -49,13 +49,19 @@ export interface AutopickInput {
   // included (they still count toward "the top 24 RBs").
   ranked: ReadonlyArray<{ fpid: number; position: Position }>;
   drafted: ReadonlySet<number>;
-  // Never auto-drafted from the ranking: Out or IR, no NFL team, or tagged
-  // "avoid" by this team.
+  // Can't play (Out or IR): never auto-drafted, queue included, and not
+  // counted as a starter left.
   unavailable: ReadonlySet<number>;
+  // This team's avoid tags: never auto-drafted from the ranking, but still
+  // on the board for everyone else, so they count as starters left.
+  avoid: ReadonlySet<number>;
   // This team's picks so far (keepers included).
   teamPicks: readonly AutopickRosterPick[];
   // This team's own ordered queue, best first.
   queue: readonly number[];
+  // Picks this team has left in the draft, this one included. Usually its
+  // open roster spots, but traded picks can make it fewer or more.
+  picksLeft: number;
   positionByFpid: ReadonlyMap<number, Position>;
   // Picks other teams make before this team picks again.
   picksBeforeNextTurn: number;
@@ -122,6 +128,7 @@ interface RosterState {
 function rosterState(
   picks: readonly AutopickRosterPick[],
   league: AutopickLeague,
+  picksLeft = Infinity,
 ): RosterState {
   const slots = expandRosterSlots(league.rosterSlots);
   const filled = new Set(
@@ -146,7 +153,8 @@ function rosterState(
     openStarters,
     openCoreStarters: openStarters.length - openKdst,
     openKdst,
-    spotsLeft: Math.max(slots.length - picks.length, 0),
+    // Whichever runs out first: roster spots or the team's picks.
+    spotsLeft: Math.min(Math.max(slots.length - picks.length, 0), picksLeft),
     countByPosition,
   };
 }
@@ -225,31 +233,43 @@ function needsStarter(
   );
 }
 
-// Starter-level players still on the board at a position. QB: NFL
-// depth-chart starters (in an 18-team superflex league the rankings run
+// Starter-level players still on the board at a position, best first. QB:
+// NFL depth-chart starters (in an 18-team superflex league the rankings run
 // well past the 32 real starters). Others: the top teams x starting slots
-// at the position by rank.
-export function startersLeft(position: Position, input: AutopickInput): number {
+// at the position by rank. Players who can't play don't count; the host's
+// avoid tags do, since other teams can still take them.
+export function startersOnBoard(position: Position, input: AutopickInput): number[] {
   const { league, ranked, drafted, unavailable } = input;
   const open = (fpid: number) => !drafted.has(fpid) && !unavailable.has(fpid);
-  if (position === "QB" && input.qbStarters) {
-    let count = 0;
-    for (const fpid of input.qbStarters) {
-      if (open(fpid) && input.positionByFpid.get(fpid) === "QB") count++;
-    }
-    return count;
-  }
+  const qbStarters = position === "QB" ? input.qbStarters : null;
   const depth =
     position === "QB" ? NFL_TEAMS : league.teamCount * league.rosterSlots[position];
+  const starters: number[] = [];
   let seen = 0;
-  let count = 0;
   for (const player of ranked) {
     if (player.position !== position) continue;
+    if (qbStarters) {
+      if (qbStarters.has(player.fpid) && open(player.fpid)) starters.push(player.fpid);
+      continue;
+    }
     seen++;
     if (seen > depth) break;
-    if (open(player.fpid)) count++;
+    if (open(player.fpid)) starters.push(player.fpid);
   }
-  return count;
+  // A depth-chart starter the ranking doesn't list still counts.
+  if (qbStarters) {
+    const listed = new Set(starters);
+    for (const fpid of qbStarters) {
+      if (!listed.has(fpid) && open(fpid) && input.positionByFpid.get(fpid) === "QB") {
+        starters.push(fpid);
+      }
+    }
+  }
+  return starters;
+}
+
+export function startersLeft(position: Position, input: AutopickInput): number {
+  return startersOnBoard(position, input).length;
 }
 
 // The test Drew approved: assume each other team that picks before this
@@ -260,17 +280,20 @@ export function isShort(position: Position, input: AutopickInput): boolean {
   const demand = input.teamsBeforeNextTurn.filter((picks) =>
     needsStarter(picks, position, input.league),
   ).length;
+  // With none left there's nothing to protect: the ranking takes over.
+  if (left === 0) return false;
   return left - Math.min(demand, input.picksBeforeNextTurn) <= SHORTAGE_THRESHOLD;
 }
 
 export function chooseAutopick(input: AutopickInput): AutopickChoice | null {
-  const { league, ranked, drafted, unavailable } = input;
-  const roster = rosterState(input.teamPicks, league);
+  const { league, ranked, drafted, unavailable, avoid } = input;
+  const roster = rosterState(input.teamPicks, league, input.picksLeft);
 
   // 1. The team's own queue: its choice, so only the roster has to allow
-  //    it (an open spot, and a starter when no spare spot is left).
+  //    it (an open spot, and a starter when no spare spot is left) - and
+  //    the player has to be able to play.
   for (const fpid of input.queue) {
-    if (drafted.has(fpid)) continue;
+    if (drafted.has(fpid) || unavailable.has(fpid)) continue;
     const position = input.positionByFpid.get(fpid);
     if (!position) continue;
     const slot = slotFor(position, roster, league);
@@ -280,34 +303,37 @@ export function chooseAutopick(input: AutopickInput): AutopickChoice | null {
   }
 
   const available = ranked.filter(
-    (p) => !drafted.has(p.fpid) && !unavailable.has(p.fpid),
+    (p) => !drafted.has(p.fpid) && !unavailable.has(p.fpid) && !avoid.has(p.fpid),
   );
-  const bestAt = (position: Position) =>
-    available.find(
-      (p) => p.position === position && fitsRanked(p.position, roster, league),
-    );
 
   // 2. Starter shortage: of the positions about to run dry, the one with
-  //    fewer starters left goes first.
+  //    fewer starters left goes first, and autopick takes the best of
+  //    those starters (not a backup ranked above them).
   const short = shortagePositions(roster, league)
-    .filter((position) => isShort(position, input) && bestAt(position))
-    .map((position) => ({ position, left: startersLeft(position, input) }))
+    .filter((position) => isShort(position, input))
+    .map((position) => {
+      const starters = startersOnBoard(position, input);
+      const pick = starters.find(
+        (fpid) => !avoid.has(fpid) && fitsRanked(position, roster, league),
+      );
+      return { left: starters.length, pick };
+    })
+    .filter((entry) => entry.pick !== undefined)
     .sort((a, b) => a.left - b.left);
   const urgent = short[0];
-  if (urgent) {
-    const player = bestAt(urgent.position)!;
-    return { fpid: player.fpid, reason: "shortage" };
-  }
+  if (urgent) return { fpid: urgent.pick!, reason: "shortage" };
 
   // 3. Best available by consensus rank, with roster sense.
-  const ranked3 = available.find((p) => fitsRanked(p.position, roster, league));
-  if (ranked3) return { fpid: ranked3.fpid, reason: "rank" };
+  const best = available.find((p) => fitsRanked(p.position, roster, league));
+  if (best) return { fpid: best.fpid, reason: "rank" };
 
   // Nothing passes every rule (say every TE is gone and TE is the last
-  // open starter): relax to anyone who fits an open spot, then anyone
-  // left, so the draft never stalls on an autopick.
+  // open starter): relax to anyone who fits an open spot, then anyone who
+  // can play, then anyone left, so the draft never stalls on an autopick.
   const fits = available.find((p) => slotFor(p.position, roster, league));
   if (fits) return { fpid: fits.fpid, reason: "fallback" };
+  const healthy = available[0];
+  if (healthy) return { fpid: healthy.fpid, reason: "fallback" };
   const anyone = ranked.find((p) => !drafted.has(p.fpid));
   return anyone ? { fpid: anyone.fpid, reason: "fallback" } : null;
 }

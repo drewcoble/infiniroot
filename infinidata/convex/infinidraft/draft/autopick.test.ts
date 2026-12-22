@@ -146,8 +146,12 @@ async function setup(): Promise<Setup> {
   return { t, owner, ...ids };
 }
 
+// Moves fake time forward and runs the jobs that came due, then the
+// autopick an expiry schedules right away (its own transaction).
 async function advance(s: Setup, ms: number) {
   vi.advanceTimersByTime(ms);
+  await s.t.finishInProgressScheduledFunctions();
+  vi.advanceTimersByTime(1);
   await s.t.finishInProgressScheduledFunctions();
 }
 
@@ -326,6 +330,47 @@ describe("coming off autopick", () => {
     await setAutopick(s, 0, true);
     await advance(s, 3_010);
     expect((await picksOf(s))[0]).toMatchObject({ teamId: s.teams[0], isAutopick: true });
+  });
+
+  it("turning autopick on in the gap after a pick keeps the gap", async () => {
+    const s = await setup();
+    await start(s);
+    await pick(s, 4, 0);
+    // Right after the pick: Team 2's clock starts 5 seconds out.
+    const before = (await clockRow(s))!.state as { runningSince: number };
+    await setAutopick(s, 1, true);
+    const after = (await clockRow(s))!;
+    expect(after).toMatchObject({ turnKey: "1:2", pickMs: 3_000, autopick: true });
+    expect((after.state as { runningSince: number }).runningSince).toBe(
+      before.runningSince,
+    );
+  });
+
+  it("turning the pick clock off takes everyone off autopick", async () => {
+    const s = await setup();
+    await start(s);
+    await setAutopick(s, 1, true);
+    await s.owner.mutation(api.infinidraft.draft.pickClock.setPickClock, {
+      seasonId: s.seasonId,
+      ...CLOCK,
+      enabled: false,
+    });
+    expect(await autopickTeams(s)).toEqual([]);
+  });
+
+  it("a failed autopick leaves the expiry in place", async () => {
+    const s = await setup();
+    await s.t.run(async (ctx) => {
+      const set = await ctx.db.query("draftRoomPlayerSets").first();
+      await ctx.db.delete(set!._id);
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await start(s);
+    await advance(s, 90_010);
+    expect(await picksOf(s)).toHaveLength(0);
+    expect((await clockRow(s))!.state.status).toBe("expired");
+    expect(await autopickTeams(s)).toEqual([s.teams[0]]);
+    warn.mockRestore();
   });
 
   it("reopening pre-draft takes everyone off autopick", async () => {
