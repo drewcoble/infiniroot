@@ -23,6 +23,9 @@ interface DraftStartCardProps {
   seasonId: Id<"seasons">;
   scheduledStartAt: number | undefined;
   isStarted: boolean;
+  // A draft mirrored live from Sleeper or Yahoo starts when the platform's
+  // draft does, so it takes no start time here.
+  isLiveSynced: boolean;
 }
 
 type Mode = "set" | "later";
@@ -35,6 +38,7 @@ export function DraftStartCard({
   seasonId,
   scheduledStartAt,
   isStarted,
+  isLiveSynced,
 }: DraftStartCardProps) {
   const setDraftStartTime = useMutation(
     api.infinidraft.draft.lifecycle.setDraftStartTime,
@@ -56,7 +60,7 @@ export function DraftStartCard({
     );
   }, [scheduledStartAt]);
 
-  if (isStarted) {
+  if (isStarted || isLiveSynced) {
     return null;
   }
 
@@ -67,6 +71,8 @@ export function DraftStartCard({
       await setDraftStartTime({ seasonId, startAt });
     } catch (err) {
       setError(getErrorMessage(err, "Couldn't save the start time."));
+      // Show the saved state again, not the choice that failed.
+      setMode(scheduledStartAt !== undefined ? "set" : "later");
     } finally {
       setIsSaving(false);
     }

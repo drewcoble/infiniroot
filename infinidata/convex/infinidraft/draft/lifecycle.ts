@@ -20,6 +20,15 @@ import { clearDraftAutopick } from "./autopick";
 
 type StartedBy = NonNullable<Doc<"drafts">["startedBy"]>;
 
+// A draft mirrored live from Sleeper or Yahoo starts only when the
+// platform's draft does: the pollers refresh league settings from the
+// platform right before that start (sleeper/draftSync.ts,
+// yahoo/draftSync.ts), and an earlier start would skip that and lock
+// stale settings.
+function isLiveSynced(draft: Doc<"drafts">): boolean {
+  return !!(draft.sleeperSyncEnabled || draft.yahooSyncEnabled);
+}
+
 async function cancelScheduledStartJob(
   ctx: MutationCtx,
   draft: Doc<"drafts">,
@@ -61,14 +70,21 @@ export async function requireDraftOwnerAndStart(
   if (draft.status === "complete") {
     throw new Error("This draft is already complete.");
   }
+  if (draft.startedAt === undefined && isLiveSynced(draft)) {
+    throw new Error(
+      "This draft follows your league's live draft and starts when that one does.",
+    );
+  }
   return { season, draft: await startDraftNow(ctx, draft, "first_pick") };
 }
 
 // A draft that started on its first real pick goes back to not started
-// when that pick is taken back and no real pick or nomination is left, so
-// an undo of a mistaken first pick unlocks the settings again. Drafts
-// started by their set time or by the platform stay started. If the set
-// time is still ahead, the scheduled start is put back. Call before
+// when that pick (or nomination) is taken back and no real pick or
+// nomination is left, so an undo of a mistaken first pick unlocks the
+// settings again. Drafts started by their set time or by the platform stay
+// started. If the set time is still ahead, the scheduled start is put
+// back; if it has already passed, the draft would have started by then
+// anyway, so it stays started as a scheduled start. Call before
 // syncDraftStatus.
 export async function revertFirstPickStartIfEmpty(
   ctx: MutationCtx,
@@ -97,15 +113,21 @@ export async function revertFirstPickStartIfEmpty(
   if (nomination) return;
 
   const now = Date.now();
-  const reschedule =
-    draft.scheduledStartAt !== undefined && draft.scheduledStartAt > now;
-  const jobId = reschedule
-    ? await ctx.scheduler.runAt(
-        draft.scheduledStartAt!,
-        internal.infinidraft.draft.lifecycle.startScheduledDraft,
-        { draftId, startAt: draft.scheduledStartAt! },
-      )
-    : undefined;
+  if (draft.scheduledStartAt !== undefined && draft.scheduledStartAt <= now) {
+    await ctx.db.patch(draftId, {
+      startedAt: draft.scheduledStartAt,
+      startedBy: "scheduled",
+    });
+    return;
+  }
+  const jobId =
+    draft.scheduledStartAt !== undefined
+      ? await ctx.scheduler.runAt(
+          draft.scheduledStartAt,
+          internal.infinidraft.draft.lifecycle.startScheduledDraft,
+          { draftId, startAt: draft.scheduledStartAt },
+        )
+      : undefined;
   await ctx.db.patch(draftId, {
     startedAt: undefined,
     startedBy: undefined,
@@ -125,6 +147,11 @@ export const setDraftStartTime = mutation({
   },
   handler: async (ctx, args) => {
     const { draft } = await requireDraftNotStarted(ctx, args.seasonId);
+    if (args.startAt !== null && isLiveSynced(draft)) {
+      throw new Error(
+        "This draft follows your league's live draft and starts when that one does.",
+      );
+    }
     if (args.startAt !== null && args.startAt <= Date.now()) {
       throw new Error("Pick a start time in the future.");
     }
@@ -161,7 +188,8 @@ export const startScheduledDraft = internalMutation({
       !draft ||
       draft.startedAt !== undefined ||
       draft.status === "complete" ||
-      draft.scheduledStartAt !== args.startAt
+      draft.scheduledStartAt !== args.startAt ||
+      isLiveSynced(draft)
     ) {
       return null;
     }

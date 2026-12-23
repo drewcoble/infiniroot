@@ -228,6 +228,10 @@ export const passNomination = mutation({
       throw new Error("Nothing is currently on the block.");
     }
     await ctx.db.delete(nomination._id);
+    // Passing on the nomination that started the auction, with nothing
+    // drafted yet, puts it back to not started (story 490).
+    await revertFirstPickStartIfEmpty(ctx, draft._id);
+    await syncDraftStatus(ctx, draft._id);
     return null;
   },
 });
@@ -925,6 +929,10 @@ export const undoLastPick = mutation({
       .first();
     if (!lastPick) {
       throw new Error("No picks to undo.");
+    }
+    // Keepers are locked once the draft starts (same lock as removePick's).
+    if (lastPick.isKeeper && draft.startedAt !== undefined) {
+      throw new Error("No picks to undo since the draft started.");
     }
     await ctx.db.delete(lastPick._id);
     // Same as removePick: undoing an autopick takes the team off autopick.

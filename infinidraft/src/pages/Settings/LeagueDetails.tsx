@@ -632,6 +632,7 @@ export function LeagueDetails({
         seasonId={settings._id}
         scheduledStartAt={settings.draftScheduledStartAt}
         isStarted={isStarted}
+        isLiveSynced={!!(settings.sleeperSyncEnabled || settings.yahooSyncEnabled)}
       />
 
 

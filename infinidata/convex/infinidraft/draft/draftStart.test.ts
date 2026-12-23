@@ -349,4 +349,73 @@ describe("live-synced drafts", () => {
     expect(draft.startedBy).toBe("platform");
     expect(draft.status).toBe("in_progress");
   });
+
+  it("never start from a set time or a manual pick while synced", async () => {
+    const s = await setup();
+    await s.t.run(async (ctx) => {
+      await ctx.db.patch(s.draftId, { sleeperSyncEnabled: true });
+    });
+    await expect(setStart(s, Date.now() + HOUR)).rejects.toThrow(
+      /live draft/,
+    );
+    await expect(pick(s, 1, 0)).rejects.toThrow(/live draft/);
+    expect((await draftRow(s)).startedAt).toBeUndefined();
+  });
+
+  it("a set time from before sync was turned on does nothing", async () => {
+    const s = await setup();
+    await setStart(s, Date.now() + HOUR);
+    await s.t.run(async (ctx) => {
+      await ctx.db.patch(s.draftId, { yahooSyncEnabled: true });
+    });
+    await advance(s, HOUR);
+    expect((await draftRow(s)).startedAt).toBeUndefined();
+  });
+});
+
+describe("edge cases from review", () => {
+  it("undoing the first pick after the set time has passed keeps the draft started", async () => {
+    const s = await setup();
+    const startAt = Date.now() + HOUR;
+    await setStart(s, startAt);
+    await pick(s, 1, 0);
+    vi.setSystemTime(startAt + 1_000);
+    await s.owner.mutation(api.infinidraft.draft.picks.undoLastPick, {
+      seasonId: s.seasonId,
+    });
+    const draft = await draftRow(s);
+    expect(draft.status).toBe("in_progress");
+    expect(draft.startedBy).toBe("scheduled");
+    expect(draft.startedAt).toBe(startAt);
+  });
+
+  it("passing on the nomination that started an auction puts it back", async () => {
+    const s = await setup("auction");
+    await s.owner.mutation(api.infinidraft.draft.picks.nominate, {
+      seasonId: s.seasonId,
+      fpid: 1,
+      nominatingTeamId: s.teams[0]!,
+    });
+    await s.owner.mutation(api.infinidraft.draft.picks.passNomination, {
+      seasonId: s.seasonId,
+    });
+    expect((await draftRow(s)).status).toBe("pre_draft");
+  });
+
+  it("undo can't remove a keeper once the draft has started", async () => {
+    const s = await setup();
+    await s.owner.mutation(api.infinidraft.draft.picks.addKeeper, {
+      seasonId: s.seasonId,
+      teamId: s.teams[0]!,
+      fpid: 1,
+      round: 1,
+    });
+    await setStart(s, Date.now() + HOUR);
+    await advance(s, HOUR);
+    await expect(
+      s.owner.mutation(api.infinidraft.draft.picks.undoLastPick, {
+        seasonId: s.seasonId,
+      }),
+    ).rejects.toThrow(/since the draft started/);
+  });
 });

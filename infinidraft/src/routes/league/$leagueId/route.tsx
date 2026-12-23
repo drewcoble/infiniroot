@@ -141,10 +141,9 @@ function LeagueLayout() {
   const settings = settingsList?.find((s) => s._id === leagueId);
   const entitlement = useQuery(api.infinidraft.billing.queries.getMyEntitlement);
   const phase = useDraftPhase(seasonId);
-  // Only mounted once started (see below) - no teams/no self team pre-start
-  // is completely normal (teams are created on the Settings tab, in this
-  // same layout), so there's nothing to guard against here the way the old
-  // Draft Room layout did.
+  // The draft bar and pick sheet below mount only once teams exist - no
+  // teams/no self team before the start is completely normal (teams are
+  // created on the Settings tab, in this same layout).
   const selfTeamResult = useSelfTeam(seasonId);
   const isStarted = phase?.isStarted ?? false;
   const draftComplete = phase?.isComplete ?? false;
@@ -290,17 +289,28 @@ function LeagueLayout() {
     </>
   );
 
+  // The pick/nominate controls show before the start too, since the first
+  // pick starts the draft (story 490) - except a draft mirrored live from
+  // Sleeper or Yahoo, which starts only when the platform's draft does.
+  const liveSynced = !!(settings?.sleeperSyncEnabled || settings?.yahooSyncEnabled);
+  const showDraftControls = isStarted || !liveSynced;
+  const showAuctionBar =
+    showDraftControls && isAuction && !!selfTeamResult?.selfTeam && !!seasonId;
+  const showSnakeSheet =
+    showDraftControls && !isAuction && !!selfTeamResult?.teams.length && !!seasonId;
+  const hasPickButton = showAuctionBar || showSnakeSheet;
+
   return (
     <PageContainer
       pt={{
         base:
-          (isAuction ? MOBILE_STATS_ROW_HEIGHT : 0) +
+          (showAuctionBar ? MOBILE_STATS_ROW_HEIGHT : 0) +
           MOBILE_HEADER_HEIGHT +
           16,
         sm: "xl",
       }}
       pb={{
-        base: "calc(230px + env(safe-area-inset-bottom))",
+        base: `calc(${hasPickButton ? 230 : 116}px + env(safe-area-inset-bottom))`,
         sm: "xl",
       }}
     >
@@ -315,7 +325,7 @@ function LeagueLayout() {
             nominate/bid/budget-stats concept, so those leagues keep the
             plain single-column layout below. Shown before the start too:
             the first nomination starts the draft (story 490). */}
-        {isAuction && selfTeamResult?.selfTeam && seasonId ? (
+        {showAuctionBar && selfTeamResult?.selfTeam && seasonId ? (
           <Group align="flex-start" gap="lg" wrap="nowrap">
             <DraftTopBar
               seasonId={seasonId}
@@ -339,7 +349,7 @@ function LeagueLayout() {
           items={bottomNavItems}
           more={{ label: "More", items: bottomNavMoreItems }}
           activeValue={activeTab}
-          hasFab
+          hasFab={hasPickButton}
           glass
         />
         {/* Snake/linear's mobile counterpart to the auction FAB above -
@@ -350,7 +360,7 @@ function LeagueLayout() {
             pick can be made from any tab rather than only the Draft one
             (SnakeDraftTab's inline table remains the desktop path - this
             component hides itself above "sm"). */}
-        {!isAuction && !!selfTeamResult?.teams.length && seasonId && (
+        {showSnakeSheet && selfTeamResult?.teams.length && seasonId && (
           <MobileSnakeDraft
             seasonId={seasonId}
             teams={selfTeamResult.teams}

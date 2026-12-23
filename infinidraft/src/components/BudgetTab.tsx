@@ -448,13 +448,17 @@ export function BudgetTab({ seasonId, mode }: BudgetTabProps) {
     }
   };
 
-  // Docks under just AppHeader on the Setup app's pre-draft tab, or under
-  // AppHeader + the Draft Room's MobileStatsRow (already fixed there for
-  // every Draft Room tab - see DraftTopBar.tsx) on the live tab.
-  const unallocatedBarTop =
-    mode === "live"
-      ? MOBILE_HEADER_HEIGHT + MOBILE_STATS_ROW_HEIGHT
-      : MOBILE_HEADER_HEIGHT;
+  // Docks under AppHeader + the Draft Room's MobileStatsRow (fixed there
+  // for every tab of an auction league - see DraftTopBar.tsx), before the
+  // start too now that the draft bar shows then (story 490). A live-synced
+  // draft hides the bar until the platform starts, so it docks under just
+  // AppHeader then.
+  const liveSyncedBeforeStart =
+    mode === "predraft" &&
+    !!(settings?.sleeperSyncEnabled || settings?.yahooSyncEnabled);
+  const unallocatedBarTop = liveSyncedBeforeStart
+    ? MOBILE_HEADER_HEIGHT
+    : MOBILE_HEADER_HEIGHT + MOBILE_STATS_ROW_HEIGHT;
 
   return (
     <Stack gap="md" py="sm">

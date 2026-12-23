@@ -5,6 +5,7 @@ import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import { useMutation, useQuery } from "convex/react";
 import { useMemo, useRef, useState } from "react";
 import { api } from "@infinidata/api";
+import { MOBILE_STATS_ROW_HEIGHT } from "../../constants/general";
 import type { Id } from "@infinidata/dataModel";
 import { GlassPositionFilter } from "@shared/glass/GlassPositionFilter";
 import { GlassSearch } from "@shared/glass/GlassSearch";
@@ -568,6 +569,14 @@ export function PlayersTable({ week, selectedLeagueId }: PlayersTableProps) {
         positions={activePositions}
         selected={selectedPositions}
         onChange={setSelectedPositions}
+        // Clears the auction stats row, which shows before the start too
+        // (story 490) unless the draft follows a live-synced platform.
+        mobileStickyOffset={
+          isAuction &&
+          !(selectedSettings?.sleeperSyncEnabled || selectedSettings?.yahooSyncEnabled)
+            ? MOBILE_STATS_ROW_HEIGHT
+            : 0
+        }
       />
       <Group justify="space-between" gap="xs" px={2}>
         <span className={glass.sectionLabel}>

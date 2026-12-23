@@ -315,14 +315,22 @@ describe("clock off", () => {
 
   it("doesn't run for a draft mirrored live from Sleeper", async () => {
     const s = await setup(NORMAL, { sleeperSyncEnabled: true });
-    await startDraft(s);
+    // A synced draft starts from the platform, not a set time (story 490).
+    await s.t.mutation(
+      internal.infinidraft.draft.lifecycle.startDraftForSyncInternal,
+      { draftId: s.draftId },
+    );
     expect(await clockRow(s)).toBeNull();
     expect(await pendingJobs(s)).toHaveLength(0);
   });
 
   it("starts when the commissioner turns live sync off mid-draft", async () => {
     const s = await setup(NORMAL, { sleeperSyncEnabled: true });
-    await startDraft(s);
+    // A synced draft starts from the platform, not a set time (story 490).
+    await s.t.mutation(
+      internal.infinidraft.draft.lifecycle.startDraftForSyncInternal,
+      { draftId: s.draftId },
+    );
     await s.owner.mutation(api.sleeper.draftSync.disableLiveSync, {
       seasonId: s.seasonId,
     });
