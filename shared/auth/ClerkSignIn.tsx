@@ -18,6 +18,10 @@ const LEGAL_BASE_URL = "https://infinifantasy.com";
 // cleanName: commissioners see this name in Yoffs.
 const DISPLAY_NAME_MAX_LENGTH = 40;
 
+// How long a signed-in person waits for the app to confirm the sign-in
+// before being offered sign-out.
+const CONFIRM_GRACE_MS = 4000;
+
 // A short wait between code emails, on top of Clerk's own rate limits.
 const RESEND_WAIT_SECONDS = 30;
 
@@ -91,8 +95,10 @@ export function ClerkSignIn({ app, children, afterSignOut }: ClerkSignInProps) {
   // the token (e.g. no `convex` JWT template on the instance, see
   // infinidata/AUTH.md), or the app couldn't set up the account (Yoffs
   // shows sign-in until its account query answers). The email form can't
-  // help a signed-in person, so offer sign-out.
-  const unconfirmed = !isLoading && isSignedIn === true;
+  // help a signed-in person, so offer sign-out. Convex takes a moment to
+  // confirm a fresh sign-in, so give it a few seconds first.
+  const signedInWaiting = !isLoading && isSignedIn === true;
+  const unconfirmed = useAfterDelay(signedInWaiting, CONFIRM_GRACE_MS);
 
   return (
     <div className={c.page}>
@@ -106,6 +112,10 @@ export function ClerkSignIn({ app, children, afterSignOut }: ClerkSignInProps) {
           <div className={c.extra}>{children}</div>
           {unconfirmed ? (
             <Unconfirmed {...(afterSignOut ? { afterSignOut } : {})} />
+          ) : signedInWaiting ? (
+            <p className={c.note} role="status" style={{ textAlign: "center" }}>
+              Signing you in…
+            </p>
           ) : (
             <SignInSteps app={app} />
           )}
@@ -330,7 +340,9 @@ function SignInSteps({ app }: { app: SignInApp }) {
                 const digits = event.currentTarget.value.replace(/\D/g, "").slice(0, 6);
                 setCode(digits);
                 // A pasted or autofilled code goes straight through.
-                if (digits.length === 6) void verify(digits);
+                // Only when the digits changed, so a stray keystroke doesn't
+                // spend another try on the same code.
+                if (digits.length === 6 && digits !== code) void verify(digits);
               }}
             />
           </div>
@@ -515,6 +527,20 @@ function Pitch({ app }: { app: SignInApp }) {
       </ul>
     </section>
   );
+}
+
+// True once `active` has stayed true for `delayMs`.
+function useAfterDelay(active: boolean, delayMs: number): boolean {
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    if (!active) {
+      setDone(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setDone(true), delayMs);
+    return () => window.clearTimeout(timer);
+  }, [active, delayMs]);
+  return active && done;
 }
 
 // The wait before "Resend code" works again.
