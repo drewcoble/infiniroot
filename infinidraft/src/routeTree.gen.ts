@@ -26,6 +26,7 @@ import { Route as LeagueLeagueIdDraftRouteImport } from './routes/league/$league
 import { Route as LeagueLeagueIdKeepersRouteImport } from './routes/league/$leagueId/keepers'
 import { Route as LeagueLeagueIdLeagueRouteImport } from './routes/league/$leagueId/league'
 import { Route as LeagueLeagueIdMyTeamRouteImport } from './routes/league/$leagueId/myTeam'
+import { Route as LeagueLeagueIdOptionsRouteImport } from './routes/league/$leagueId/options'
 import { Route as LeagueLeagueIdPlayersRouteImport } from './routes/league/$leagueId/players'
 import { Route as LeagueLeagueIdSettingsRouteImport } from './routes/league/$leagueId/settings'
 import { Route as SeasonLeagueIdIndexRouteImport } from './routes/season/$leagueId/index'
@@ -116,6 +117,11 @@ const LeagueLeagueIdMyTeamRoute = LeagueLeagueIdMyTeamRouteImport.update({
   path: '/myTeam',
   getParentRoute: () => LeagueLeagueIdRouteRoute,
 } as any)
+const LeagueLeagueIdOptionsRoute = LeagueLeagueIdOptionsRouteImport.update({
+  id: '/options',
+  path: '/options',
+  getParentRoute: () => LeagueLeagueIdRouteRoute,
+} as any)
 const LeagueLeagueIdPlayersRoute = LeagueLeagueIdPlayersRouteImport.update({
   id: '/players',
   path: '/players',
@@ -154,6 +160,7 @@ export interface FileRoutesByFullPath {
   '/league/$leagueId/keepers': typeof LeagueLeagueIdKeepersRoute
   '/league/$leagueId/league': typeof LeagueLeagueIdLeagueRoute
   '/league/$leagueId/myTeam': typeof LeagueLeagueIdMyTeamRoute
+  '/league/$leagueId/options': typeof LeagueLeagueIdOptionsRoute
   '/league/$leagueId/players': typeof LeagueLeagueIdPlayersRoute
   '/league/$leagueId/settings': typeof LeagueLeagueIdSettingsRoute
   '/season/$leagueId/settings': typeof SeasonLeagueIdSettingsRoute
@@ -175,6 +182,7 @@ export interface FileRoutesByTo {
   '/league/$leagueId/keepers': typeof LeagueLeagueIdKeepersRoute
   '/league/$leagueId/league': typeof LeagueLeagueIdLeagueRoute
   '/league/$leagueId/myTeam': typeof LeagueLeagueIdMyTeamRoute
+  '/league/$leagueId/options': typeof LeagueLeagueIdOptionsRoute
   '/league/$leagueId/players': typeof LeagueLeagueIdPlayersRoute
   '/league/$leagueId/settings': typeof LeagueLeagueIdSettingsRoute
   '/season/$leagueId/settings': typeof SeasonLeagueIdSettingsRoute
@@ -199,6 +207,7 @@ export interface FileRoutesById {
   '/league/$leagueId/keepers': typeof LeagueLeagueIdKeepersRoute
   '/league/$leagueId/league': typeof LeagueLeagueIdLeagueRoute
   '/league/$leagueId/myTeam': typeof LeagueLeagueIdMyTeamRoute
+  '/league/$leagueId/options': typeof LeagueLeagueIdOptionsRoute
   '/league/$leagueId/players': typeof LeagueLeagueIdPlayersRoute
   '/league/$leagueId/settings': typeof LeagueLeagueIdSettingsRoute
   '/season/$leagueId/settings': typeof SeasonLeagueIdSettingsRoute
@@ -224,6 +233,7 @@ export interface FileRouteTypes {
     | '/league/$leagueId/keepers'
     | '/league/$leagueId/league'
     | '/league/$leagueId/myTeam'
+    | '/league/$leagueId/options'
     | '/league/$leagueId/players'
     | '/league/$leagueId/settings'
     | '/season/$leagueId/settings'
@@ -245,6 +255,7 @@ export interface FileRouteTypes {
     | '/league/$leagueId/keepers'
     | '/league/$leagueId/league'
     | '/league/$leagueId/myTeam'
+    | '/league/$leagueId/options'
     | '/league/$leagueId/players'
     | '/league/$leagueId/settings'
     | '/season/$leagueId/settings'
@@ -268,6 +279,7 @@ export interface FileRouteTypes {
     | '/league/$leagueId/keepers'
     | '/league/$leagueId/league'
     | '/league/$leagueId/myTeam'
+    | '/league/$leagueId/options'
     | '/league/$leagueId/players'
     | '/league/$leagueId/settings'
     | '/season/$leagueId/settings'
@@ -410,6 +422,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LeagueLeagueIdMyTeamRouteImport
       parentRoute: typeof LeagueLeagueIdRouteRoute
     }
+    '/league/$leagueId/options': {
+      id: '/league/$leagueId/options'
+      path: '/options'
+      fullPath: '/league/$leagueId/options'
+      preLoaderRoute: typeof LeagueLeagueIdOptionsRouteImport
+      parentRoute: typeof LeagueLeagueIdRouteRoute
+    }
     '/league/$leagueId/players': {
       id: '/league/$leagueId/players'
       path: '/players'
@@ -447,6 +466,7 @@ interface LeagueLeagueIdRouteRouteChildren {
   LeagueLeagueIdKeepersRoute: typeof LeagueLeagueIdKeepersRoute
   LeagueLeagueIdLeagueRoute: typeof LeagueLeagueIdLeagueRoute
   LeagueLeagueIdMyTeamRoute: typeof LeagueLeagueIdMyTeamRoute
+  LeagueLeagueIdOptionsRoute: typeof LeagueLeagueIdOptionsRoute
   LeagueLeagueIdPlayersRoute: typeof LeagueLeagueIdPlayersRoute
   LeagueLeagueIdSettingsRoute: typeof LeagueLeagueIdSettingsRoute
   LeagueLeagueIdIndexRoute: typeof LeagueLeagueIdIndexRoute
@@ -458,6 +478,7 @@ const LeagueLeagueIdRouteRouteChildren: LeagueLeagueIdRouteRouteChildren = {
   LeagueLeagueIdKeepersRoute: LeagueLeagueIdKeepersRoute,
   LeagueLeagueIdLeagueRoute: LeagueLeagueIdLeagueRoute,
   LeagueLeagueIdMyTeamRoute: LeagueLeagueIdMyTeamRoute,
+  LeagueLeagueIdOptionsRoute: LeagueLeagueIdOptionsRoute,
   LeagueLeagueIdPlayersRoute: LeagueLeagueIdPlayersRoute,
   LeagueLeagueIdSettingsRoute: LeagueLeagueIdSettingsRoute,
   LeagueLeagueIdIndexRoute: LeagueLeagueIdIndexRoute,

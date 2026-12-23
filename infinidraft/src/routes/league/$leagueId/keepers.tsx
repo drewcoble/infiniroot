@@ -33,7 +33,7 @@ function KeepersRoute() {
       !keepersEnabled
     ) {
       void navigate({
-        to: "/league/$leagueId/settings",
+        to: "/league/$leagueId/options",
         params: { leagueId },
         replace: true,
       });

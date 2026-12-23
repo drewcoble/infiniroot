@@ -18,6 +18,7 @@ import { PickKeepersStep } from "./PickKeepersStep";
 import { ReviewStep } from "./ReviewStep";
 import { RosterStep } from "./RosterStep";
 import { SetupRail, SetupStepHeader } from "./SetupChrome";
+import { SetupEditingContext } from "./setupEditing";
 import { StartStep } from "./StartStep";
 import { StrategyStep } from "./StrategyStep";
 import {
@@ -46,6 +47,7 @@ export function SetupFlow({
   onConnected,
   onExit,
   onFinished,
+  editing = false,
 }: {
   // "new" until the league exists.
   leagueId: string;
@@ -56,6 +58,9 @@ export function SetupFlow({
   // change one thing, from Options).
   onExit: (inSetup: boolean) => void;
   onFinished: () => void;
+  // Opened from Options to change one choice (story 473 part 2): the step
+  // saves and goes back to Options instead of moving on.
+  editing?: boolean;
 }) {
   const isNew = leagueId === "new";
   const league = useSetupLeague(isNew ? undefined : (leagueId as Id<"seasons">));
@@ -92,6 +97,7 @@ export function SetupFlow({
       onGoToStep={onGoToStep}
       onExit={onExit}
       onFinished={onFinished}
+      editing={editing}
     />
   );
 }
@@ -120,12 +126,14 @@ function LeagueSetup({
   onGoToStep,
   onExit,
   onFinished,
+  editing,
 }: {
   league: SetupLeague;
   requestedStep: SetupStepId | undefined;
   onGoToStep: (step: SetupStepId) => void;
   onExit: (inSetup: boolean) => void;
   onFinished: () => void;
+  editing: boolean;
 }) {
   const seasonId = league.season._id;
   const ctx = setupContextOf(league.season);
@@ -156,11 +164,16 @@ function LeagueSetup({
   }, [inSetup, step, savedStep, seasonId, setStep, ctx]);
 
   const goNext = () => {
+    if (editing) {
+      onExit(inSetup);
+      return;
+    }
     const next = nextStep(latestCtx.current, step);
     if (next) onGoToStep(next);
   };
   const prev = previousStep(ctx, step);
-  const onBack = prev && prev !== "connect" ? () => onGoToStep(prev) : undefined;
+  const onBack =
+    !editing && prev && prev !== "connect" ? () => onGoToStep(prev) : undefined;
 
   const header = (title: string, subtitle?: ReactNode) => (
     <SetupStepHeader
@@ -232,6 +245,14 @@ function LeagueSetup({
 
   const firstStepOf = (target: SetupSectionId) =>
     visibleSteps(ctx).find((s) => sectionOf(s) === target);
+
+  if (editing) {
+    return (
+      <SetupEditingContext.Provider value>
+        <SetupPage>{body}</SetupPage>
+      </SetupEditingContext.Provider>
+    );
+  }
 
   return (
     <SetupPage

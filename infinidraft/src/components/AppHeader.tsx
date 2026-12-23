@@ -1,12 +1,15 @@
-import { Badge, Button, Menu, Text } from "@mantine/core";
+import { ActionIcon, Badge, Button, Group, Menu, Text } from "@mantine/core";
 import { Link, useLocation, useNavigate, useParams } from "@tanstack/react-router";
 import { useConvexAuth, useQuery } from "convex/react";
 import {
   Check,
   Database,
+  GraduationCap,
   HeartPulse,
   Plus,
+  Settings2,
   ShieldCheck,
+  Tv,
 } from "lucide-react";
 import { useMemo } from "react";
 import { api } from "@infinidata/api";
@@ -56,6 +59,8 @@ export function AppHeader({ hideLeagueControls = false }: AppHeaderProps = {}) {
   );
 
   const inSeason = location.pathname.startsWith("/season");
+  const inLeague =
+    location.pathname.startsWith("/league/") && !!leagueId && leagueId !== NEW_LEAGUE_VALUE;
   const selectedLeague = seasonsList?.find((l) => l._id === leagueId);
   // The picker shows one entry per real-world league, not one per year -
   // group the flat seasons list (see leagues.listSeasons) by leagueId and
@@ -146,7 +151,7 @@ export function AppHeader({ hideLeagueControls = false }: AppHeaderProps = {}) {
   // selected).
   const modeSwitchSlot = inSeason ? (
     <Link
-      to="/league/$leagueId/settings"
+      to="/league/$leagueId/draft"
       params={{ leagueId: leagueId ?? NEW_LEAGUE_VALUE }}
     >
       <Button component="span" variant="light" size="sm" color="burlywood">
@@ -158,6 +163,39 @@ export function AppHeader({ hideLeagueControls = false }: AppHeaderProps = {}) {
         </Text>
       </Button>
     </Link>
+  ) : inLeague && leagueId ? (
+    // Mobile only (story 473 part 2, design D15): Options, TV Board and,
+    // once the draft is done, Report Card sit here so the bottom nav holds
+    // just the four tabs. Desktop shows them at the end of the tab row.
+    <Group gap={6} wrap="nowrap" hiddenFrom="sm">
+      {selectedLeague?.draftStatus === "complete" && (
+        <Link
+          to="/reportCard/$leagueId"
+          params={{ leagueId }}
+          target="_blank"
+          aria-label="Report Card"
+        >
+          <ActionIcon component="span" variant="default" radius="xl" size="lg">
+            <GraduationCap size={17} />
+          </ActionIcon>
+        </Link>
+      )}
+      <Link to="/board/$leagueId" params={{ leagueId }} target="_blank" aria-label="TV Board">
+        <ActionIcon component="span" variant="default" radius="xl" size="lg">
+          <Tv size={17} />
+        </ActionIcon>
+      </Link>
+      <Link to="/league/$leagueId/options" params={{ leagueId }} aria-label="Options">
+        <ActionIcon
+          component="span"
+          variant={location.pathname.endsWith("/options") ? "light" : "default"}
+          radius="xl"
+          size="lg"
+        >
+          <Settings2 size={17} />
+        </ActionIcon>
+      </Link>
+    </Group>
   ) : null;
 
   return (

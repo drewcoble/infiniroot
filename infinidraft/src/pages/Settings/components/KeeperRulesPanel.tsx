@@ -530,7 +530,7 @@ export function KeeperRulesPanel({ settings }: KeeperRulesPanelProps) {
             <Link
               to="/setup/$leagueId"
               params={{ leagueId: settings._id }}
-              search={{ step: "keeperRules" }}
+              search={{ step: "keeperRules", from: "options" }}
             >
               <Button component="span" variant="default" size="xs">
                 Edit

@@ -29,7 +29,7 @@ function JoinPage() {
         const { seasonId } = await redeemLeagueInvite({ token });
         if (!cancelled) {
           await navigate({
-            to: "/league/$leagueId/settings",
+            to: "/league/$leagueId/draft",
             params: { leagueId: seasonId },
             replace: true,
           });

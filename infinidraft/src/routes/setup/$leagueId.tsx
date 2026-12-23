@@ -9,16 +9,23 @@ import { isSetupStepId, type SetupStepId } from "../../pages/Setup/steps";
 
 // Story 473's guided league setup. Its own page, outside the league's tab
 // layout: one question per screen, with Save and exit back to the
-// dashboard. /setup/new connects or creates the league first.
+// dashboard. /setup/new connects or creates the league first. With
+// from=options, one step opens to change that choice and goes back to
+// Options when saved (story 473 part 2).
 export const Route = createFileRoute("/setup/$leagueId")({
-  validateSearch: (search: Record<string, unknown>): { step?: SetupStepId } =>
-    isSetupStepId(search.step) ? { step: search.step } : {},
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { step?: SetupStepId; from?: "options" } => ({
+    ...(isSetupStepId(search.step) ? { step: search.step } : {}),
+    ...(search.from === "options" ? { from: "options" as const } : {}),
+  }),
   component: SetupRoute,
 });
 
 function SetupRoute() {
   const { leagueId } = Route.useParams();
-  const { step } = Route.useSearch();
+  const { step, from } = Route.useSearch();
+  const fromOptions = from === "options" && leagueId !== "new";
   const navigate = useNavigate();
   const currentUser = useQuery(api.users.getCurrentUser);
   const seasons = useQuery(api.leagues.listSeasons, {});
@@ -29,11 +36,12 @@ function SetupRoute() {
       <SetupFlow
         leagueId={leagueId}
         requestedStep={step}
+        editing={fromOptions}
         onGoToStep={(next) =>
           void navigate({
             to: "/setup/$leagueId",
             params: { leagueId },
-            search: { step: next },
+            search: { step: next, ...(fromOptions ? { from: "options" as const } : {}) },
           })
         }
         onConnected={(seasonId) => {
@@ -46,12 +54,12 @@ function SetupRoute() {
           });
         }}
         onExit={(inSetup) =>
-          void (inSetup || leagueId === "new"
-            ? navigate({ to: "/" })
-            : navigate({
-                to: "/league/$leagueId/settings",
+          void (fromOptions || (!inSetup && leagueId !== "new")
+            ? navigate({
+                to: "/league/$leagueId/options",
                 params: { leagueId },
-              }))
+              })
+            : navigate({ to: "/" }))
         }
         onFinished={() =>
           void navigate({
