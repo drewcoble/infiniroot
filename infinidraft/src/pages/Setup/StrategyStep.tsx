@@ -185,7 +185,7 @@ export function RoundStrip({ rounds }: { rounds: LeanPosition[] }) {
           component="span"
           key={index}
           h={12}
-          bg={positionColorOrDefault(position)}
+          bg={leanColor(position)}
           style={{ display: "block", flex: 1, minWidth: 3, borderRadius: 3 }}
         />
       ))}
@@ -193,7 +193,14 @@ export function RoundStrip({ rounds }: { rounds: LeanPosition[] }) {
   );
 }
 
-const LEAN_LEGEND: LeanPosition[] = ["QB", "RB", "WR", "TE", "K", "DST"];
+const LEAN_LEGEND: LeanPosition[] = ["QB", "RB", "WR", "TE", "UPSIDE", "K", "DST"];
+const LEAN_LABEL: Partial<Record<LeanPosition, string>> = { UPSIDE: "QB/TE upside" };
+
+// The late upside swing has no position of its own, so it takes the
+// bench color.
+function leanColor(position: LeanPosition) {
+  return positionColorOrDefault(position === "UPSIDE" ? "BENCH" : position);
+}
 
 // Snake and linear (design S13, story 495): which position each round
 // leans toward. Saved as the draft's snake strategy; feeds pick
@@ -236,9 +243,9 @@ function SnakeStrategyStep({ league, header, onBack, onNext }: StepProps) {
         <Group gap="sm">
           {LEAN_LEGEND.filter((position) => used.has(position)).map((position) => (
             <Group key={position} gap={4} wrap="nowrap">
-              <Box w={10} h={10} bg={positionColorOrDefault(position)} style={{ borderRadius: 2 }} />
+              <Box w={10} h={10} bg={leanColor(position)} style={{ borderRadius: 2 }} />
               <Text size="xs" c="dimmed">
-                {position}
+                {LEAN_LABEL[position] ?? position}
               </Text>
             </Group>
           ))}

@@ -8,7 +8,10 @@ import type { RosterSlotCounts } from "./rosterSlots";
 // on consensus rank by design. Static: no reads.
 
 export type SnakePreset = "balanced" | "heroRb" | "zeroRb" | "onesies" | "superflexHeavy";
-export type LeanPosition = "QB" | "RB" | "WR" | "TE" | "K" | "DST";
+// UPSIDE is one late, high-upside QB or TE pick (Drew, Dec 23: in leagues
+// that start one of each, a backup there is only worth it as an upside
+// swing in the late rounds, never just to have one).
+export type LeanPosition = "QB" | "RB" | "WR" | "TE" | "K" | "DST" | "UPSIDE";
 
 export const SNAKE_PRESETS: ReadonlyArray<{
   value: SnakePreset;
@@ -48,13 +51,21 @@ interface PresetShape {
 
 const SHAPES: Record<SnakePreset, PresetShape> = {
   balanced: { qbRounds: [6, 8], teRounds: [7], rbWr: ["RB", "WR"] },
-  heroRb: { qbRounds: [7, 9], teRounds: [8], rbWr: ["RB", "WR", "WR", "WR", "RB", "WR", "RB"] },
+  heroRb: {
+    qbRounds: [7, 9],
+    teRounds: [8],
+    rbWr: ["RB", "WR", "WR", "WR", "RB", "WR", "RB", "RB", "WR", "RB"],
+  },
   zeroRb: {
     qbRounds: [3, 7],
     teRounds: [5],
-    rbWr: ["WR", "WR", "WR", "RB", "RB", "RB", "WR", "RB"],
+    rbWr: ["WR", "WR", "WR", "RB", "RB", "RB", "WR", "RB", "RB", "WR"],
   },
-  onesies: { qbRounds: [3, 9], teRounds: [2], rbWr: ["RB", "WR", "WR", "RB"] },
+  onesies: {
+    qbRounds: [3, 9],
+    teRounds: [2],
+    rbWr: ["RB", "WR", "WR", "RB", "RB", "WR", "WR", "RB", "RB", "WR", "RB"],
+  },
   superflexHeavy: { qbRounds: [1, 3], teRounds: [8], rbWr: ["RB", "WR"] },
 };
 
@@ -97,10 +108,14 @@ export function snakePresetRounds(
   const qbStarters = slots.QB + slots.SUPERFLEX;
   placeAll("QB", qbStarters, shape.qbRounds);
   placeAll("TE", slots.TE, shape.teRounds);
-  // A deeper bench carries a backup QB and TE late.
-  if (slots.BENCH >= 4) {
-    if (qbStarters > 0) place("QB", total - slots.K - slots.DST - 2);
-    if (slots.TE > 0) place("TE", total - slots.K - slots.DST - 1);
+  // No backup QB or TE just to have one. A league that starts two QBs
+  // carries a third late, since a bye or injury there costs a starter.
+  // Otherwise a deeper bench gets one late upside swing at QB or TE, except
+  // Onesies, whose QB and TE are already elite.
+  const lastPick = total - slots.K - slots.DST;
+  if (slots.BENCH >= 4 && lastPick > 0) {
+    if (qbStarters >= 2) place("QB", lastPick - 2);
+    else if (preset !== "onesies" && (qbStarters > 0 || slots.TE > 0)) place("UPSIDE", lastPick);
   }
 
   // RB and WR take every other round, skipping either one the league
