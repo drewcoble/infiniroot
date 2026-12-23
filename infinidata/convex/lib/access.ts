@@ -118,10 +118,10 @@ export async function requireDraftOwner(
   return { season, draft };
 }
 
-// Guards every mutation that edits league configuration locked once the
-// draft starts (scoring/roster slots, keeper rules, team count/league
-// salary cap, adding/removing teams) - see convex/infinidraft/draft/lifecycle.ts
-// for what starts a draft (story 490).
+// Guards the few mutations that only make sense before the draft starts
+// (its start time, creating the first set of teams). Most league settings
+// stay editable after the start (story 491, requireNoRealPick below) - see
+// convex/infinidraft/draft/lifecycle.ts for what starts a draft (story 490).
 export async function requireDraftNotStarted(
   ctx: QueryCtx | MutationCtx,
   seasonId: Id<"seasons">,
@@ -130,6 +130,39 @@ export async function requireDraftNotStarted(
   if (result.draft.startedAt !== undefined) {
     throw new Error(
       "This draft has already started, so league settings are locked.",
+    );
+  }
+  return result;
+}
+
+// Story 491 (warn, not lock): after the start most league settings can
+// still change - the app warns first - but draft type and team count stop
+// at the first real (non-keeper) pick, since every pick already made was
+// made for that draft type and team count. Before any real pick, even a
+// started draft (its set time passed) can still change both.
+export async function draftHasRealPick(
+  ctx: QueryCtx | MutationCtx,
+  draftId: Id<"drafts">,
+): Promise<boolean> {
+  const picks = await ctx.db
+    .query("draftPicks")
+    .withIndex("by_draft_sequence", (q) => q.eq("draftId", draftId))
+    .collect();
+  return picks.some((p) => p.isKeeper !== true);
+}
+
+export async function requireNoRealPick(
+  ctx: QueryCtx | MutationCtx,
+  seasonId: Id<"seasons">,
+  what: string,
+): Promise<{ season: Doc<"seasons">; draft: Doc<"drafts"> }> {
+  const result = await requireDraftOwner(ctx, seasonId);
+  if (
+    result.draft.startedAt !== undefined &&
+    (await draftHasRealPick(ctx, result.draft._id))
+  ) {
+    throw new Error(
+      `The first pick has been made, so ${what} can't change now.`,
     );
   }
   return result;

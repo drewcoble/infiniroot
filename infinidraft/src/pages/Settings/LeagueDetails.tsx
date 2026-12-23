@@ -81,6 +81,12 @@ export function LeagueDetails({
   const deleteDraftSettings = useMutation(api.leagues.deleteLeague);
   const phase = useDraftPhase(selectedLeagueId);
   const isStarted = phase?.isStarted ?? false;
+  // Draft type and team count stop at the first real pick (story 491).
+  const draftPicks = useQuery(
+    api.infinidraft.draft.picks.listDraftPicks,
+    selectedLeagueId ? { seasonId: selectedLeagueId } : "skip",
+  );
+  const hasRealPick = (draftPicks ?? []).some((pick) => !pick.isKeeper);
   const linkSleeperDraft = useAction(api.sleeper.draftSync.linkSleeperDraft);
   const disableSleeperLiveSync = useMutation(api.sleeper.draftSync.disableLiveSync);
   const linkYahooDraft = useAction(api.infinidraft.yahoo.draftSync.linkYahooDraft);
@@ -499,11 +505,12 @@ export function LeagueDetails({
         teamsLocked={!!draftTeams && draftTeams.length > 0}
         // Shown for a brand-new league (draftTypeControl left undefined,
         // rides along with the rest of the form on Save) or an existing
-        // pre-draft one (draftTypeControl below, live setDraftType) - once
-        // the draft has started, draftType is permanently locked in.
-        showDraftType={!settings || !isStarted}
-        configLocked={isStarted}
-        {...(settings && !isStarted
+        // one with no real pick yet (draftTypeControl below, live
+        // setDraftType) - after the first real pick draftType stays as it
+        // is (story 491). Everything else stays editable after the start;
+        // the server refuses only what the picks already made can't fit.
+        showDraftType={!settings || !hasRealPick}
+        {...(settings && !hasRealPick
           ? {
               draftTypeControl: {
                 checked: settings.draftType ?? "auction",
@@ -544,13 +551,6 @@ export function LeagueDetails({
                 checked: settings.useKeepers ?? true,
                 onChange: handleToggleUseKeepers,
                 error: useKeepersError,
-                disabled: isStarted,
-                ...(isStarted
-                  ? {
-                      lockedMessage:
-                        "This draft has started, so this is locked.",
-                    }
-                  : {}),
               }
             : {
                 // Brand-new league - no id yet to toggle a live mutation
@@ -605,7 +605,8 @@ export function LeagueDetails({
       </Group>
       {isStarted && (
         <LockedNotice>
-          Scoring, roster, keeper rules, and teams are locked.
+          The draft has started. Changes here update the live draft. Draft
+          type and team count stay as they are after the first pick.
         </LockedNotice>
       )}
 
@@ -786,8 +787,8 @@ export function LeagueDetails({
               onAddTeam={handleAddTeam}
               onRemoveTeam={handleRemoveTeam}
               renameError={teamsError}
-              addLocked={isStarted}
-              removeLocked={isStarted}
+              addLocked={hasRealPick}
+              removeLocked={hasRealPick}
               isSnakeOrLinear={(settings.draftType ?? "auction") !== "auction"}
               draftOrder={draftOrderConfig?.draftOrder}
               reversalRounds={draftOrderConfig?.reversalRounds}
@@ -811,7 +812,7 @@ export function LeagueDetails({
           seasonId={settings._id}
           teams={draftTeams ?? []}
           maxRounds={totalRounds}
-          isDraftStarted={isStarted}
+          isDraftStarted={false}
         />
       )}
 

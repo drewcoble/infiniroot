@@ -6,15 +6,12 @@ import {
   type QueryCtx,
 } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
-import {
-  requireDraftNotStarted,
-  requireDraftOwner,
-  requireRealDraft,
-} from "../../lib/access";
+import { requireDraftOwner, requireRealDraft } from "../../lib/access";
 import { resolveTeamPositionInRound } from "./pickOrder";
 import { resolveDraftType } from "../../draftType";
 import { expandRosterSlots } from "../../lib/rosterSlots";
 import { assertKeepersFitPicks, reconcileKeeperSlots } from "./draftOrder";
+import { syncDraftStatus } from "./status";
 
 // Traded/forfeited draft-slot ownership (SNAKE_DRAFT.md §9) - see
 // schema.ts's draftPickSlots comment for the full data-model reasoning.
@@ -40,7 +37,7 @@ import { assertKeepersFitPicks, reconcileKeeperSlots } from "./draftOrder";
 
 // Every touched slot for a draft, keyed by round - a league with zero
 // trades/forfeits/round-keepers never has rows here at all.
-async function listTouchedSlots(ctx: QueryCtx, draftId: Id<"drafts">) {
+export async function listTouchedSlots(ctx: QueryCtx, draftId: Id<"drafts">) {
   return await ctx.db
     .query("draftPickSlots")
     .withIndex("by_draft_round", (q) => q.eq("draftId", draftId))
@@ -458,10 +455,33 @@ export const getSnakeBoardPublic = query({
   },
 });
 
+// Story 491: pick trades and forfeits stay editable after the start, but
+// only for rounds no real pick has reached yet - changing a slot in a round
+// that's under way or done would retroactively change who "should" have
+// picked already-recorded picks.
+async function requireSlotEditable(
+  ctx: MutationCtx,
+  seasonId: Id<"seasons">,
+  round: number,
+): Promise<{ season: Doc<"seasons">; draft: Doc<"drafts"> }> {
+  const result = await requireDraftOwner(ctx, seasonId);
+  if (result.draft.startedAt === undefined) return result;
+  const picks = await ctx.db
+    .query("draftPicks")
+    .withIndex("by_draft_sequence", (q) => q.eq("draftId", result.draft._id))
+    .collect();
+  const latestRound = picks
+    .filter((p) => p.isKeeper !== true)
+    .reduce((max, p) => Math.max(max, p.round ?? 0), 0);
+  if (round <= latestRound) {
+    throw new Error(
+      `The draft has reached round ${latestRound}, so only picks in later rounds can be traded or forfeited now.`,
+    );
+  }
+  return result;
+}
+
 // Reassigns one team's slot in `round` to a different team (a trade).
-// Locked to pre-draft, same as setDraftOrder - reassigning a slot after
-// picks have started would retroactively change who "should" have picked
-// already-recorded rounds.
 export const tradePickSlot = mutation({
   args: {
     seasonId: v.id("seasons"),
@@ -471,7 +491,7 @@ export const tradePickSlot = mutation({
     note: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { season, draft } = await requireDraftNotStarted(ctx, args.seasonId);
+    const { season, draft } = await requireSlotEditable(ctx, args.seasonId, args.round);
     if (!draft.draftOrder?.includes(args.originalTeamId)) {
       throw new Error("That team isn't part of this draft's order.");
     }
@@ -487,6 +507,9 @@ export const tradePickSlot = mutation({
     if (draft.draftOrder?.length) {
       await reconcileKeeperSlots(ctx, season, draft, draft.draftOrder, draft.reversalRounds ?? []);
     }
+    // A forfeit changes how many picks finish the draft, and a trade can
+    // change who's up (both only in rounds still ahead, after the start).
+    if (draft.startedAt !== undefined) await syncDraftStatus(ctx, draft._id);
     return null;
   },
 });
@@ -500,7 +523,7 @@ export const forfeitPickSlot = mutation({
     note: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { season, draft } = await requireDraftNotStarted(ctx, args.seasonId);
+    const { season, draft } = await requireSlotEditable(ctx, args.seasonId, args.round);
     if (!draft.draftOrder?.includes(args.originalTeamId)) {
       throw new Error("That team isn't part of this draft's order.");
     }
@@ -513,6 +536,9 @@ export const forfeitPickSlot = mutation({
     if (draft.draftOrder?.length) {
       await reconcileKeeperSlots(ctx, season, draft, draft.draftOrder, draft.reversalRounds ?? []);
     }
+    // A forfeit changes how many picks finish the draft, and a trade can
+    // change who's up (both only in rounds still ahead, after the start).
+    if (draft.startedAt !== undefined) await syncDraftStatus(ctx, draft._id);
     return null;
   },
 });
@@ -527,7 +553,7 @@ export const restorePickSlot = mutation({
     originalTeamId: v.id("seasonTeams"),
   },
   handler: async (ctx, args) => {
-    const { season, draft } = await requireDraftNotStarted(ctx, args.seasonId);
+    const { season, draft } = await requireSlotEditable(ctx, args.seasonId, args.round);
     const existing = await ctx.db
       .query("draftPickSlots")
       .withIndex("by_draft_round", (q) =>
@@ -543,6 +569,9 @@ export const restorePickSlot = mutation({
     if (draft.draftOrder?.length) {
       await reconcileKeeperSlots(ctx, season, draft, draft.draftOrder, draft.reversalRounds ?? []);
     }
+    // A forfeit changes how many picks finish the draft, and a trade can
+    // change who's up (both only in rounds still ahead, after the start).
+    if (draft.startedAt !== undefined) await syncDraftStatus(ctx, draft._id);
     return null;
   },
 });

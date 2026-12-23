@@ -19,8 +19,9 @@ import classes from "./Options.module.css";
 
 // Story 473 part 2 (design D16): every setup choice stays editable here
 // after setup. Each row opens that one setup step, which saves and comes
-// back. Rows the server won't change right now show as locked; everything
-// the setup flow doesn't cover lives under All league settings.
+// back. After the start (story 491) a step says what saving will do before
+// it saves; only draft type and team count lock, at the first real pick.
+// Everything the setup flow doesn't cover lives under All league settings.
 export function OptionsPage({ seasonId }: { seasonId: Id<"seasons"> }) {
   const league = useSetupLeague(seasonId);
   if (league === undefined) return <GlassSkeletonList />;
@@ -49,33 +50,31 @@ function OptionsList({ league }: { league: SetupLeague }) {
   const isKeeper = kind === "keeper";
   const keeperCount = (picks ?? []).filter((pick) => pick.isKeeper).length;
   const hasRealPick = (picks ?? []).some((pick) => !pick.isKeeper);
-  // The server locks most setup choices once the draft starts (warnings in
-  // their place come with story 491), so those rows show as locked rather
-  // than opening a step whose Save would be refused.
+  // Story 491: after the start every row still opens (its step warns what
+  // saving will do), except the two hard stops at the first real pick.
   const started = league.isStarted;
-  const startedLock = started ? { locked: "Locked once the draft starts" } : {};
-  // Draft type also locks once any pick is in, keepers included.
-  const draftTypeLock = started
-    ? startedLock
+  const firstPickLock = hasRealPick ? { locked: "Locked after the first pick" } : {};
+  // Draft type also locks once any keeper is in, since keeper costs are in
+  // the draft type's terms (dollars or rounds).
+  const draftTypeLock = hasRealPick
+    ? firstPickLock
     : keeperCount > 0
       ? { locked: "Locked once keepers are set" }
       : {};
   // A snake/linear order can be fixed after the start until the first real
   // pick; an auction's nomination order stays editable.
-  const orderLock =
-    !isAuction && hasRealPick ? { locked: "Locked after the first pick" } : {};
+  const orderLock = !isAuction ? firstPickLock : {};
 
   const groups: Array<{ title: string; rows: Row[] }> = [
     {
       title: "League",
       rows: [
-        { label: "League type", value: KIND_LABEL[kind], step: "type", ...startedLock },
-        { label: "Teams", value: String(season.teamCount), step: "teams", ...startedLock },
+        { label: "League type", value: KIND_LABEL[kind], step: "type" },
+        { label: "Teams", value: String(season.teamCount), step: "teams", ...firstPickLock },
         {
           label: "Scoring",
           value: SCORING_LABEL[season.scoring],
           step: "scoring",
-          ...startedLock,
         },
       ],
     },
@@ -102,14 +101,13 @@ function OptionsList({ league }: { league: SetupLeague }) {
     {
       title: isAuction ? "Roster and budget" : "Roster",
       rows: [
-        { label: "Roster spots", value: summaries.roster ?? "", step: "roster", ...startedLock },
+        { label: "Roster spots", value: summaries.roster ?? "", step: "roster" },
         ...(isAuction
           ? [
               {
                 label: "Budget",
                 value: `$${season.salaryCap}`,
                 step: "budget" as const,
-                ...startedLock,
               },
               { label: "Budget plan", value: "Plan by position", page: "budget" as const },
             ]
@@ -127,17 +125,13 @@ function OptionsList({ league }: { league: SetupLeague }) {
                       label: "Keeper rules",
                       value: "",
                       step: "keeperRules" as const,
-                      ...startedLock,
                     },
                     {
                       label: "Keepers",
                       value: `${keeperCount} set`,
                       step: "pickKeepers" as const,
-                      ...startedLock,
                     },
-                    ...(started
-                      ? []
-                      : [{ label: "Add a keeper by name", value: "", page: "keepers" as const }]),
+                    { label: "Add a keeper by name", value: "", page: "keepers" as const },
                   ]
                 : []),
               ...(isAuction
@@ -172,16 +166,9 @@ function OptionsList({ league }: { league: SetupLeague }) {
           {season.name}
         </Text>
       </Stack>
-      {league.isStarted && (
+      {started && (
         <Alert color="yellow" variant="light" icon={<TriangleAlert size={18} />}>
-          {`The draft has started, so most of these are locked. ${[
-            ...(orderLock.locked ? [] : [isAuction ? "The nomination order" : "The draft order"]),
-            ...(isAuction ? ["your strategy"] : []),
-            "the league settings page",
-          ]
-            .join(", ")
-            .replace(/, ([^,]*)$/, " and $1")
-            .replace(/^t/, "T")} can still change.`}
+          The draft has started. Most settings can still change, and each one tells you what it will do first.
         </Alert>
       )}
       {groups.map((group) => (

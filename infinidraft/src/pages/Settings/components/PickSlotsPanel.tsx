@@ -21,10 +21,11 @@ interface PickSlotsPanelProps {
   seasonId: Id<"seasons">;
   teams: Doc<"seasonTeams">[];
   maxRounds: number;
-  // Trading/forfeiting a slot is locked to pre-draft, same as draft order
-  // (convex/draft/pickSlots.ts's requireDraftNotStarted) - changing who owns
-  // an already-picked round retroactively would make that round's recorded
-  // picks wrong. The table itself (who owns what) stays visible either way.
+  // Hides the trade/forfeit controls. After the start (story 491) they
+  // stay, but the server only changes rounds the draft hasn't reached yet
+  // (convex/infinidraft/draft/pickSlots.ts's requireSlotEditable) - changing
+  // who owns an already-picked round would make its recorded picks wrong.
+  // The table itself (who owns what) stays visible either way.
   isDraftStarted: boolean;
 }
 

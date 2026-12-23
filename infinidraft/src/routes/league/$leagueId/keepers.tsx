@@ -68,7 +68,8 @@ function KeepersRoute() {
     <Stack gap="md">
       {phase?.isStarted && (
         <LockedNotice>
-          Keeper rules are locked once the draft starts.
+          The draft has started. Each keeper you add or change has to fit
+          its team's roster and budget.
         </LockedNotice>
       )}
       <KeepersTab seasonId={leagueId as Id<"seasons">} />

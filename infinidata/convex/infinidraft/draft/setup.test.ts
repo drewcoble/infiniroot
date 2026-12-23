@@ -155,17 +155,17 @@ describe("league type", () => {
     }
   });
 
-  it("is locked once the draft has started", async () => {
+  it("can still change after the draft starts (story 491)", async () => {
     const s = await setup();
     await s.t.run(async (ctx) => {
       await ctx.db.patch(s.draftId, { startedAt: 1, status: "in_progress" });
     });
-    await expect(
-      s.owner.mutation(api.infinidraft.draft.setup.setLeagueKind, {
-        seasonId: s.seasonId,
-        kind: "keeper",
-      }),
-    ).rejects.toThrow(/already started/);
+    await s.owner.mutation(api.infinidraft.draft.setup.setLeagueKind, {
+      seasonId: s.seasonId,
+      kind: "keeper",
+    });
+    const season = await s.t.run(async (ctx) => ctx.db.get(s.seasonId));
+    expect(season?.useKeepers).toBe(true);
   });
 });
 
@@ -677,6 +677,6 @@ describe("snake keepers before the draft order: moves, forfeits, late order", ()
         seasonId: s.seasonId,
         teamIds: s.current,
       }),
-    ).rejects.toThrow(/already started/);
+    ).rejects.toThrow(/first pick has been made/);
   });
 });
