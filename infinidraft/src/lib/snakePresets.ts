@@ -32,7 +32,8 @@ export const SNAKE_PRESETS: ReadonlyArray<{
 
 // Drew (Dec 23): Onesies is the only preset that goes after the "onesie"
 // positions (QB, TE) early; the others wait on them, so each preset reads
-// differently. Zero RB takes its QB around round 5, once its WRs are in. A preset says which round each QB and TE starter leans
+// differently. Zero RB takes its QB around round 5, once its WRs are in.
+// A preset says which round each QB and TE starter leans
 // toward, and the order RB and WR take every other round. Kickers and
 // defenses always go last.
 interface PresetShape {
