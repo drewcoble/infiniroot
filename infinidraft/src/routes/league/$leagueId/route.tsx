@@ -30,6 +30,7 @@ import { useDraftPhase } from "../../../hooks/useDraftPhase";
 import { useSelfTeam } from "../../../hooks/useSelfTeam";
 import { DraftTopBar } from "../../../pages/DraftRoom/DraftTopBar";
 import { MobileSnakeDraft } from "../../../pages/DraftRoom/components/MobileSnakeDraft";
+import { DRAFT_FAB_CLEARANCE } from "../../../pages/DraftRoom/components/mobileDraftSheet";
 import { needsSetup } from "../../../pages/Setup/steps";
 
 export const Route = createFileRoute("/league/$leagueId")({
@@ -139,17 +140,16 @@ function LeagueLayout() {
   const draftType = settings?.draftType ?? "auction";
   const isAuction = draftType === "auction";
 
-  // Every tab fills the bottom nav, split around the pick/nominate FAB
-  // (BottomNav keeps the FAB's notch centered for an odd count).
+  // Every tab fills the bottom nav, evenly spaced: the pick/nominate button
+  // floats above the bar's right end (DraftFab) rather than in a notch.
   const visibleValues = isAuction ? AUCTION_TAB_ORDER : TAB_ORDER;
-  const directCount = visibleValues.length;
   const visibleTabs = visibleValues.map((value) => ({
     value,
     ...TAB_META[value],
   }));
-  const bottomNavItems = visibleValues
-    .slice(0, directCount)
-    .map((value) => toBottomNavItem(value, leagueId));
+  const bottomNavItems = visibleValues.map((value) =>
+    toBottomNavItem(value, leagueId),
+  );
   // League-scoped pages that live outside this SPA's own routes (TV Board,
   // Report Card - see DraftBoard.tsx/DraftReportCard.tsx), shown after
   // Options at the end of the desktop tab row.
@@ -258,8 +258,11 @@ function LeagueLayout() {
           16,
         sm: "xl",
       }}
+      // With the pick button, 230px clears both the floating button
+      // (DRAFT_FAB_CLEARANCE, about 133px) and a minimized sheet's peek
+      // card, so the last rows of a list can scroll out from under them.
       pb={{
-        base: `calc(${hasPickButton ? 230 : 116}px + env(safe-area-inset-bottom))`,
+        base: `calc(${hasPickButton ? Math.max(230, DRAFT_FAB_CLEARANCE + 24) : 116}px + env(safe-area-inset-bottom))`,
         sm: "xl",
       }}
     >
@@ -297,14 +300,12 @@ function LeagueLayout() {
         <BottomNav
           items={bottomNavItems}
           activeValue={activeTab}
-          hasFab={hasPickButton}
           glass
         />
-        {/* Snake/linear's mobile counterpart to the auction FAB above -
-            BottomNav reserves its center notch for the pick button (shown
-            before the start too, since the first pick starts the draft,
-            story 490), but until now only auction actually
-            filled it. Mounted at the layout level, like DraftTopBar, so a
+        {/* Snake/linear's mobile counterpart to the auction button above -
+            the same floating pick button (shown before the start too,
+            since the first pick starts the draft, story 490). Mounted at
+            the layout level, like DraftTopBar, so a
             pick can be made from any tab rather than only the Draft one
             (SnakeDraftTab's inline table remains the desktop path - this
             component hides itself above "sm"). */}
@@ -312,6 +313,7 @@ function LeagueLayout() {
           <MobileSnakeDraft
             seasonId={seasonId}
             teams={selfTeamResult.teams}
+            selfTeamId={selfTeamResult.selfTeam?._id ?? null}
           />
         )}
       </Stack>

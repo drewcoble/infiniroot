@@ -15,14 +15,15 @@ import {
   ChevronDown,
   ChevronUp,
   CircleSlash,
+  Gavel,
   Crosshair,
   HandCoins,
+  Plus,
   Rocket,
   ShieldCheck,
   TrendingDown,
   TrendingUpDown,
   Undo2,
-  UserPlus,
   X,
 } from "lucide-react";
 import type { Doc, Id } from "@infinidata/dataModel";
@@ -116,8 +117,8 @@ const PEEK_BOTTOM_PADDING = "calc(var(--mantine-radius-xl) + 6px)";
 
 // Mobile replacement for the desktop NominationPanel card (hidden below the
 // "sm" breakpoint via visibleFrom="sm" on that component - see
-// DraftTopBar.tsx). A gavel FAB sits over the center of the bottom nav bar
-// and drives a single bottom Drawer that's shared by both the search/
+// DraftTopBar.tsx). A floating button above the bottom nav's right end
+// drives a single bottom Drawer that's shared by both the search/
 // nominate form and the bid/assign controls, swapping bodies depending on
 // `mode`. The Drawer can be minimized without losing the in-progress
 // nomination/search - while minimized, a small floating "peek" card takes
@@ -196,29 +197,31 @@ export function MobileNomination({
     ? teams.find((team) => team._id === activeNomination.nominatingTeamId)
     : undefined;
 
-  let fabIcon: ReactNode = <UserPlus size={24} />;
-  let fabLabel = "Nominate a player";
-  let fabAction = () => setMode("search");
-  if (effectiveMode === "search") {
-    fabIcon = <X size={24} />;
-    fabLabel = "Close nominate a player";
-    fabAction = () => {
-      setMode("closed");
-      setMinimized(false);
-    };
-  } else if (effectiveMode === "assign" && !minimized) {
-    fabIcon = <ChevronDown size={24} />;
-    fabLabel = "Minimize nomination";
-    fabAction = () => setMinimized(true);
-  } else if (effectiveMode === "assign" && minimized) {
-    fabIcon = <ChevronUp size={24} />;
-    fabLabel = "Resume nomination";
-    fabAction = () => setMinimized(false);
-  }
+  // The floating button only shows while the sheet is fully closed: the
+  // open sheet has its own minimize/close buttons, and a minimized sheet's
+  // peek card (which sits where the button would) reopens it on a tap.
+  const showFab = effectiveMode === "closed";
+  // Your turn to nominate, with nothing on the block (design P2a). No
+  // nomination clock exists yet (story 487), so the pill shows no time.
+  const isYourTurn =
+    nominationOrderEnabled &&
+    !hasActiveNomination &&
+    !!selfTeamId &&
+    turnTeamId === selfTeamId;
 
   return (
     <>
-      <DraftFab icon={fabIcon} label={fabLabel} onClick={fabAction} />
+      {showFab && (
+        <DraftFab
+          icon={isYourTurn ? <Gavel size={20} /> : <Plus size={24} />}
+          label="Nominate a player"
+          extended={isYourTurn ? { text: "Nominate" } : null}
+          onClick={() => {
+            setMode("search");
+            setMinimized(false);
+          }}
+        />
+      )}
 
       <BottomSheet opened={sheetOpen} onDismiss={dismiss}>
             {effectiveMode === "search" && (

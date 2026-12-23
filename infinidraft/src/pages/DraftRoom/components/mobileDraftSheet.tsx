@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from "react";
-import { ActionIcon, Box, Drawer } from "@mantine/core";
+import { Box, Drawer, UnstyledButton } from "@mantine/core";
 import { useMediaQuery } from "@mantine/hooks";
 import type { Id } from "@infinidata/dataModel";
 import {
@@ -12,8 +12,8 @@ import glass from "@shared/glass/GlassMatchupCard.module.css";
 
 // Shared chrome for the two mobile draft bottom sheets - auction's
 // MobileNomination (nominate/bid/assign) and snake/linear's
-// MobileSnakeDraft (pick a player). Both hang a FAB in BottomNav's center
-// notch and drive a single swipe-dismissable bottom Drawer from it, so the
+// MobileSnakeDraft (pick a player). Both float a button above BottomNav's
+// right end and drive a single swipe-dismissable bottom Drawer from it, so the
 // FAB geometry, drawer z-index/blur treatment, drag-to-dismiss behavior,
 // and team-chip row all live here once rather than being kept in sync by
 // hand across two ~1000-line components.
@@ -77,62 +77,96 @@ interface DraftFabProps {
   icon: ReactNode;
   label: string;
   onClick: () => void;
+  // Your turn: the button stretches into a pill that names the action
+  // ("Nominate", "Pick") and, when a pick clock is running, its time.
+  extended?: { text: string; clock?: string | null } | null;
 }
 
-// The circular action button sitting in BottomNav's center notch. Height-
-// matched to BottomNav's own pill (BOTTOM_NAV_HEIGHT) and flex-centered,
-// rather than just sharing its bottom offset, so the circle's vertical
-// center always lines up with the bar's regardless of small differences
-// between the two elements' natural heights - see BOTTOM_NAV_HEIGHT's own
-// comment.
+// Gap between the top of BottomNav and the bottom of the button.
+const DRAFT_FAB_GAP = 12;
+
+// How far the button's top sits above the screen's bottom edge (before the
+// safe area) - route.tsx's mobile bottom padding has to clear at least
+// this so the last rows of a list can scroll out from under the button.
+export const DRAFT_FAB_CLEARANCE =
+  BOTTOM_NAV_BOTTOM_OFFSET + BOTTOM_NAV_HEIGHT + DRAFT_FAB_GAP + DRAFT_FAB_SIZE;
+
+// Story 473 part 2, design P2a/P2b (floating button, picked over an action
+// bar): the pick/nominate button floats at the bottom right, just above
+// BottomNav, instead of sitting in a notch in the middle of it, so the tabs
+// stay evenly spaced. Round when there's nothing for you to do, a labeled
+// pill on your turn.
+//
+// Lines up with the bar's right edge: the bar is inset 12px and capped at
+// 480px wide (BottomNav.tsx), plus its own 4px side padding.
 //
 // Portaled straight to document.body rather than rendered inline - this is
 // a pos="fixed" element (not one of Mantine's own Portal-backed overlays
 // like Drawer/Modal, which already escape their ancestry by default), so
 // wherever its caller happens to be mounted in the tree - the auction
 // sidebar's Group column, some future wrapper, whatever - it always
-// resolves `bottom`/`left` against the viewport instead of a positioned/
-// transformed/filtered ancestor. Route.tsx's BottomNav hit exactly this
-// (a Group ancestor made it float mid-page on WebKit/iOS instead of
-// pinning to the bottom); portaling here fixes it at the source instead of
-// relying on every caller to remember not to nest it under one.
-export function DraftFab({ icon, label, onClick }: DraftFabProps) {
+// resolves `bottom`/`right` against the viewport instead of a positioned/
+// transformed/filtered ancestor (WebKit/iOS floated BottomNav mid-page
+// under a Group ancestor before).
+export function DraftFab({ icon, label, onClick, extended }: DraftFabProps) {
   return createPortal(
     <Box
       hiddenFrom="sm"
       pos="fixed"
-      left="50%"
       style={{
-        bottom: `calc(${BOTTOM_NAV_BOTTOM_OFFSET}px + env(safe-area-inset-bottom))`,
-        height: BOTTOM_NAV_HEIGHT,
-        display: "flex",
-        alignItems: "center",
-        transform: "translateX(-50%)",
+        right: "max(16px, calc((100vw - 480px) / 2 + 4px))",
+        bottom: `calc(${BOTTOM_NAV_BOTTOM_OFFSET + BOTTOM_NAV_HEIGHT + DRAFT_FAB_GAP}px + env(safe-area-inset-bottom))`,
         zIndex: 210,
       }}
     >
-      <ActionIcon
-        radius="xl"
-        size={DRAFT_FAB_SIZE}
-        color="saddlebrown"
-        variant="filled"
-        aria-label={label}
+      <UnstyledButton
+        aria-label={extended ? undefined : label}
         onClick={onClick}
         style={{
-          boxShadow: "var(--mantine-shadow-lg)",
-          border: "none",
-          // A saddlebrown gradient (lighter shade 3 to darker shade 7)
-          // instead of a flat fill, each stop still mixed with transparent
-          // at the same 65% so it stays translucent against the frosted bar
-          // underneath it (see BottomNav.tsx).
+          height: DRAFT_FAB_SIZE,
+          minWidth: DRAFT_FAB_SIZE,
+          padding: extended ? "0 20px" : 0,
+          borderRadius: 999,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 10,
+          color: "white",
+          fontFamily: '"Barlow", sans-serif',
+          fontWeight: 600,
+          fontSize: 16,
+          whiteSpace: "nowrap",
+          // A saddlebrown gradient (lighter shade 3 to darker shade 7),
+          // each stop mixed with transparent so it stays translucent over
+          // the page underneath.
           background:
-            "linear-gradient(135deg, color-mix(in srgb, var(--mantine-color-saddlebrown-3) 65%, transparent), color-mix(in srgb, var(--mantine-color-saddlebrown-7) 65%, transparent))",
+            "linear-gradient(135deg, color-mix(in srgb, var(--mantine-color-saddlebrown-3) 85%, transparent), color-mix(in srgb, var(--mantine-color-saddlebrown-7) 85%, transparent))",
           backdropFilter: "blur(16px)",
           WebkitBackdropFilter: "blur(16px)",
+          // Your turn adds a soft ring so the pill reads as the thing to do.
+          boxShadow: extended
+            ? "0 0 0 6px color-mix(in srgb, var(--mantine-color-saddlebrown-4) 22%, transparent), var(--mantine-shadow-lg)"
+            : "var(--mantine-shadow-lg)",
         }}
       >
         {icon}
-      </ActionIcon>
+        {extended && (
+          <>
+            <span>{extended.text}</span>
+            {extended.clock && (
+              <span
+                style={{
+                  fontWeight: 700,
+                  fontSize: 18,
+                  fontVariantNumeric: "tabular-nums",
+                }}
+              >
+                {extended.clock}
+              </span>
+            )}
+          </>
+        )}
+      </UnstyledButton>
     </Box>,
     document.body,
   );
@@ -170,8 +204,7 @@ export function BottomSheet({ opened, onDismiss, children }: BottomSheetProps) {
       // maxHeight below together give a tall-enough, capped sheet no matter
       // which body is showing.
       size="auto"
-      // Below BottomNav's own 200 (and the FAB's 210) - so the nav bar, and
-      // the FAB sitting in its notch, render on top of both the sheet and
+      // Below BottomNav's own 200 - so the nav bar renders on top of both the sheet and
       // its scrim instead of being covered by them, keeping in-app
       // navigation reachable while the sheet's open (the sheet's own
       // background runs behind BottomNav all the way to the screen's bottom

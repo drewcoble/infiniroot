@@ -1,7 +1,7 @@
 import { useMemo, useState, type CSSProperties } from "react";
 import { Stack, Text } from "@mantine/core";
 import { useMutation, useQuery } from "convex/react";
-import { ListChecks, X } from "lucide-react";
+import { ListChecks, Plus, X } from "lucide-react";
 import { api } from "@infinidata/api";
 import type { Doc, Id } from "@infinidata/dataModel";
 import { GlassPositionFilter } from "@shared/glass/GlassPositionFilter";
@@ -16,7 +16,11 @@ import { useDraftInjuries } from "../../../hooks/useDraftInjuries";
 import { PlayerDetailModal } from "../../../components/PlayerDetailModal";
 import { PickClockReadout } from "../../../components/PickClockReadout";
 import { AutopickControls } from "../../../components/AutopickControls";
-import { isPickOpen, usePickClockView } from "../../../hooks/usePickClock";
+import {
+  formatPickClock,
+  isPickOpen,
+  usePickClockView,
+} from "../../../hooks/usePickClock";
 import { WEEK } from "../../../constants/general";
 import { getErrorMessage } from "@shared/errors";
 import { scoringConfigFromSeason } from "@shared/relevantPlayers";
@@ -32,6 +36,8 @@ import { BottomSheet, DraftFab, TeamChipRow } from "./mobileDraftSheet";
 interface MobileSnakeDraftProps {
   seasonId: Id<"seasons">;
   teams: Doc<"seasonTeams">[];
+  // Your own team, for the floating button's "your pick" state.
+  selfTeamId?: Id<"seasonTeams"> | null;
 }
 
 // Same sort convention as SnakeDraftTab.tsx's own SortKey (the desktop
@@ -49,7 +55,7 @@ const DEFAULT_SORT_DIR: Record<SortKey, SortDir> = {
   pts: "desc",
 };
 
-// Snake/linear counterpart to MobileNomination's nominate/assign FAB - the
+// Snake/linear counterpart to MobileNomination's nominate/assign button - the
 // mobile way to actually make a pick, reachable from every Draft Room tab
 // rather than only the Draft one (SnakeDraftTab's inline table is the
 // desktop equivalent, and stays as-is). Self-contained the same way
@@ -57,7 +63,7 @@ const DEFAULT_SORT_DIR: Record<SortKey, SortDir> = {
 // thread props down from, and Convex dedupes identical query subscriptions,
 // so re-querying here costs nothing extra when the Draft tab is also
 // mounted (same reasoning DraftTab.tsx's getDraftBoard comment gives).
-export function MobileSnakeDraft({ seasonId, teams }: MobileSnakeDraftProps) {
+export function MobileSnakeDraft({ seasonId, teams, selfTeamId }: MobileSnakeDraftProps) {
   const [opened, setOpened] = useState(false);
   const [search, setSearch] = useState("");
   const [selectedPositions, setSelectedPositions] = useState<Position[]>([...POSITIONS]);
@@ -228,6 +234,14 @@ export function MobileSnakeDraft({ seasonId, teams }: MobileSnakeDraftProps) {
     return `${board.onClockRound}.${String(cell.position).padStart(2, "0")}, ${board.currentOverallPick}/${board.totalPicks}`;
   }, [board]);
 
+  // Your team is up (on the clock, or first up before the start): the
+  // floating button stretches to "Pick" plus the clock while it runs.
+  const isYourPick = !!selfTeamId && currentTeamId === selfTeamId;
+  const fabClock =
+    clockView?.kind === "running" && !clockView.waitingToStart
+      ? formatPickClock(clockView.remainingMs)
+      : null;
+
   const handleDraft = async (fpid: number) => {
     if (!effectivePickingTeamId) return;
     setActionError(null);
@@ -275,11 +289,15 @@ export function MobileSnakeDraft({ seasonId, teams }: MobileSnakeDraftProps) {
 
   return (
     <>
-      <DraftFab
-        icon={opened ? <X size={24} /> : <ListChecks size={24} />}
-        label={opened ? "Close draft a player" : "Draft a player"}
-        onClick={() => setOpened((current) => !current)}
-      />
+      {/* Hidden while the sheet is open: it has its own close button. */}
+      {!opened && (
+        <DraftFab
+          icon={isYourPick ? <ListChecks size={20} /> : <Plus size={24} />}
+          label="Draft a player"
+          extended={isYourPick ? { text: "Pick", clock: fabClock } : null}
+          onClick={() => setOpened(true)}
+        />
+      )}
 
       <BottomSheet opened={opened} onDismiss={() => setOpened(false)}>
         <Stack gap={12}>

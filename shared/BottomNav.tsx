@@ -54,13 +54,6 @@ function linkPropsFor(item: BottomNavItem) {
 // FAB's shadow/border doesn't crowd the flanking buttons.
 const FAB_GAP_WIDTH = 72;
 
-const HALF_STYLE = {
-  flex: 1,
-  minWidth: 0,
-  display: "flex",
-  alignItems: "center",
-} as const;
-
 // Mobile-only tab bar, fixed to the bottom of the viewport (hidden at the
 // "sm" breakpoint and up, where the top Tabs take over instead). Floats
 // above the bottom edge as a rounded, elevated bar rather than sitting
@@ -205,18 +198,9 @@ export function BottomNav({
             }),
       }}
     >
-      {hasFab ? (
-        <>
-          {/* Two equal halves, so the notch stays centered under the
-              fixed, screen-centered FAB even when one side has an extra
-              tab (infinidraft's five auction tabs split 3+2). */}
-          <Box style={HALF_STYLE}>{leftButtons}</Box>
-          <Box style={{ width: FAB_GAP_WIDTH, flexShrink: 0 }} />
-          <Box style={HALF_STYLE}>{rightButtons}</Box>
-        </>
-      ) : (
-        leftButtons
-      )}
+      {leftButtons}
+      {hasFab && <Box style={{ width: FAB_GAP_WIDTH, flexShrink: 0 }} />}
+      {rightButtons}
     </Box>
   );
 }
