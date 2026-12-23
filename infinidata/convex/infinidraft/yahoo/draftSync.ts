@@ -14,6 +14,7 @@ import { resolveDraftType } from "../../draftType";
 import { resolveTeamPositionInRound } from "../draft/pickOrder";
 import { countForfeitedByRound, countRealSlotsThroughRound } from "../draft/pickSlots";
 import { syncDraftStatus } from "../draft/status";
+import { reconcileKeeperSlots } from "../draft/draftOrder";
 import { syncDraftClock } from "../draft/pickClock";
 import { upsertSyncStatus } from "../draft/draftSyncShared";
 import { expandRosterSlots } from "../../lib/rosterSlots";
@@ -461,6 +462,9 @@ export const applyYahooSyncTick = internalMutation({
         if (derivedOrder.length === teams.length && changed) {
           await ctx.db.patch(args.draftId, { draftOrder: derivedOrder });
           draftOrder = derivedOrder;
+          // Keepers set before the order existed (story 473) take their
+          // pick in the round now.
+          await reconcileKeeperSlots(ctx, season, draft, derivedOrder, draft.reversalRounds ?? []);
         }
       }
     }

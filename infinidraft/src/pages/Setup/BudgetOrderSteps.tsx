@@ -13,7 +13,6 @@ import { api } from "@infinidata/api";
 import type { Id } from "@infinidata/dataModel";
 import { EditableNumberStepper } from "@shared/NumberStepper";
 import { SetupFooter, StepError } from "./SetupChrome";
-import { leagueKindOf } from "./steps";
 import { useStepSave, type StepProps } from "./stepSave";
 import { useSaveSeasonFields } from "./useSetupLeague";
 
@@ -109,10 +108,7 @@ export function OrderStep({ league, header, onBack, onNext }: StepProps) {
     ? nominationConfig !== undefined
     : draftOrderConfig !== undefined;
 
-  // A snake or linear keeper places each keeper in a pick of the draft
-  // order, so a keeper league sets the order now instead of waiting.
-  const mustSet = !isAuction && leagueKindOf(league.season) === "keeper";
-  const canWait = !!league.provider && !mustSet;
+  const canWait = !!league.provider;
   const [mode, setMode] = useState<OrderMode>(canWait ? "wait" : "set");
   const [order, setOrder] = useState<Id<"seasonTeams">[]>(() =>
     league.teams.map((team) => team._id),
@@ -149,9 +145,7 @@ export function OrderStep({ league, header, onBack, onNext }: StepProps) {
   };
 
   const title = isAuction ? "Nomination order" : "Draft order";
-  const subtitle = mustSet
-    ? "Keepers take a pick in the draft order, so set it now."
-    : league.provider
+  const subtitle = league.provider
     ? `Set it now, or we'll pull it in when your lobby opens. ${league.provider} usually shares it 15 to 30 minutes before the draft.`
     : undefined;
 

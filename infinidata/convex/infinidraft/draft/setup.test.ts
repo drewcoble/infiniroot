@@ -271,3 +271,64 @@ describe("keeper rule builder", () => {
     expect(season?.keeperRules?.trackConsecutiveYears).toBe(false);
   });
 });
+
+describe("snake keepers before the draft order", () => {
+  it("keeps a player in a round with no order, then places them when the order is set", async () => {
+    const s = await setup();
+    await s.t.run(async (ctx) => {
+      await ctx.db.patch(s.seasonId, {
+        draftType: "snake",
+        useKeepers: true,
+        rosterSlots: { ...ROSTER, RB: 3 },
+      });
+      for (const fpid of [10, 11]) {
+        await ctx.db.insert("players", {
+          fpid,
+          name: `Player ${fpid}`,
+          position: "RB",
+          team: "KC",
+          updatedAt: 0,
+        });
+      }
+    });
+    const team = s.current[1]!;
+    const first = await s.owner.mutation(api.infinidraft.draft.picks.addKeeper, {
+      seasonId: s.seasonId,
+      teamId: team,
+      fpid: 10,
+      round: 3,
+    });
+    // Same team, same round: moves one round earlier (the default).
+    const second = await s.owner.mutation(api.infinidraft.draft.picks.addKeeper, {
+      seasonId: s.seasonId,
+      teamId: team,
+      fpid: 11,
+      round: 3,
+    });
+    let picks = await s.t.run(async (ctx) =>
+      Promise.all([ctx.db.get(first), ctx.db.get(second)]),
+    );
+    expect(picks.map((p) => p?.round)).toEqual([3, 2]);
+    expect(picks.map((p) => p?.pickInRound)).toEqual([undefined, undefined]);
+
+    await s.owner.mutation(api.infinidraft.draft.draftOrder.setDraftOrder, {
+      seasonId: s.seasonId,
+      teamIds: s.current,
+    });
+    picks = await s.t.run(async (ctx) =>
+      Promise.all([ctx.db.get(first), ctx.db.get(second)]),
+    );
+    // Team 2 of 3 in a snake: round 3 pick 2, round 2 pick 2.
+    expect(picks.map((p) => p?.pickInRound)).toEqual([2, 2]);
+    expect(picks.map((p) => p?.overallPick)).toEqual([8, 5]);
+
+    await s.owner.mutation(api.infinidraft.draft.draftOrder.clearDraftOrder, {
+      seasonId: s.seasonId,
+    });
+    picks = await s.t.run(async (ctx) =>
+      Promise.all([ctx.db.get(first), ctx.db.get(second)]),
+    );
+    expect(picks.map((p) => p?.round)).toEqual([3, 2]);
+    expect(picks.map((p) => p?.pickInRound)).toEqual([undefined, undefined]);
+  });
+});

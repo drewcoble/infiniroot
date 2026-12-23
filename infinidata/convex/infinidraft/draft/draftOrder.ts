@@ -104,7 +104,7 @@ export const setReversalRounds = mutation({
 // *new* same-round collision between two teams - only a same-team,
 // same-round collision could do that, and that's determined by `round`
 // itself, which this leaves untouched.
-async function reconcileKeeperSlots(
+export async function reconcileKeeperSlots(
   ctx: MutationCtx,
   season: Doc<"seasons">,
   draft: Doc<"drafts">,
@@ -265,6 +265,19 @@ export const clearDraftOrder = mutation({
   handler: async (ctx, args) => {
     const { draft } = await requireDraftNotStarted(ctx, args.seasonId);
     await ctx.db.patch(draft._id, { draftOrder: undefined });
+    // Keepers keep their round; their pick within it waits for the next
+    // order (reconcileKeeperSlots), rather than pointing at a stale slot.
+    const keepers = (
+      await ctx.db
+        .query("draftPicks")
+        .withIndex("by_draft_sequence", (q) => q.eq("draftId", draft._id))
+        .collect()
+    ).filter((p) => p.isKeeper && p.round !== undefined);
+    for (const keeper of keepers) {
+      if (keeper.pickInRound !== undefined || keeper.overallPick !== undefined) {
+        await ctx.db.patch(keeper._id, { pickInRound: undefined, overallPick: undefined });
+      }
+    }
     const existingTurn = await ctx.db
       .query("draftNominationTurns")
       .withIndex("by_draft", (q) => q.eq("draftId", draft._id))

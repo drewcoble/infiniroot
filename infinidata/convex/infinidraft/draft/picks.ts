@@ -510,9 +510,45 @@ export const addKeeper = mutation({
       }
       price = args.price;
     } else {
-      if (!draft.draftOrder || draft.draftOrder.length === 0) {
-        throw new Error("Set the draft order before adding a keeper.");
+      if (args.round === undefined) {
+        throw new Error("A round is required for this keeper.");
       }
+    }
+
+    if (draftType !== "auction" && (!draft.draftOrder || draft.draftOrder.length === 0)) {
+      // No draft order yet (story 473: keepers can be set before the order
+      // is, which a platform league often only shares when its lobby
+      // opens). The keeper takes its round now; its pick within the round
+      // is filled in when the order is set (draftOrder.ts's
+      // reconcileKeeperSlots). Only this team's own keepers can collide
+      // without an order, so the round conflict is resolved among them.
+      const teamRounds = new Set(
+        (
+          await ctx.db
+            .query("draftPicks")
+            .withIndex("by_draft_sequence", (q) => q.eq("draftId", draft._id))
+            .collect()
+        )
+          .filter((p) => p.teamId === args.teamId && p.round !== undefined)
+          .map((p) => p.round!),
+      );
+      const maxRound = expandRosterSlots(season.rosterSlots).length;
+      const step =
+        (season.keeperRules?.roundConflictResolution ?? "earlier") === "earlier" ? -1 : 1;
+      let openRound: number | undefined;
+      for (let r = args.round!; r >= 1 && r <= maxRound; r += step) {
+        if (!teamRounds.has(r)) {
+          openRound = r;
+          break;
+        }
+      }
+      if (openRound === undefined) {
+        throw new Error(
+          "This team has no open round near the requested one - remove or move another keeper first.",
+        );
+      }
+      round = openRound;
+    } else if (draftType !== "auction" && draft.draftOrder) {
       if (args.round === undefined) {
         throw new Error("A round is required for this keeper.");
       }
