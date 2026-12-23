@@ -49,7 +49,8 @@ import {
 const FAST_INTERVAL_MS = 3_000;
 const SLOW_INTERVAL_MS = 60_000;
 // How far ahead of Sleeper's scheduled start_time to auto-start the in-app
-// draft, so the host doesn't have to remember to click "Start Draft".
+// draft, so it starts with the platform's draft rather than waiting for
+// the first synced pick.
 const AUTO_START_WINDOW_MS = 10 * 60 * 1000;
 // After this many consecutive failed polls, auto-disable rather than retry
 // forever silently - see recordSyncError.

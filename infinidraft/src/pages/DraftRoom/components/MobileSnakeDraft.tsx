@@ -212,7 +212,8 @@ export function MobileSnakeDraft({ seasonId, teams }: MobileSnakeDraftProps) {
     blendedAdpByFpid,
   ]);
 
-  const currentTeamId = board?.onClockTeamId ?? null;
+  // Before the start, the team that's up first (story 490).
+  const currentTeamId = board?.onClockTeamId ?? board?.upNextTeamId ?? null;
   const effectivePickingTeamId =
     pickingTeamId ?? currentTeamId ?? orderedTeams[0]?._id ?? null;
 

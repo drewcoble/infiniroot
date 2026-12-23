@@ -153,6 +153,16 @@ const pick = (s: Setup, fpid: number, team: number) =>
     teamId: s.teams[team]!,
   });
 
+// Starts the draft through its set start time (story 490): set it a second
+// out, then let the scheduled start run.
+async function startDraft(s: Setup) {
+  await s.owner.mutation(api.infinidraft.draft.lifecycle.setDraftStartTime, {
+    seasonId: s.seasonId,
+    startAt: Date.now() + 1_000,
+  });
+  await advance(s, 1_000);
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(est(15, 19, 0));
@@ -166,9 +176,7 @@ describe("normal clock", () => {
   it("starts when the draft starts and expires on the server", async () => {
     const s = await setup(NORMAL);
     expect(await clockRow(s)).toBeNull();
-    await s.owner.mutation(api.infinidraft.draft.lifecycle.startDraft, {
-      seasonId: s.seasonId,
-    });
+    await startDraft(s);
     const clock = (await clockRow(s))!;
     // convex-test ticks fake time by a millisecond per call, so take the
     // start from the row and only check it's "now".
@@ -194,9 +202,7 @@ describe("normal clock", () => {
 
   it("restarts for the next slot on a pick, and the old timer never fires", async () => {
     const s = await setup(NORMAL);
-    await s.owner.mutation(api.infinidraft.draft.lifecycle.startDraft, {
-      seasonId: s.seasonId,
-    });
+    await startDraft(s);
     const first = (await clockRow(s))!;
     await advance(s, 60_000);
     await pick(s, 1, 0);
@@ -227,9 +233,7 @@ describe("normal clock", () => {
 
   it("holds the next pick until its clock starts, 5 seconds later", async () => {
     const s = await setup(NORMAL);
-    await s.owner.mutation(api.infinidraft.draft.lifecycle.startDraft, {
-      seasonId: s.seasonId,
-    });
+    await startDraft(s);
     await pick(s, 1, 0);
     await expect(pick(s, 2, 1)).rejects.toThrow(/opens in a few seconds/);
     await advance(s, 5_010);
@@ -239,18 +243,14 @@ describe("normal clock", () => {
 
   it("doesn't hold picks when the clock is off", async () => {
     const s = await setup(null);
-    await s.owner.mutation(api.infinidraft.draft.lifecycle.startDraft, {
-      seasonId: s.seasonId,
-    });
+    await startDraft(s);
     await pick(s, 1, 0);
     await pick(s, 2, 1);
   });
 
   it("gives the restored slot a fresh clock after an undo", async () => {
     const s = await setup(NORMAL);
-    await s.owner.mutation(api.infinidraft.draft.lifecycle.startDraft, {
-      seasonId: s.seasonId,
-    });
+    await startDraft(s);
     await pick(s, 1, 0);
     await advance(s, 80_000);
     await s.owner.mutation(api.infinidraft.draft.picks.undoLastPick, {
@@ -266,9 +266,7 @@ describe("normal clock", () => {
 
   it("starts the next pick fresh after time ran out", async () => {
     const s = await setup(NORMAL);
-    await s.owner.mutation(api.infinidraft.draft.lifecycle.startDraft, {
-      seasonId: s.seasonId,
-    });
+    await startDraft(s);
     await advance(s, 90_000);
     expect((await clockRow(s))!.state.status).toBe("expired");
     await pick(s, 1, 0);
@@ -280,9 +278,7 @@ describe("normal clock", () => {
 
   it("stops when the last pick completes the draft", async () => {
     const s = await setup(NORMAL);
-    await s.owner.mutation(api.infinidraft.draft.lifecycle.startDraft, {
-      seasonId: s.seasonId,
-    });
+    await startDraft(s);
     // Snake: 1, 2, 3, then 3, 2, 1.
     const order = [0, 1, 2, 2, 1, 0];
     for (let i = 0; i < 6; i++) {
@@ -293,12 +289,12 @@ describe("normal clock", () => {
     expect(await pendingJobs(s)).toHaveLength(0);
   });
 
-  it("stops when the draft goes back to pre-draft", async () => {
+  it("stops when the draft goes back to not started", async () => {
     const s = await setup(NORMAL);
-    await s.owner.mutation(api.infinidraft.draft.lifecycle.startDraft, {
-      seasonId: s.seasonId,
-    });
-    await s.owner.mutation(api.infinidraft.draft.lifecycle.reopenPreDraft, {
+    await pick(s, 1, 0);
+    expect(await clockRow(s)).not.toBeNull();
+    // Undoing the pick that started the draft puts it back to not started.
+    await s.owner.mutation(api.infinidraft.draft.picks.undoLastPick, {
       seasonId: s.seasonId,
     });
     expect(await clockRow(s)).toBeNull();
@@ -310,9 +306,7 @@ describe("clock off", () => {
   it("never creates a clock or a scheduled job", async () => {
     for (const settings of [null, { ...NORMAL, enabled: false }]) {
       const s = await setup(settings);
-      await s.owner.mutation(api.infinidraft.draft.lifecycle.startDraft, {
-        seasonId: s.seasonId,
-      });
+      await startDraft(s);
       await pick(s, 1, 0);
       expect(await clockRow(s)).toBeNull();
       expect(await pendingJobs(s)).toHaveLength(0);
@@ -321,18 +315,22 @@ describe("clock off", () => {
 
   it("doesn't run for a draft mirrored live from Sleeper", async () => {
     const s = await setup(NORMAL, { sleeperSyncEnabled: true });
-    await s.owner.mutation(api.infinidraft.draft.lifecycle.startDraft, {
-      seasonId: s.seasonId,
-    });
+    // A synced draft starts from the platform, not a set time (story 490).
+    await s.t.mutation(
+      internal.infinidraft.draft.lifecycle.startDraftForSyncInternal,
+      { draftId: s.draftId },
+    );
     expect(await clockRow(s)).toBeNull();
     expect(await pendingJobs(s)).toHaveLength(0);
   });
 
   it("starts when the commissioner turns live sync off mid-draft", async () => {
     const s = await setup(NORMAL, { sleeperSyncEnabled: true });
-    await s.owner.mutation(api.infinidraft.draft.lifecycle.startDraft, {
-      seasonId: s.seasonId,
-    });
+    // A synced draft starts from the platform, not a set time (story 490).
+    await s.t.mutation(
+      internal.infinidraft.draft.lifecycle.startDraftForSyncInternal,
+      { draftId: s.draftId },
+    );
     await s.owner.mutation(api.sleeper.draftSync.disableLiveSync, {
       seasonId: s.seasonId,
     });
@@ -344,9 +342,7 @@ describe("clock off", () => {
 
   it("clears itself if live sync was switched on while it ran", async () => {
     const s = await setup(NORMAL);
-    await s.owner.mutation(api.infinidraft.draft.lifecycle.startDraft, {
-      seasonId: s.seasonId,
-    });
+    await startDraft(s);
     await s.t.run(async (ctx) => {
       await ctx.db.patch(s.draftId, { yahooSyncEnabled: true });
     });
@@ -358,9 +354,7 @@ describe("clock off", () => {
 describe("commissioner pause", () => {
   it("freezes the clock, cancels the timer and resumes with the time left", async () => {
     const s = await setup(NORMAL);
-    await s.owner.mutation(api.infinidraft.draft.lifecycle.startDraft, {
-      seasonId: s.seasonId,
-    });
+    await startDraft(s);
     await advance(s, 30_000);
     await s.owner.mutation(api.infinidraft.draft.pickClock.pausePickClock, {
       seasonId: s.seasonId,
@@ -394,9 +388,7 @@ describe("commissioner pause", () => {
 
   it("keeps the draft paused when the host enters a pick during the pause", async () => {
     const s = await setup(NORMAL);
-    await s.owner.mutation(api.infinidraft.draft.lifecycle.startDraft, {
-      seasonId: s.seasonId,
-    });
+    await startDraft(s);
     await s.owner.mutation(api.infinidraft.draft.pickClock.pausePickClock, {
       seasonId: s.seasonId,
     });
@@ -410,9 +402,7 @@ describe("commissioner pause", () => {
 
   it("can't pause a clock that isn't running", async () => {
     const s = await setup(null);
-    await s.owner.mutation(api.infinidraft.draft.lifecycle.startDraft, {
-      seasonId: s.seasonId,
-    });
+    await startDraft(s);
     await expect(
       s.owner.mutation(api.infinidraft.draft.pickClock.pausePickClock, {
         seasonId: s.seasonId,
@@ -423,15 +413,14 @@ describe("commissioner pause", () => {
 
 describe("slow draft overnight pause", () => {
   it("runs, pauses at 10 PM ET, resumes at 8 AM and expires on time", async () => {
-    vi.setSystemTime(est(15, 21, 30));
+    // A second early: startDraft sets the start a second out.
+    vi.setSystemTime(est(15, 21, 30) - 1_000);
     const s = await setup({
       ...NORMAL,
       pickSeconds: 8 * 60 * 60,
       overnightPause: true,
     });
-    await s.owner.mutation(api.infinidraft.draft.lifecycle.startDraft, {
-      seasonId: s.seasonId,
-    });
+    await startDraft(s);
     expect((await clockRow(s))!.nextTransitionAt).toBe(est(15, 22, 0));
 
     await advance(s, 30 * 60_000);
@@ -467,9 +456,7 @@ describe("slow draft overnight pause", () => {
       pickSeconds: 12 * 60 * 60,
       overnightPause: true,
     });
-    await s.owner.mutation(api.infinidraft.draft.lifecycle.startDraft, {
-      seasonId: s.seasonId,
-    });
+    await startDraft(s);
     await advance(s, 2 * HOUR);
     await pick(s, 1, 0);
     expect((await clockRow(s))!).toMatchObject({
@@ -509,9 +496,7 @@ describe("settings", () => {
       pauseStartMinute: 23 * 60,
       pauseEndMinute: 7 * 60,
     });
-    await s.owner.mutation(api.infinidraft.draft.lifecycle.startDraft, {
-      seasonId: s.seasonId,
-    });
+    await startDraft(s);
     const after = await s.owner.query(
       api.infinidraft.draft.pickClock.getPickClock,
       { seasonId: s.seasonId },
@@ -557,9 +542,7 @@ describe("changing settings mid-draft", () => {
 
   it("counts time already used against a longer clock", async () => {
     const s = await setup({ ...NORMAL, pickSeconds: 120 });
-    await s.owner.mutation(api.infinidraft.draft.lifecycle.startDraft, {
-      seasonId: s.seasonId,
-    });
+    await startDraft(s);
     await advance(s, 30_000);
     await set(s, { ...NORMAL, pickSeconds: 300 });
     const clock = (await clockRow(s))!;
@@ -572,9 +555,7 @@ describe("changing settings mid-draft", () => {
 
   it("runs out right away when the used time is past a shorter clock", async () => {
     const s = await setup({ ...NORMAL, pickSeconds: 300 });
-    await s.owner.mutation(api.infinidraft.draft.lifecycle.startDraft, {
-      seasonId: s.seasonId,
-    });
+    await startDraft(s);
     await advance(s, 120_000);
     await set(s, { ...NORMAL, pickSeconds: 60 });
     await advance(s, 10);
@@ -583,9 +564,7 @@ describe("changing settings mid-draft", () => {
 
   it("still runs the expiry hook when a save lands after time ran out", async () => {
     const s = await setup(NORMAL);
-    await s.owner.mutation(api.infinidraft.draft.lifecycle.startDraft, {
-      seasonId: s.seasonId,
-    });
+    await startDraft(s);
     // This fixture has no ranked players, so autopick has nothing to draft
     // and says so; the hook still puts the team on autopick.
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -604,9 +583,7 @@ describe("changing settings mid-draft", () => {
 
   it("clears the clock when it's turned off and starts one when it's turned on", async () => {
     const s = await setup(NORMAL);
-    await s.owner.mutation(api.infinidraft.draft.lifecycle.startDraft, {
-      seasonId: s.seasonId,
-    });
+    await startDraft(s);
     await set(s, { ...NORMAL, enabled: false });
     expect(await clockRow(s)).toBeNull();
     expect(await pendingJobs(s)).toHaveLength(0);
@@ -626,9 +603,7 @@ describe("changing settings mid-draft", () => {
     vi.setSystemTime(est(15, 21, 30));
     const slow = { ...NORMAL, pickSeconds: 8 * 60 * 60, overnightPause: true };
     const s = await setup(slow);
-    await s.owner.mutation(api.infinidraft.draft.lifecycle.startDraft, {
-      seasonId: s.seasonId,
-    });
+    await startDraft(s);
     // Moving the pause start to 9 PM puts the clock in the window now.
     await set(s, { ...slow, pauseStartMinute: 21 * 60 });
     expect((await clockRow(s))!.state).toMatchObject({

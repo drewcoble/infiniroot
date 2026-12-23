@@ -62,6 +62,9 @@ export interface SeasonWithLeagueName extends Doc<"seasons"> {
   // league grid (src/routes/index.tsx), which needs every league to render
   // even if one row is in a bad state.
   draftStatus: "pre_draft" | "in_progress" | "complete";
+  // The real draft's set start time, if any (story 490, see
+  // convex/infinidraft/draft/lifecycle.ts's setDraftStartTime).
+  draftScheduledStartAt?: number;
   // Live-sync-from-Sleeper fields, joined from the same real draft doc (see
   // schema.ts's drafts.sleeper* fields and convex/sleeper/draftSync.ts) -
   // lets SeasonSettingsTab and the Draft Room read sync state off the same
@@ -199,6 +202,9 @@ export const listLinkedSeasons = query({
           ...season,
           name: league.name,
           draftStatus: draft?.status ?? "pre_draft",
+          ...(draft?.scheduledStartAt !== undefined
+            ? { draftScheduledStartAt: draft.scheduledStartAt }
+            : {}),
           ...(draft?.sleeperDraftId !== undefined
             ? { sleeperDraftId: draft.sleeperDraftId }
             : {}),
@@ -233,6 +239,9 @@ async function seasonWithLeagueName(
     ...season,
     name: league.name,
     draftStatus: draft?.status ?? "pre_draft",
+    ...(draft?.scheduledStartAt !== undefined
+      ? { draftScheduledStartAt: draft.scheduledStartAt }
+      : {}),
     ...(draft?.sleeperDraftId !== undefined
       ? { sleeperDraftId: draft.sleeperDraftId }
       : {}),
@@ -389,6 +398,9 @@ export const getSeasonPublic = query({
       ...season,
       name: league.name,
       draftStatus: draft?.status ?? "pre_draft",
+      ...(draft?.scheduledStartAt !== undefined
+        ? { draftScheduledStartAt: draft.scheduledStartAt }
+        : {}),
       ...(draft?.sleeperDraftId !== undefined
         ? { sleeperDraftId: draft.sleeperDraftId }
         : {}),
@@ -596,7 +608,7 @@ export const updateSeason = mutation({
           JSON.stringify(season.superflexPositions);
       if (!configUnchanged) {
         throw new Error(
-          "This draft has already started - reopen pre-draft to change league settings.",
+          "This draft has already started, so league settings are locked.",
         );
       }
     }

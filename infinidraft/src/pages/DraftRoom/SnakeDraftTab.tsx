@@ -7,6 +7,7 @@ import { PlayerDetailModal } from "../../components/PlayerDetailModal";
 import { PickClockReadout } from "../../components/PickClockReadout";
 import { AutopickControls } from "../../components/AutopickControls";
 import { isPickOpen, usePickClockView } from "../../hooks/usePickClock";
+import { DraftStartBanner } from "../../components/DraftStartBanner";
 import { getErrorMessage } from "@shared/errors";
 import { GlassPositionFilter } from "@shared/glass/GlassPositionFilter";
 import { GlassSearch } from "@shared/glass/GlassSearch";
@@ -306,7 +307,9 @@ export function SnakeDraftTab({ seasonId, teams }: SnakeDraftTabProps) {
       )
     : [...POSITIONS];
 
-  const currentTeamId = board?.onClockTeamId ?? null;
+  // Before the start, the team that's up first (story 490: the first pick
+  // starts the draft).
+  const currentTeamId = board?.onClockTeamId ?? board?.upNextTeamId ?? null;
   const effectivePickingTeamId =
     pickingTeamId ?? currentTeamId ?? orderedTeams[0]?._id ?? null;
 
@@ -350,6 +353,9 @@ export function SnakeDraftTab({ seasonId, teams }: SnakeDraftTabProps) {
 
   return (
     <Stack gap="md" py="sm">
+      {settings?.draftStatus === "pre_draft" && (
+        <DraftStartBanner scheduledStartAt={settings.draftScheduledStartAt} />
+      )}
       {settings?.draftStatus === "pre_draft" &&
         settings.sleeperDraftScheduledAt !== undefined && (
           <Text size="sm">
@@ -387,7 +393,7 @@ export function SnakeDraftTab({ seasonId, teams }: SnakeDraftTabProps) {
         >
           <div style={{ minWidth: 0 }}>
             <span className={glass.sectionLabel}>
-              {board?.draftStarted ? "On the clock" : "Draft not started"}
+              {board?.draftStarted ? "On the clock" : "Up first"}
             </span>
             <div className={glass.expandedName}>
               {currentTeamId ? (teamNameById.get(currentTeamId) ?? "—") : "—"}

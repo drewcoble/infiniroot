@@ -344,6 +344,11 @@ export const getSnakeBoardPublic = query({
     }
 
     let onClockTeamId: Id<"seasonTeams"> | null = null;
+    // The team holding the next open slot whether or not the draft has
+    // started - before the start, the team that's up first (story 490: the
+    // first real pick starts the draft, so the draft room needs to know
+    // who makes it). onClockTeamId stays null until the start.
+    let upNextTeamId: Id<"seasonTeams"> | null = null;
 
     const rounds = Array.from({ length: totalRounds }, (_, i) => i + 1).map(
       (round) => {
@@ -381,18 +386,19 @@ export const getSnakeBoardPublic = query({
             override.currentTeamId !== null &&
             override.currentTeamId !== originalTeamId;
           const pick = pickByPositionKey.get(slotKey(round, position));
-          const isOnClock =
+          const isNextSlot =
             !isForfeited &&
             !pick &&
             onClock !== null &&
             onClock.round === round &&
-            onClock.position === position &&
-            // No team is "on the clock" until the host actually starts the
-            // draft (or a live draft integration flips it) - onClock itself
-            // stays meaningful pre-draft (see the comment above), but the
-            // TEAM assignment shouldn't display until then, and reverting to
-            // pre-draft (reopenPreDraft) should immediately clear it too.
-            draft.startedAt !== undefined;
+            onClock.position === position;
+          if (isNextSlot) upNextTeamId = currentTeamId;
+          // No team is "on the clock" until the draft starts (its set time,
+          // its first real pick, or a live draft integration) - onClock
+          // itself stays meaningful pre-draft (see the comment above), and
+          // upNextTeamId carries the team, but the on-the-clock glow waits
+          // for the start, and clears if the start is taken back.
+          const isOnClock = isNextSlot && draft.startedAt !== undefined;
           if (isOnClock) onClockTeamId = currentTeamId;
 
           return {
@@ -444,6 +450,7 @@ export const getSnakeBoardPublic = query({
       rounds,
       onClockRound: onClock?.round ?? null,
       onClockTeamId,
+      upNextTeamId,
       onClockTeamName: onClockTeamId
         ? (teamById.get(onClockTeamId)?.name ?? "")
         : null,

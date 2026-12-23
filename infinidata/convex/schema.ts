@@ -1048,14 +1048,30 @@ export default defineSchema({
       v.literal("in_progress"),
       v.literal("complete"),
     ),
-    // Set once, explicitly, by convex/infinidraft/draft/lifecycle.ts's startDraft (and
-    // cleared by its reopenPreDraft) - the actual "has this draft been
-    // deliberately started" flag. `status` above is still derived (see
+    // When the draft started (story 490: its set start time, its first
+    // non-keeper pick, or a live-synced platform's start - see
+    // convex/infinidraft/draft/lifecycle.ts). `status` above is still derived (see
     // convex/infinidraft/draft/status.ts's syncDraftStatus) but now as a function of
     // this field plus roster fullness, NOT of raw pick count - a keeper
     // added before the draft starts must not flip status away from
     // "pre_draft", since keepers are just draftPicks rows with isKeeper: true.
     startedAt: v.optional(v.number()),
+    // What started it. A "first_pick" start goes back to not started if
+    // that pick is taken back with no other real pick left (see
+    // lifecycle.ts's revertFirstPickStartIfEmpty).
+    startedBy: v.optional(
+      v.union(
+        v.literal("scheduled"),
+        v.literal("first_pick"),
+        v.literal("platform"),
+      ),
+    ),
+    // The draft's set start time (setup or Options), and the scheduled job
+    // that starts it then - see lifecycle.ts's setDraftStartTime. Absent
+    // means no set time: the first non-keeper pick starts it. Kept after
+    // the start as the record of the planned time; the job id is cleared.
+    scheduledStartAt: v.optional(v.number()),
+    scheduledStartJobId: v.optional(v.id("_scheduled_functions")),
     // How this draft's picks got into the database when they weren't run
     // through this app's own live auction - absent means a real in-app
     // draft (or a season with no history at all yet). Set by
