@@ -606,6 +606,33 @@ describe("snake keepers before the draft order: moves, forfeits, late order", ()
         .collect(),
     );
     expect(slots.map((row) => [row.round, row.currentTeamId])).toEqual([[2, t1]]);
+
+    // Same with no order set.
+    await s.owner.mutation(api.infinidraft.draft.draftOrder.clearDraftOrder, {
+      seasonId: s.seasonId,
+    });
+    await expect(
+      s.owner.mutation(api.infinidraft.draft.pickSlots.restorePickSlot, {
+        seasonId: s.seasonId,
+        round: 2,
+        originalTeamId: t0,
+      }),
+    ).rejects.toThrow(/only 1 pick/);
+    // A team in a pick trade can't be deleted until the trade is undone.
+    await s.t.run((ctx) =>
+      ctx.db.insert("draftPickSlots", {
+        draftId: s.draftId,
+        round: 4,
+        originalTeamId: s.current[2]!,
+        currentTeamId: t1,
+        updatedAt: 0,
+      }),
+    );
+    await expect(
+      s.owner.mutation(api.infinidraft.draft.teams.removeSeasonTeam, {
+        teamId: s.current[2]!,
+      }),
+    ).rejects.toThrow(/traded draft picks/);
   });
 
   it("lets the order be set or fixed after the start until a real pick", async () => {

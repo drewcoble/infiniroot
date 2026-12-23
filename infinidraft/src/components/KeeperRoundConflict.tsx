@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ConvexError } from "convex/values";
 import { Button, Group, Modal, Stack, Text } from "@mantine/core";
 
@@ -50,9 +50,28 @@ export function useKeeperRoundConflict(preferred: "earlier" | "later" = "earlier
   // One question at a time: a second one (a quick add while the first is
   // open) waits its turn instead of replacing it.
   const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const mounted = useRef(true);
+  const openResolve = useRef<((round: number | null) => void) | null>(null);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      // Leaving the screen cancels the open question and any waiting ones.
+      mounted.current = false;
+      openResolve.current?.(null);
+      openResolve.current = null;
+    };
+  }, []);
   const choose = useCallback((taken: KeeperRoundTaken, details: KeeperRoundAskDetails) => {
     const next = queue.current.then(
-      () => new Promise<number | null>((resolve) => setAsk({ ...details, taken, resolve })),
+      () =>
+        new Promise<number | null>((resolve) => {
+          if (!mounted.current) {
+            resolve(null);
+            return;
+          }
+          openResolve.current = resolve;
+          setAsk({ ...details, taken, resolve });
+        }),
     );
     queue.current = next;
     return next;
@@ -60,6 +79,7 @@ export function useKeeperRoundConflict(preferred: "earlier" | "later" = "earlier
 
   const close = (round: number | null) => {
     ask?.resolve(round);
+    openResolve.current = null;
     setAsk(null);
   };
 
@@ -72,16 +92,20 @@ export function useKeeperRoundConflict(preferred: "earlier" | "later" = "earlier
       round: number,
       details: KeeperRoundAskDetails,
     ): Promise<number | null> => {
-      try {
-        await attempt(round);
-        return round;
-      } catch (err) {
-        const taken = keeperRoundTakenFrom(err);
-        if (!taken) throw err;
-        const chosen = await choose(taken, details);
-        if (chosen === null) return null;
-        await attempt(chosen);
-        return chosen;
+      let next = round;
+      // The round picked can fill up while a question waits its turn; then
+      // it asks again with fresh choices. A few rounds at most.
+      for (let tries = 0; ; tries++) {
+        try {
+          await attempt(next);
+          return next;
+        } catch (err) {
+          const taken = keeperRoundTakenFrom(err);
+          if (!taken || tries >= 3) throw err;
+          const chosen = await choose(taken, details);
+          if (chosen === null) return null;
+          next = chosen;
+        }
       }
     },
     [choose],

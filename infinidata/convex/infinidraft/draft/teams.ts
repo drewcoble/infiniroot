@@ -203,6 +203,23 @@ export const removeSeasonTeam = mutation({
       );
     }
 
+    // A pick traded to or from this team would leave its keepers' picks
+    // unaccounted for, so those trades are undone first. Its own forfeited
+    // picks go with it.
+    const slotRows = await ctx.db
+      .query("draftPickSlots")
+      .withIndex("by_draft_round", (q) => q.eq("draftId", draft._id))
+      .collect();
+    const touching = slotRows.filter(
+      (row) => row.originalTeamId === args.teamId || row.currentTeamId === args.teamId,
+    );
+    if (touching.some((row) => row.currentTeamId !== null)) {
+      throw new Error(
+        "This team has traded draft picks - undo those trades before deleting the team.",
+      );
+    }
+    for (const row of touching) await ctx.db.delete(row._id);
+
     await deleteTeamRosterData(ctx, args.teamId);
     await ctx.db.delete(args.teamId);
 

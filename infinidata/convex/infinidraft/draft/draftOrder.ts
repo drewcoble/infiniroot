@@ -6,11 +6,11 @@ import {
   requireDraftNotStarted,
   requireRealDraft,
 } from "../../lib/access";
-import { resolveTeamPositionInRound } from "./pickOrder";
 import {
   countForfeitedByRound,
   countRealSlotsThroughRound,
   loadSlotOverrides,
+  teamPickCountInRound,
   teamPositionsInRound,
 } from "./pickSlots";
 import { resolveDraftType } from "../../draftType";
@@ -168,22 +168,18 @@ export async function reconcileKeeperSlots(
     const taken = takenIn(round);
     for (const pick of group) {
       if (assigned.has(pick._id)) continue;
-      // More keepers than picks shouldn't happen (trades and forfeits that
-      // would cause it are refused - assertKeepersFitPicks); if it does,
-      // the team's usual spot when free, otherwise the keeper is left as is.
-      const usual = resolveTeamPositionInRound(
-        draftOrder,
-        draftType,
-        reversalRounds,
-        round,
-        pick.teamId,
-      );
-      const position =
-        owned.find((pos) => !taken.has(pos)) ??
-        (usual !== null && !taken.has(usual) ? usual : undefined);
+      const position = owned.find((pos) => !taken.has(pos));
       if (position === undefined) continue;
       taken.add(position);
       assigned.set(pick._id, position);
+    }
+  }
+  // More keepers than picks shouldn't happen (trades and forfeits that
+  // would cause it are refused - assertKeepersFitPicks). If it does, the
+  // extra keeper keeps its round but no pick in it, rather than sharing one.
+  for (const pick of roundBasedKeepers) {
+    if (!assigned.has(pick._id) && pick.pickInRound !== undefined) {
+      await ctx.db.patch(pick._id, { pickInRound: undefined, overallPick: undefined });
     }
   }
   for (const pick of roundBasedKeepers) {
@@ -207,8 +203,7 @@ export async function assertKeepersFitPicks(
   round: number,
 ): Promise<void> {
   const draftType = resolveDraftType(season, draft);
-  const order = draft.draftOrder ?? [];
-  if (draftType === "auction" || order.length === 0) return;
+  if (draftType === "auction") return;
   const keepers = (
     await ctx.db
       .query("draftPicks")
@@ -217,17 +212,15 @@ export async function assertKeepersFitPicks(
   ).filter((p) => p.isKeeper && p.round === round);
   if (keepers.length === 0) return;
   const overrides = await loadSlotOverrides(ctx, draft._id);
-  for (const teamId of order) {
+  const order = draft.draftOrder ?? [];
+  for (const teamId of new Set(keepers.map((p) => p.teamId))) {
     const kept = keepers.filter((p) => p.teamId === teamId).length;
-    if (kept === 0) continue;
-    const picks = teamPositionsInRound(
-      order,
-      draftType,
-      draft.reversalRounds ?? [],
-      overrides,
-      round,
-      teamId,
-    ).length;
+    // With no order, the same count adding a keeper uses.
+    const picks =
+      order.length === 0
+        ? teamPickCountInRound(overrides, round, teamId)
+        : teamPositionsInRound(order, draftType, draft.reversalRounds ?? [], overrides, round, teamId)
+            .length;
     if (kept > picks) {
       const team = await ctx.db.get(teamId);
       throw new Error(
