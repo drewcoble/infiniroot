@@ -10,6 +10,7 @@ import { deleteTeamRosterData } from "../../rosterSync";
 import { invalidateDraftValues } from "../../draftValues";
 import { scheduleEnsureSeasonRosVor } from "../../rosVor";
 import { resolveDraftType } from "../../draftType";
+import { reconcileKeeperSlots } from "./draftOrder";
 
 export const listSeasonTeams = query({
   args: { seasonId: v.id("seasons") },
@@ -148,9 +149,10 @@ export const addSeasonTeam = mutation({
       });
     }
     if (draft.draftOrder) {
-      await ctx.db.patch(draft._id, {
-        draftOrder: [...draft.draftOrder, teamId],
-      });
+      const draftOrder = [...draft.draftOrder, teamId];
+      await ctx.db.patch(draft._id, { draftOrder });
+      // A new team changes snake positions, so keepers' picks move too.
+      await reconcileKeeperSlots(ctx, season, draft, draftOrder, draft.reversalRounds ?? []);
     }
 
     // This team's cap adds to the $ value engine's total auction pool size
@@ -201,6 +203,23 @@ export const removeSeasonTeam = mutation({
       );
     }
 
+    // A pick traded to or from this team would leave its keepers' picks
+    // unaccounted for, so those trades are undone first. Its own forfeited
+    // picks go with it.
+    const slotRows = await ctx.db
+      .query("draftPickSlots")
+      .withIndex("by_draft_round", (q) => q.eq("draftId", draft._id))
+      .collect();
+    const touching = slotRows.filter(
+      (row) => row.originalTeamId === args.teamId || row.currentTeamId === args.teamId,
+    );
+    if (touching.some((row) => row.currentTeamId !== null)) {
+      throw new Error(
+        "This team has traded draft picks - undo those trades before deleting the team.",
+      );
+    }
+    for (const row of touching) await ctx.db.delete(row._id);
+
     await deleteTeamRosterData(ctx, args.teamId);
     await ctx.db.delete(args.teamId);
 
@@ -222,9 +241,9 @@ export const removeSeasonTeam = mutation({
       });
     }
     if (draft.draftOrder?.includes(args.teamId)) {
-      await ctx.db.patch(draft._id, {
-        draftOrder: draft.draftOrder.filter((id) => id !== args.teamId),
-      });
+      const draftOrder = draft.draftOrder.filter((id) => id !== args.teamId);
+      await ctx.db.patch(draft._id, { draftOrder });
+      await reconcileKeeperSlots(ctx, season, draft, draftOrder, draft.reversalRounds ?? []);
     }
     const turn = await ctx.db
       .query("draftNominationTurns")

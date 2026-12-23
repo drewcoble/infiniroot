@@ -77,7 +77,7 @@ export function AppHeader({ hideLeagueControls = false }: AppHeaderProps = {}) {
     if (!value) return;
     if (value === NEW_LEAGUE_VALUE) {
       void navigate({
-        to: "/league/$leagueId/settings",
+        to: "/setup/$leagueId",
         params: { leagueId: NEW_LEAGUE_VALUE },
       });
       return;

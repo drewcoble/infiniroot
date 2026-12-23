@@ -14,6 +14,7 @@ import { WEEK } from "../../constants/general";
 import { PlayerDetailModal } from "../../components/PlayerDetailModal";
 import { KeeperCardList } from "./components/KeeperCardList";
 import { KeeperEditModal } from "./components/KeeperEditModal";
+import { useKeeperRoundConflict } from "../../components/KeeperRoundConflict";
 import { KeeperSearchForm } from "./components/KeeperSearchForm";
 import { KeeperRulesPanel } from "./components/KeeperRulesPanel";
 import { RecommendedKeepers } from "./components/RecommendedKeepers";
@@ -63,6 +64,17 @@ export function KeepersTab({ seasonId }: KeepersTabProps) {
   const setKeeperPriceMutation = useMutation(api.infinidraft.draft.picks.setKeeperPrice);
   const setKeeperRoundMutation = useMutation(api.infinidraft.draft.picks.setKeeperRound);
   const setKeeperTeamMutation = useMutation(api.infinidraft.draft.picks.setKeeperTeam);
+  // A round the team already has asks: a round earlier, later, or cancel.
+  const {
+    withRoundChoice,
+    modal: roundConflictModal,
+    asking: askingRound,
+  } = useKeeperRoundConflict(
+    settings?.keeperRules?.roundConflictResolution ?? "earlier",
+  );
+  const teamNameOf = (teamId: Id<"seasonTeams">) =>
+    draftTeams?.find((t) => t._id === teamId)?.name;
+  const playerNameOf = (fpid: number) => nameByFpid.get(fpid)?.name ?? `#${fpid}`;
 
   const [keeperSearch, setKeeperSearch] = useState("");
   const [keeperTeamId, setKeeperTeamId] = useState<Id<"seasonTeams"> | null>(
@@ -175,6 +187,16 @@ export function KeepersTab({ seasonId }: KeepersTabProps) {
   // (teamId, fpid) pairs already confirmed as keepers - lets
   // SleeperKeeperSuggestions drop a row the instant its own "Add" succeeds,
   // just by re-filtering against this set on the next render.
+  // For "each extra keeper costs more" (story 473): the next keeper a team
+  // adds is its count + 1.
+  const keeperCountByTeam = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const pick of keepers) {
+      counts.set(pick.teamId, (counts.get(pick.teamId) ?? 0) + 1);
+    }
+    return counts;
+  }, [keepers]);
+
   const existingKeeperKeys = useMemo(
     () => new Set(keepers.map((pick) => keeperPairKey(pick.teamId, pick.fpid))),
     [keepers],
@@ -231,13 +253,30 @@ export function KeepersTab({ seasonId }: KeepersTabProps) {
           settings.superflexPositions,
         );
       }
-      await addKeeper({
-        seasonId,
-        teamId,
-        fpid,
-        ...(isSnakeOrLinear ? { round: cost } : { price: cost }),
-        ...(planSlotKey ? { planSlotKey } : {}),
-      });
+      if (isSnakeOrLinear) {
+        const added = await withRoundChoice(
+          (round) =>
+            addKeeper({
+              seasonId,
+              teamId,
+              fpid,
+              round,
+              askOnRoundConflict: true,
+              ...(planSlotKey ? { planSlotKey } : {}),
+            }),
+          cost,
+          { playerName: playerNameOf(fpid), teamName: teamNameOf(teamId), action: "add" },
+        );
+        if (added === null) return;
+      } else {
+        await addKeeper({
+          seasonId,
+          teamId,
+          fpid,
+          price: cost,
+          ...(planSlotKey ? { planSlotKey } : {}),
+        });
+      }
       setKeeperSearch("");
     } catch (err) {
       setKeeperError(getErrorMessage(err, "Failed to add keeper."));
@@ -295,7 +334,12 @@ export function KeepersTab({ seasonId }: KeepersTabProps) {
   const handleSetRound = async (pickId: Id<"draftPicks">, round: number) => {
     setKeeperError(null);
     try {
-      await setKeeperRoundMutation({ pickId, round });
+      const pick = keepers.find((p) => p._id === pickId);
+      await withRoundChoice((chosen) => setKeeperRoundMutation({ pickId, round: chosen }), round, {
+        playerName: pick ? playerNameOf(pick.fpid) : "this keeper",
+        teamName: pick ? teamNameOf(pick.teamId) : undefined,
+        action: "change",
+      });
     } catch (err) {
       setKeeperError(getErrorMessage(err, "Failed to update keeper round."));
     }
@@ -307,7 +351,17 @@ export function KeepersTab({ seasonId }: KeepersTabProps) {
   ) => {
     setKeeperError(null);
     try {
-      await setKeeperTeamMutation({ pickId, teamId });
+      const pick = keepers.find((p) => p._id === pickId);
+      if (isSnakeOrLinear && pick?.round !== undefined) {
+        await withRoundChoice(
+          (round) =>
+            setKeeperTeamMutation({ pickId, teamId, round, askOnRoundConflict: true }),
+          pick.round,
+          { playerName: playerNameOf(pick.fpid), teamName: teamNameOf(teamId), action: "change" },
+        );
+      } else {
+        await setKeeperTeamMutation({ pickId, teamId });
+      }
     } catch (err) {
       setKeeperError(getErrorMessage(err, "Failed to update keeper team."));
     }
@@ -363,6 +417,7 @@ export function KeepersTab({ seasonId }: KeepersTabProps) {
                 priceHistory={priceHistory}
                 keeperRules={settings.keeperRules}
                 existingKeeperKeys={existingKeeperKeys}
+                keeperCountByTeam={keeperCountByTeam}
                 rookieFpids={rookieFpids}
                 isSnakeOrLinear={isSnakeOrLinear}
                 onAddKeeper={handleAddKeeper}
@@ -401,6 +456,7 @@ export function KeepersTab({ seasonId }: KeepersTabProps) {
                 draftValueByFpid={draftValueByFpid}
                 priceHistory={priceHistory}
                 keeperRules={settings.keeperRules}
+                keeperCountByTeam={keeperCountByTeam}
                 isSnakeOrLinear={isSnakeOrLinear}
                 atTeamKeeperCap={atTeamKeeperCap}
                 onAddKeeper={handleAddKeeper}
@@ -468,12 +524,14 @@ export function KeepersTab({ seasonId }: KeepersTabProps) {
           settings.keeperRules?.maxConsecutiveYears !== undefined
         }
         onClose={() => setEditingPickId(null)}
+        closeOnEscape={!askingRound}
         onSetPrice={handleSetPrice}
         onSetRound={handleSetRound}
         onSetTeam={handleSetTeam}
         onSetStreak={handleSetStreak}
         onRemove={handleRemoveKeeper}
       />
+      {roundConflictModal}
     </Stack>
   );
 }

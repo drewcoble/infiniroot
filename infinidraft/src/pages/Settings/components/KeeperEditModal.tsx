@@ -20,6 +20,8 @@ interface KeeperEditModalProps {
   onClose: () => void;
   onSetPrice: (pickId: Id<"draftPicks">, price: number) => void;
   onSetRound: (pickId: Id<"draftPicks">, round: number) => void;
+  // Off while another question sits on top, so Escape closes only that.
+  closeOnEscape?: boolean;
   onSetTeam: (pickId: Id<"draftPicks">, teamId: Id<"seasonTeams">) => void;
   onSetStreak: (pickId: Id<"draftPicks">, streak: number) => void;
   onRemove: (pickId: Id<"draftPicks">) => void;
@@ -39,12 +41,19 @@ export function KeeperEditModal({
   onClose,
   onSetPrice,
   onSetRound,
+  closeOnEscape = true,
   onSetTeam,
   onSetStreak,
   onRemove,
 }: KeeperEditModalProps) {
   return (
-    <Modal opened={!!pick} onClose={onClose} title={playerName} size="xs">
+    <Modal
+      opened={!!pick}
+      onClose={onClose}
+      title={playerName}
+      size="xs"
+      closeOnEscape={closeOnEscape}
+    >
       {pick && (
         <Stack gap="md">
           <Badge

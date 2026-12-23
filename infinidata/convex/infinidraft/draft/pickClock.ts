@@ -298,6 +298,19 @@ export async function syncDraftClock(
   await startTurn(ctx, draftId, existing, target, Date.now());
 }
 
+// Starts the clock over for whoever is on it now, even when the slot on the
+// clock hasn't changed: after the draft order changes post-start (story
+// 473), the same slot can belong to a different team, which gets a full
+// clock rather than the previous team's leftover time.
+export async function restartDraftClock(
+  ctx: MutationCtx,
+  draftId: Id<"drafts">,
+): Promise<void> {
+  const existing = await loadClock(ctx, draftId);
+  if (existing) await clearClock(ctx, existing);
+  await syncDraftClock(ctx, draftId);
+}
+
 // No pick during the few seconds after the previous one, before the next
 // team's clock starts (Drew's call - easy to drop if picks should be open
 // right away). Only applies while a pick clock is on. Called by draftPick.

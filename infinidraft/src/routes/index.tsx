@@ -14,7 +14,7 @@ import glass from "@shared/glass/GlassMatchupCard.module.css";
 import { pillStyle } from "@shared/glass/pills";
 import { TeamLogo } from "@shared/glass/TeamLogo";
 import { groupSeasonsByLeague } from "@shared/leagueGroups";
-import { DRAFT_TYPE_OPTIONS } from "../constants/leagueSettings";
+import { DRAFT_TYPE_OPTIONS, SCORING_OPTIONS } from "../constants/leagueSettings";
 import { formatSleeperDraftSchedule } from "../lib/sleeperDraftSchedule";
 
 export const Route = createFileRoute("/")({
@@ -55,6 +55,9 @@ function Dashboard() {
     const draftTypeLabel =
       DRAFT_TYPE_OPTIONS.find((option) => option.value === (latest.draftType ?? "auction"))
         ?.label ?? "Auction";
+    const scoringLabel =
+      SCORING_OPTIONS.find((option) => option.value === latest.scoring)?.label ??
+      latest.scoring;
     const scheduledAt =
       latest.draftStatus === "pre_draft" ? latest.sleeperDraftScheduledAt : undefined;
     return (
@@ -74,7 +77,7 @@ function Dashboard() {
           <span className={glass.name}>{latest.name}</span>
         </div>
         <div className={`${glass.wideDetail} ${glass.teamCardSecondary}`}>
-          {latest.year} · {latest.teamCount} teams · {draftTypeLabel} · {latest.scoring}
+          {latest.year} · {latest.teamCount} teams · {draftTypeLabel} · {scoringLabel}
         </div>
         <span
           className={glass.pill}
@@ -109,7 +112,7 @@ function Dashboard() {
         {seasonsList === undefined ? null : leagueGroups.length === 0 ? (
           <Stack gap="md" py="xl" align="center">
             <Text c="dimmed">You don't have any leagues yet.</Text>
-            <Link to="/league/$leagueId/settings" params={{ leagueId: "new" }}>
+            <Link to="/setup/$leagueId" params={{ leagueId: "new" }}>
               <Button component="span" leftSection={<Plus size={16} />}>
                 New League
               </Button>
@@ -118,10 +121,7 @@ function Dashboard() {
         ) : (
           <>
             <Group justify="flex-end">
-              <Link
-                to="/league/$leagueId/settings"
-                params={{ leagueId: "new" }}
-              >
+              <Link to="/setup/$leagueId" params={{ leagueId: "new" }}>
                 <Button
                   component="span"
                   variant="default"

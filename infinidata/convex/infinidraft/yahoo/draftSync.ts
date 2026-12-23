@@ -14,6 +14,7 @@ import { resolveDraftType } from "../../draftType";
 import { resolveTeamPositionInRound } from "../draft/pickOrder";
 import { countForfeitedByRound, countRealSlotsThroughRound } from "../draft/pickSlots";
 import { syncDraftStatus } from "../draft/status";
+import { reconcileKeeperSlots } from "../draft/draftOrder";
 import { syncDraftClock } from "../draft/pickClock";
 import { upsertSyncStatus } from "../draft/draftSyncShared";
 import { expandRosterSlots } from "../../lib/rosterSlots";
@@ -278,6 +279,15 @@ export const applyYahooSettingsResync = internalMutation({
     const season = await ctx.db.get(args.seasonId);
     if (!season) return { changed: false };
 
+    // Yahoo only says guillotine or not, so it can't tell a dynasty league
+    // from a redraft one (story 473 added dynasty): keep the league's own
+    // type unless Yahoo's guillotine flag changed.
+    const leagueType: LeagueType =
+      args.leagueType === "guillotine"
+        ? "guillotine"
+        : season.leagueType === "guillotine"
+          ? "redraft"
+          : (season.leagueType ?? "redraft");
     const unchanged =
       JSON.stringify(season.rosterSlots) === JSON.stringify(args.rosterSlots) &&
       JSON.stringify(season.flexPositions) ===
@@ -287,7 +297,7 @@ export const applyYahooSettingsResync = internalMutation({
       season.scoring === args.scoring &&
       (season.teScoring ?? "NONE") === args.teScoring &&
       (season.sixPointPassTds ?? false) === args.sixPointPassTds &&
-      (season.leagueType ?? "redraft") === args.leagueType;
+      (season.leagueType ?? "redraft") === leagueType;
     if (unchanged) return { changed: false };
 
     const newTotalRounds = expandRosterSlots(args.rosterSlots).length;
@@ -318,7 +328,7 @@ export const applyYahooSettingsResync = internalMutation({
       scoring: args.scoring,
       teScoring: args.teScoring,
       sixPointPassTds: args.sixPointPassTds,
-      leagueType: args.leagueType,
+      leagueType,
     });
     await invalidateDraftValues(ctx, args.draftId);
     // These fields are also the league's shape (lib/leagueShape.ts), so
@@ -452,6 +462,9 @@ export const applyYahooSyncTick = internalMutation({
         if (derivedOrder.length === teams.length && changed) {
           await ctx.db.patch(args.draftId, { draftOrder: derivedOrder });
           draftOrder = derivedOrder;
+          // Keepers set before the order existed (story 473) take their
+          // pick in the round now.
+          await reconcileKeeperSlots(ctx, season, draft, derivedOrder, draft.reversalRounds ?? []);
         }
       }
     }

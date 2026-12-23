@@ -14,6 +14,7 @@ import {
 import { resolveTeamPositionInRound } from "./pickOrder";
 import { resolveDraftType } from "../../draftType";
 import { expandRosterSlots } from "../../lib/rosterSlots";
+import { assertKeepersFitPicks, reconcileKeeperSlots } from "./draftOrder";
 
 // Traded/forfeited draft-slot ownership (SNAKE_DRAFT.md §9) - see
 // schema.ts's draftPickSlots comment for the full data-model reasoning.
@@ -77,6 +78,43 @@ export function slotOwner(
   if (!originalTeamId) return null;
   const key = `${round}:${originalTeamId}`;
   return overrides.has(key) ? overrides.get(key)! : originalTeamId;
+}
+
+// The positions a team picks at in `round` after trades and forfeits, in
+// pick order - more than one when it traded for another team's pick there,
+// none when it traded or forfeited its own.
+export function teamPositionsInRound(
+  draftOrder: readonly Id<"seasonTeams">[],
+  mode: "linear" | "snake",
+  reversalRounds: readonly number[],
+  overrides: ReadonlyMap<string, Id<"seasonTeams"> | null>,
+  round: number,
+  teamId: Id<"seasonTeams">,
+): number[] {
+  const positions: number[] = [];
+  for (let position = 1; position <= draftOrder.length; position++) {
+    if (slotOwner(draftOrder, mode, reversalRounds, overrides, round, position) === teamId) {
+      positions.push(position);
+    }
+  }
+  return positions;
+}
+
+// The same count without a draft order (story 473 keepers set before it):
+// the team's own pick unless traded or forfeited, plus any picks in that
+// round traded to it from other teams.
+export function teamPickCountInRound(
+  overrides: ReadonlyMap<string, Id<"seasonTeams"> | null>,
+  round: number,
+  teamId: Id<"seasonTeams">,
+): number {
+  const ownKey = `${round}:${teamId}`;
+  let count = !overrides.has(ownKey) || overrides.get(ownKey) === teamId ? 1 : 0;
+  for (const [key, owner] of overrides) {
+    if (owner !== teamId || key === ownKey) continue;
+    if (key.startsWith(`${round}:`)) count += 1;
+  }
+  return count;
 }
 
 // How many of this round's teamCount slots are forfeited - the only thing
@@ -170,47 +208,6 @@ export function findNextOpenSlot(
     round += 1;
   }
   throw new Error("Could not find an open draft slot.");
-}
-
-// A team's own slot in `baseRound` may already be spoken for by another
-// keeper/pick (two keepers can independently compute to the same round -
-// SNAKE_DRAFT.md §8's round-conflict setting) - walks from baseRound in
-// `direction` until it finds this specific team's first open round,
-// checking baseRound itself first so the common (non-colliding) case
-// returns it unchanged. Assumes teamId is already known to be part of
-// draftOrder (callers should check that separately for a clearer error
-// message - every round would otherwise "fail" identically, indistinguishable
-// from a genuine no-open-round result). Returns both the resolved round and
-// that round's position, since callers need the position anyway and this
-// already computed it. null if it walks off either end (below round 1, or
-// past maxRound) without finding one - the caller should fall back to
-// manual entry in that case, same as any other "couldn't resolve" signal
-// elsewhere in this file.
-export function resolveRoundConflict(
-  baseRound: number,
-  direction: "earlier" | "later",
-  maxRound: number,
-  teamId: Id<"seasonTeams">,
-  draftOrder: readonly Id<"seasonTeams">[],
-  mode: "linear" | "snake",
-  reversalRounds: readonly number[],
-  filled: ReadonlySet<string>,
-  forfeited: ReadonlySet<string>,
-): { round: number; position: number } | null {
-  const step = direction === "earlier" ? -1 : 1;
-  for (let round = baseRound; round >= 1 && round <= maxRound; round += step) {
-    const position = resolveTeamPositionInRound(
-      draftOrder,
-      mode,
-      reversalRounds,
-      round,
-      teamId,
-    );
-    if (position === null) continue;
-    const key = slotKey(round, position);
-    if (!filled.has(key) && !forfeited.has(key)) return { round, position };
-  }
-  return null;
 }
 
 // Total real (non-forfeited) slots across every round up to and including
@@ -474,7 +471,7 @@ export const tradePickSlot = mutation({
     note: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { draft } = await requireDraftNotStarted(ctx, args.seasonId);
+    const { season, draft } = await requireDraftNotStarted(ctx, args.seasonId);
     if (!draft.draftOrder?.includes(args.originalTeamId)) {
       throw new Error("That team isn't part of this draft's order.");
     }
@@ -485,6 +482,11 @@ export const tradePickSlot = mutation({
       currentTeamId: args.newTeamId,
       ...(args.note !== undefined ? { note: args.note } : {}),
     });
+    // Keepers sit on their team's picks: follow the pick that moved.
+    await assertKeepersFitPicks(ctx, season, draft, args.round);
+    if (draft.draftOrder?.length) {
+      await reconcileKeeperSlots(ctx, season, draft, draft.draftOrder, draft.reversalRounds ?? []);
+    }
     return null;
   },
 });
@@ -498,7 +500,7 @@ export const forfeitPickSlot = mutation({
     note: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { draft } = await requireDraftNotStarted(ctx, args.seasonId);
+    const { season, draft } = await requireDraftNotStarted(ctx, args.seasonId);
     if (!draft.draftOrder?.includes(args.originalTeamId)) {
       throw new Error("That team isn't part of this draft's order.");
     }
@@ -506,6 +508,11 @@ export const forfeitPickSlot = mutation({
       currentTeamId: null,
       ...(args.note !== undefined ? { note: args.note } : {}),
     });
+    // Keepers sit on their team's picks: follow the pick that moved.
+    await assertKeepersFitPicks(ctx, season, draft, args.round);
+    if (draft.draftOrder?.length) {
+      await reconcileKeeperSlots(ctx, season, draft, draft.draftOrder, draft.reversalRounds ?? []);
+    }
     return null;
   },
 });
@@ -520,7 +527,7 @@ export const restorePickSlot = mutation({
     originalTeamId: v.id("seasonTeams"),
   },
   handler: async (ctx, args) => {
-    const { draft } = await requireDraftNotStarted(ctx, args.seasonId);
+    const { season, draft } = await requireDraftNotStarted(ctx, args.seasonId);
     const existing = await ctx.db
       .query("draftPickSlots")
       .withIndex("by_draft_round", (q) =>
@@ -530,6 +537,11 @@ export const restorePickSlot = mutation({
       .first();
     if (existing) {
       await ctx.db.delete(existing._id);
+    }
+    // Keepers sit on their team's picks: follow the pick that moved.
+    await assertKeepersFitPicks(ctx, season, draft, args.round);
+    if (draft.draftOrder?.length) {
+      await reconcileKeeperSlots(ctx, season, draft, draft.draftOrder, draft.reversalRounds ?? []);
     }
     return null;
   },

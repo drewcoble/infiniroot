@@ -37,11 +37,7 @@ function SettingsRoute() {
         }}
         onDoneCreating={() => {}}
         onLeagueDeleted={() => {
-          void navigate({
-            to: "/league/$leagueId/settings",
-            params: { leagueId: "new" },
-            replace: true,
-          });
+          void navigate({ to: "/", replace: true });
         }}
       />
     </Stack>

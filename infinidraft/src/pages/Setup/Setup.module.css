@@ -1,0 +1,77 @@
+/* Story 473's setup flow: tappable choice cards on top of the glass card
+   look (shared/glass/GlassMatchupCard.module.css's .card). */
+
+.choice {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  cursor: pointer;
+  color: var(--glass-fg, inherit);
+  background: rgb(var(--glass-fg-rgb, 255 255 255) / 0.04);
+  border: 1px solid rgb(var(--glass-fg-rgb, 255 255 255) / 0.1);
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.choice:hover {
+  background: rgb(var(--glass-fg-rgb, 255 255 255) / 0.07);
+}
+
+.choice:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: 2px;
+}
+
+.choiceSelected {
+  border-color: var(--mantine-primary-color-filled);
+  background: rgb(var(--glass-fg-rgb, 255 255 255) / 0.08);
+}
+
+.choiceText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.choiceTitle {
+  font-weight: 600;
+  font-size: 16px;
+}
+
+.choiceDescription {
+  font-size: 13px;
+  color: rgb(var(--glass-fg-rgb, 255 255 255) / 0.65);
+}
+
+.radio {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid rgb(var(--glass-fg-rgb, 255 255 255) / 0.35);
+}
+
+.choiceSelected .radio {
+  border: 6px solid var(--mantine-primary-color-filled);
+}
+
+.footer {
+  position: sticky;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  z-index: 5;
+  border-radius: var(--mantine-radius-lg);
+}
+
+
+.pageWide {
+  width: 100%;
+  max-width: 1040px;
+  margin: 0 auto;
+}
