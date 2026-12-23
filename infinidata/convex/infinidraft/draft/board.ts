@@ -53,14 +53,14 @@ export const getDraftBoard = query({
   handler: async (ctx, args) => {
     await requireDraftOwner(ctx, args.seasonId);
 
-    const valuesResult: { isGeneric: boolean; values: DraftValueRow[] } =
+    const valuesResult: { values: DraftValueRow[] } =
       await ctx.runQuery(api.draftValues.getDraftValues, {
         seasonId: args.seasonId,
         week: args.week,
         scoringConfig: args.scoringConfig,
         ...(args.position ? { position: args.position } : {}),
       });
-    const { isGeneric, values } = valuesResult;
+    const { values } = valuesResult;
 
     // ADP doesn't change during a live draft (same reasoning as the keepers
     // read documented above), so joining it here doesn't reintroduce the
@@ -97,7 +97,6 @@ export const getDraftBoard = query({
     }
 
     return {
-      isGeneric,
       rows: positions.flatMap((position) => byPosition.get(position) ?? []),
     };
   },

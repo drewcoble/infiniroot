@@ -47,7 +47,6 @@ import { MOBILE_STATS_ROW_HEIGHT, WEEK } from "../../constants/general";
 import { BUDGET_MATCH_WINDOW } from "../../constants/playersLeft";
 import { PlayerDetailModal } from "../../components/PlayerDetailModal";
 import { isPickOpen, usePickClockView } from "../../hooks/usePickClock";
-import { GenericValuesNotice } from "../../components/GenericValuesNotice";
 import {
   computeConsistencyThresholds,
   getConsistencyLabel,
@@ -143,9 +142,8 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
           scoringConfig: scoringConfigFromSeason(settings),
         }
       : "skip",
-  ) as { isGeneric: boolean; rows: DraftTierRow[] } | undefined;
+  ) as { rows: DraftTierRow[] } | undefined;
   const tieredValues = draftBoardResult?.rows;
-  const usingGenericValues = draftBoardResult?.isGeneric ?? false;
   const picks = useQuery(api.infinidraft.draft.picks.listDraftPicks, { seasonId });
   const activeNomination = useQuery(api.infinidraft.draft.picks.getActiveNomination, {
     seasonId,
@@ -656,7 +654,6 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
           { label: "Cards", value: "table" as const },
         ]}
       />
-      {usingGenericValues && <GenericValuesNotice />}
       <GlassSearch
         value={search}
         onChange={setSearch}

@@ -92,7 +92,7 @@ export function MobileSnakeDraft({ seasonId, teams }: MobileSnakeDraftProps) {
           scoringConfig: scoringConfigFromSeason(settings),
         }
       : "skip",
-  ) as { isGeneric: boolean; rows: DraftTierRow[] } | undefined;
+  ) as { rows: DraftTierRow[] } | undefined;
   const { adpByFpid } = useDraftRoomPlayers(WEEK, picks);
   // The available list here isn't trimmed to draft-relevant players, so
   // rookie badges come from the full (indexed) rookie list instead.

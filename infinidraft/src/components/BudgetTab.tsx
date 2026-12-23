@@ -34,7 +34,6 @@ import {
 } from "../constants/general";
 import { MOBILE_HEADER_HEIGHT } from "@shared/constants";
 import { PlayerDetailModal } from "./PlayerDetailModal";
-import { GenericValuesNotice } from "./GenericValuesNotice";
 import { useDraftRoomPlayers } from "../hooks/useDraftRoomPlayers";
 import {
   SlotRow,
@@ -131,7 +130,6 @@ export function BudgetTab({ seasonId, mode }: BudgetTabProps) {
       : "skip",
   );
   const draftValues = draftValuesResult?.values;
-  const usingGenericValues = draftValuesResult?.isGeneric ?? false;
   // Name lookup for a filled slot's assigned player (see filledSlotPlayers
   // below) - unlike draftValues, this isn't drafted/kept-filtered, so it
   // covers keepers too.
@@ -536,7 +534,6 @@ export function BudgetTab({ seasonId, mode }: BudgetTabProps) {
                 {unallocatedBadgeLabel(unallocated)}
               </span>
             </Group>
-            {usingGenericValues && <GenericValuesNotice />}
 
             <Stack gap="md">
                 <div className={glass.card} style={{ padding: 12 }}>

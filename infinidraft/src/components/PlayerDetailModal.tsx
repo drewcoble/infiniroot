@@ -23,7 +23,6 @@ import { injuryColor } from "@shared/injuryColor";
 import { formatStatKey } from "../lib/playerFormatting";
 import { adpForScoring, pointsForScoringConfig } from "@shared/relevantPlayers";
 import { ValueGapIcon } from "../pages/Settings/components/ValueGapIcon";
-import { GenericValueBadge } from "./GenericValueBadge";
 import { RookieBadge } from "@shared/RookieBadge";
 import { PlayerSeasonGameLog } from "./PlayerSeasonGameLog";
 import {
@@ -242,12 +241,6 @@ export function PlayerDetailModal({
                   </Text>
                 ) : (
                   <>${Math.round(draftValue.dollarValue)}</>
-                )}
-                {draftValuesResult?.isGeneric && (
-                  <>
-                    {" "}
-                    <GenericValueBadge />
-                  </>
                 )}
               </Text>
             )}

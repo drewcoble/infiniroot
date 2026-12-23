@@ -66,9 +66,7 @@ export async function syncDraftStatus(
 
     // Only fire on the actual transition into "complete" (not every
     // idempotent re-check), and only for real drafts - mock drafts are
-    // practice/testing and shouldn't burn a Gemini call. generateReportSummary
-    // itself re-derives Pro access and no-ops if the league owner isn't Pro,
-    // so this doesn't need to check that here.
+    // practice/testing and shouldn't burn a Gemini call.
     if (newStatus === "complete" && draft.kind === "real") {
       // Freezes the Report Card's numbers before anything else touches
       // them (see draftReportCardSnapshots' schema comment) - scheduled

@@ -93,7 +93,6 @@ export function DraftTopBar({ seasonId, selfTeamId }: DraftTopBarProps) {
       : "skip",
   );
   const draftValues = draftValuesResult?.values;
-  const usingGenericValues = draftValuesResult?.isGeneric ?? false;
 
   // Target/avoid tag, value-gap (breakout/undervalued/overvalued/falloff),
   // and consistency (Reliable/Boom-Bust/Low Output) badges - same bulk-
@@ -470,7 +469,6 @@ export function DraftTopBar({ seasonId, selfTeamId }: DraftTopBarProps) {
               setSearch("");
             }}
             onAddCustomPlayer={onAddCustomPlayer}
-            usingGenericValues={usingGenericValues}
             actionError={actionError}
             onSelectPlayer={setSelectedFpid}
           />
@@ -557,7 +555,6 @@ export function DraftTopBar({ seasonId, selfTeamId }: DraftTopBarProps) {
           setSearch("");
         }}
         onAddCustomPlayer={onAddCustomPlayer}
-        usingGenericValues={usingGenericValues}
         onSelectPlayer={setSelectedFpid}
       />
 

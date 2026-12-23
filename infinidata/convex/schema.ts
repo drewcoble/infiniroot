@@ -906,16 +906,16 @@ export default defineSchema({
   }).index("by_owner", ["ownerId"]),
 
   // Permanent, non-decrementing record of "this user used one of their
-  // free-tier league slots for this calendar year" - see convex/leagues.ts's
-  // createLeague. Rows are never deleted, not even when the league they
+  // free-tier league slots for this calendar year". No longer written:
+  // InfiniDraft dropped its league cap (sc-496). Kept with
+  // lib/entitlements.ts for a future paid tier in InfiniLeague. Rows are never deleted, not even when the league they
   // were granted for is later deleted via deleteLeague - that's the whole
   // point: the free-tier gate counts grant rows here, not how many leagues
   // currently exist, so deleting a league and immediately creating a new
   // one doesn't refund the free slot. One row per free league creation (up
   // to FREE_LEAGUES_PER_YEAR per (userId, year) - see convex/billing/
-  // entitlements.ts) - a Pro user never gets a row written (see
-  // hasProAccess check in createLeague), so downgrading back to free later
-  // still starts fresh based only on actual free-tier usage history.
+  // entitlements.ts) - a Pro user never got a row written, so downgrading
+  // back to free later started fresh based only on free-tier usage.
   freeLeagueGrants: defineTable({
     userId: v.id("users"),
     year: v.string(),
@@ -2889,7 +2889,7 @@ export default defineSchema({
     generatedAt: v.number(),
   }).index("by_draft_week_scoring", ["draftId", "week", "scoring"]),
 
-  // AI-written pre-draft strategy takeaways (Pro feature) - see convex/
+  // AI-written pre-draft strategy takeaways - see convex/
   // gemini/preDraftInsights.ts's generatePreDraftInsights and convex/infinidraft/draft/
   // insights.ts's getPreDraftInsights. Keyed on seasonId rather than
   // draftId (unlike draftReportSummaries above): this runs before a draft
@@ -2913,13 +2913,11 @@ export default defineSchema({
     generatedAt: v.number(),
   }).index("by_season_week_scoring", ["seasonId", "week", "scoring"]),
 
-  // Points at the one system-owned league/season/draft used to serve every
-  // free-tier user the exact same draftValues - see convex/genericLeague.ts's
-  // ensureGenericSeason (idempotent - creates this once) and convex/
-  // draftValues.ts's getDraftValues (reads it for the !proAccess branch,
-  // ignoring the caller's own league's scoringConfig entirely, so a free
-  // user can't get their real league's exact custom numbers by just asking
-  // with their own scoring settings). Single row, always exactly one -
+  // Points at the one system-owned league/season/draft that used to serve
+  // every free-tier user the exact same draftValues - see
+  // convex/genericLeague.ts's ensureGenericSeason (idempotent - creates this
+  // once). InfiniDraft no longer reads it (sc-496); removing it is a
+  // follow-up. Single row, always exactly one -
   // nothing after ensureGenericSeason's first run ever inserts a second.
   // That system league is a real row in leagues/seasons/drafts (kind:
   // "real") owned by a dedicated placeholder users row, not any real

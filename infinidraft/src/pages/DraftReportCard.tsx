@@ -2,8 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import {
   Anchor,
-  Badge,
-  Box,
   Card,
   Center,
   Group,
@@ -34,7 +32,6 @@ import {
   GlassDraftPlayerRow,
   type GlassDraftPlayerRowData,
 } from "../components/cards/GlassDraftPlayerRow";
-import { UpgradePrompt } from "../components/UpgradePrompt";
 import { scoringConfigFromSeason } from "@shared/relevantPlayers";
 import { WEEK } from "../constants/general";
 import { useRookieFpids } from "../hooks/useRookieFpids";
@@ -101,10 +98,8 @@ function pickCardData(
 
 // Shareable, no-sign-in-required page (see src/routes/reportCard/
 // $leagueId.tsx and __root.tsx's isPublicRoute exemption) - same "anyone
-// with the link" convention as the TV board (DraftBoard.tsx). Viewing is
-// still gated on the drafting league OWNER's Pro status (not the viewer's -
-// see getDraftReportCardPublic), but everything read here uses *Public
-// Convex queries with no ownership check. The AI "Regenerate" action stays
+// with the link" convention as the TV board (DraftBoard.tsx). Everything
+// read here uses *Public Convex queries with no ownership check. The AI "Regenerate" action stays
 // owner-only: `report.isOwner` (server-derived, not just a client guess)
 // gates rendering that control, and the mutations it calls still enforce
 // requireDraftOwner server-side regardless of what the UI shows.
@@ -238,12 +233,6 @@ export function DraftReportCard({ seasonId }: DraftReportCardProps) {
     );
   }
 
-  if (report.status === "requires_upgrade") {
-    return (
-      <ReportCardTeaser isAuction={(settings.draftType ?? "auction") === "auction"} />
-    );
-  }
-
   const data = report.data;
   const isAuction = data.isAuction;
   const teams = [...data.teams].sort((a, b) => b.gradeScore - a.gradeScore);
@@ -357,78 +346,6 @@ export function DraftReportCard({ seasonId }: DraftReportCardProps) {
         seasonId={undefined}
       />
     </Stack>
-  );
-}
-
-const TEASER_TEAMS: Array<{ name: string; letter: string }> = [
-  { name: "The Dynasty", letter: "A+" },
-  { name: "Waiver Wire Warriors", letter: "B" },
-  { name: "Auto-Draft Army", letter: "C+" },
-  { name: "Bench Points FC", letter: "A-" },
-  { name: "Trade Deadline Special", letter: "B-" },
-  { name: "Injury Prone", letter: "D" },
-];
-
-// Free-tier empty state for the Report Card - a blurred, non-interactive
-// mock of the real layout (see the "ok" branch below) with the upgrade
-// callout centered on top, so a visitor sees the shape of what they're
-// missing rather than a plain "upgrade to Pro" message. Team names/grades
-// here are fixed placeholders, not this league's real data - the whole
-// point is this renders even though the real data was withheld server-side
-// (getDraftReportCardPublic never sends numeric stats when the drafting
-// league's owner isn't Pro).
-function ReportCardTeaser({ isAuction }: { isAuction: boolean }) {
-  return (
-    <Box pos="relative">
-      <Box
-        style={{ filter: "blur(6px)", pointerEvents: "none", userSelect: "none" }}
-        aria-hidden
-      >
-        <Stack gap="lg">
-          <Card padding="md">
-            <Stack gap={4}>
-              <Title order={4}>Recap</Title>
-              <Text size="sm">
-                {isAuction
-                  ? "The Dynasty takes the top grade of the draft with an A+. The steal of the draft: Auto-Draft Army landed a star well under market value, while Injury Prone paid a premium across the board."
-                  : "The Dynasty takes the top grade of the draft with an A+. The steal of the draft: Auto-Draft Army landed a star three rounds later than his production justified, while Injury Prone reached well ahead of expected value across the board."}
-              </Text>
-            </Stack>
-          </Card>
-          <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="md">
-            {TEASER_TEAMS.map((team) => (
-              <Card key={team.name} padding="md">
-                <Stack gap={6}>
-                  <Group justify="space-between">
-                    <Text fw={700}>{team.name}</Text>
-                    <Badge color="gray" size="lg">
-                      {team.letter}
-                    </Badge>
-                  </Group>
-                  <Group justify="space-between">
-                    <Text size="sm" c="dimmed">
-                      {isAuction ? "Value surplus" : "Surplus vs expected round"}
-                    </Text>
-                    <Text size="sm" fw={700}>
-                      {isAuction ? "+$24" : "+18"}
-                    </Text>
-                  </Group>
-                  <Group justify="space-between">
-                    <Text size="sm" c="dimmed">
-                      Points above replacement
-                    </Text>
-                    <Text size="sm">312</Text>
-                  </Group>
-                </Stack>
-              </Card>
-            ))}
-          </SimpleGrid>
-        </Stack>
-      </Box>
-      <Box pos="absolute" inset={0} style={{ display: "flex" }}>
-        <UpgradePrompt title="Report Card is a Pro feature" />
-      </Box>
-    </Box>
   );
 }
 

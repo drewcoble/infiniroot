@@ -18,7 +18,6 @@ import {
 import { draftPlayerStats } from "../../components/cards/draftPlayerStats";
 import { tagActions } from "../../components/cards/draftCardActions";
 import { useOpenRowRange } from "../../components/cards/useOpenRowRange";
-import { GenericValuesNotice } from "../../components/GenericValuesNotice";
 import { PlayerDetailModal } from "../../components/PlayerDetailModal";
 import {
   useDraftRoomPlayers,
@@ -232,7 +231,6 @@ export function PlayersTable({ week, selectedLeagueId }: PlayersTableProps) {
     seasonId ? { seasonId, week, scoringConfig } : "skip",
   );
   interface DraftValuesResult {
-    isGeneric: boolean;
     rows: DraftTierRow[];
   }
   const { data: draftValuesResult, isFetching: isRecalculatingValues } =
@@ -522,7 +520,6 @@ export function PlayersTable({ week, selectedLeagueId }: PlayersTableProps) {
   return (
     <Stack gap="md" py="sm">
       <AiInsightsCard seasonId={seasonId} week={week} scoringConfig={scoringConfig} />
-      {draftValuesResult?.isGeneric && <GenericValuesNotice />}
       <GlassSearch
         value={search}
         onChange={setSearch}
