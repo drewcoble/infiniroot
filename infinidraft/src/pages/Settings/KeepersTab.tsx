@@ -14,6 +14,7 @@ import { WEEK } from "../../constants/general";
 import { PlayerDetailModal } from "../../components/PlayerDetailModal";
 import { KeeperCardList } from "./components/KeeperCardList";
 import { KeeperEditModal } from "./components/KeeperEditModal";
+import { useKeeperRoundConflict } from "../../components/KeeperRoundConflict";
 import { KeeperSearchForm } from "./components/KeeperSearchForm";
 import { KeeperRulesPanel } from "./components/KeeperRulesPanel";
 import { RecommendedKeepers } from "./components/RecommendedKeepers";
@@ -63,6 +64,13 @@ export function KeepersTab({ seasonId }: KeepersTabProps) {
   const setKeeperPriceMutation = useMutation(api.infinidraft.draft.picks.setKeeperPrice);
   const setKeeperRoundMutation = useMutation(api.infinidraft.draft.picks.setKeeperRound);
   const setKeeperTeamMutation = useMutation(api.infinidraft.draft.picks.setKeeperTeam);
+  // A round the team already has asks: a round earlier, later, or cancel.
+  const { withRoundChoice, modal: roundConflictModal } = useKeeperRoundConflict(
+    settings?.keeperRules?.roundConflictResolution ?? "earlier",
+  );
+  const teamNameOf = (teamId: Id<"seasonTeams">) =>
+    draftTeams?.find((t) => t._id === teamId)?.name;
+  const playerNameOf = (fpid: number) => nameByFpid.get(fpid)?.name ?? `#${fpid}`;
 
   const [keeperSearch, setKeeperSearch] = useState("");
   const [keeperTeamId, setKeeperTeamId] = useState<Id<"seasonTeams"> | null>(
@@ -241,13 +249,30 @@ export function KeepersTab({ seasonId }: KeepersTabProps) {
           settings.superflexPositions,
         );
       }
-      await addKeeper({
-        seasonId,
-        teamId,
-        fpid,
-        ...(isSnakeOrLinear ? { round: cost } : { price: cost }),
-        ...(planSlotKey ? { planSlotKey } : {}),
-      });
+      if (isSnakeOrLinear) {
+        const added = await withRoundChoice(
+          (round) =>
+            addKeeper({
+              seasonId,
+              teamId,
+              fpid,
+              round,
+              askOnRoundConflict: true,
+              ...(planSlotKey ? { planSlotKey } : {}),
+            }),
+          cost,
+          { playerName: playerNameOf(fpid), teamName: teamNameOf(teamId), action: "add" },
+        );
+        if (!added) return;
+      } else {
+        await addKeeper({
+          seasonId,
+          teamId,
+          fpid,
+          price: cost,
+          ...(planSlotKey ? { planSlotKey } : {}),
+        });
+      }
       setKeeperSearch("");
     } catch (err) {
       setKeeperError(getErrorMessage(err, "Failed to add keeper."));
@@ -305,7 +330,12 @@ export function KeepersTab({ seasonId }: KeepersTabProps) {
   const handleSetRound = async (pickId: Id<"draftPicks">, round: number) => {
     setKeeperError(null);
     try {
-      await setKeeperRoundMutation({ pickId, round });
+      const pick = keepers.find((p) => p._id === pickId);
+      await withRoundChoice((chosen) => setKeeperRoundMutation({ pickId, round: chosen }), round, {
+        playerName: pick ? playerNameOf(pick.fpid) : "this keeper",
+        teamName: pick ? teamNameOf(pick.teamId) : undefined,
+        action: "change",
+      });
     } catch (err) {
       setKeeperError(getErrorMessage(err, "Failed to update keeper round."));
     }
@@ -317,7 +347,17 @@ export function KeepersTab({ seasonId }: KeepersTabProps) {
   ) => {
     setKeeperError(null);
     try {
-      await setKeeperTeamMutation({ pickId, teamId });
+      const pick = keepers.find((p) => p._id === pickId);
+      if (isSnakeOrLinear && pick?.round !== undefined) {
+        await withRoundChoice(
+          (round) =>
+            setKeeperTeamMutation({ pickId, teamId, round, askOnRoundConflict: true }),
+          pick.round,
+          { playerName: playerNameOf(pick.fpid), teamName: teamNameOf(teamId), action: "change" },
+        );
+      } else {
+        await setKeeperTeamMutation({ pickId, teamId });
+      }
     } catch (err) {
       setKeeperError(getErrorMessage(err, "Failed to update keeper team."));
     }
@@ -486,6 +526,7 @@ export function KeepersTab({ seasonId }: KeepersTabProps) {
         onSetStreak={handleSetStreak}
         onRemove={handleRemoveKeeper}
       />
+      {roundConflictModal}
     </Stack>
   );
 }

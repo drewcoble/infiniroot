@@ -432,6 +432,95 @@ describe("snake keepers before the draft order: moves, forfeits, late order", ()
     ).rejects.toThrow(/round 2/);
   });
 
+  it("asks instead of moving when a keeper lands in a round its team has", async () => {
+    const s = await snakeSetup();
+    const errorData = async (promise: Promise<unknown>) => {
+      try {
+        await promise;
+      } catch (err) {
+        return (err as { data?: unknown }).data;
+      }
+      throw new Error("expected the call to be refused");
+    };
+    const team = s.current[1]!;
+    await s.add(team, 10, 3);
+    // No order yet: the nearest open rounds on each side.
+    expect(
+      await errorData(
+        s.owner.mutation(api.infinidraft.draft.picks.addKeeper, {
+          seasonId: s.seasonId,
+          teamId: team,
+          fpid: 11,
+          round: 3,
+          askOnRoundConflict: true,
+        }),
+      ),
+    ).toMatchObject({ code: "keeperRoundTaken", round: 3, earlier: 2, later: 4 });
+    // Choosing the later round adds it there.
+    const later = await s.owner.mutation(api.infinidraft.draft.picks.addKeeper, {
+      seasonId: s.seasonId,
+      teamId: team,
+      fpid: 11,
+      round: 4,
+      askOnRoundConflict: true,
+    });
+    expect((await s.t.run((ctx) => ctx.db.get(later)))?.round).toBe(4);
+
+    // With an order, a forfeited pick counts as taken too.
+    await s.owner.mutation(api.infinidraft.draft.draftOrder.setDraftOrder, {
+      seasonId: s.seasonId,
+      teamIds: s.current,
+    });
+    await s.t.run((ctx) =>
+      ctx.db.insert("draftPickSlots", {
+        draftId: s.draftId,
+        round: 2,
+        originalTeamId: team,
+        currentTeamId: null,
+        updatedAt: 0,
+      }),
+    );
+    expect(
+      await errorData(
+        s.owner.mutation(api.infinidraft.draft.picks.setKeeperRound, {
+          pickId: later,
+          round: 3,
+        }),
+      ),
+    ).toMatchObject({ code: "keeperRoundTaken", round: 3, earlier: 1, later: 4 });
+    await s.owner.mutation(api.infinidraft.draft.picks.setKeeperRound, {
+      pickId: later,
+      round: 1,
+    });
+    expect((await s.t.run((ctx) => ctx.db.get(later)))).toMatchObject({
+      round: 1,
+      pickInRound: 2,
+      overallPick: 2,
+    });
+
+    // Moving a keeper to another team asks too, then takes the chosen round.
+    const other = await s.add(s.current[2]!, 12, 3);
+    expect(
+      await errorData(
+        s.owner.mutation(api.infinidraft.draft.picks.setKeeperTeam, {
+          pickId: other,
+          teamId: team,
+          askOnRoundConflict: true,
+        }),
+      ),
+    ).toMatchObject({ code: "keeperRoundTaken", round: 3, earlier: null, later: 4 });
+    await s.owner.mutation(api.infinidraft.draft.picks.setKeeperTeam, {
+      pickId: other,
+      teamId: team,
+      round: 4,
+      askOnRoundConflict: true,
+    });
+    expect((await s.t.run((ctx) => ctx.db.get(other)))).toMatchObject({
+      teamId: team,
+      round: 4,
+    });
+  });
+
   it("lets the order be set or fixed after the start until a real pick", async () => {
     const s = await snakeSetup();
     await s.add(s.current[1]!, 10, 3);

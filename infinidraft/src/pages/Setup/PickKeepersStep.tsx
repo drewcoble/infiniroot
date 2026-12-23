@@ -20,6 +20,7 @@ import glass from "@shared/glass/GlassMatchupCard.module.css";
 import { WEEK } from "../../constants/general";
 import { DEFAULT_KEEPER_RULES } from "../../constants/leagueSettings";
 import { useDraftRoomPlayers } from "../../hooks/useDraftRoomPlayers";
+import { useKeeperRoundConflict } from "../../components/KeeperRoundConflict";
 import { expandRosterSlots } from "../../lib/rosterSlots";
 import {
   computeKeeperCostRound,
@@ -144,10 +145,15 @@ export function PickKeepersStep({ league, header, onBack, onNext }: StepProps) {
   // it). With no such rule: $1 in an auction, the last round otherwise.
   // Every keeper's cost can be changed here either way.
   const lastRound = expandRosterSlots(league.season.rosterSlots).length;
+  // A round the team already has asks: a round earlier, later, or cancel.
+  const { withRoundChoice, modal: roundConflictModal } = useKeeperRoundConflict(
+    rules.roundConflictResolution ?? "earlier",
+  );
   const fallbackCost = isAuction ? 1 : Math.max(lastRound, 1);
 
   const selfTeam = league.teams.find((team) => team.isSelf) ?? league.teams[0];
   const [teamId, setTeamId] = useState<Id<"seasonTeams"> | undefined>(selfTeam?._id);
+  const teamName = league.teams.find((team) => team._id === teamId)?.name;
   const [showAll, setShowAll] = useState(false);
   const [busyFpid, setBusyFpid] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -277,13 +283,15 @@ export function PickKeepersStep({ league, header, onBack, onNext }: StepProps) {
           await removeKeeper({ pickId: pick._id });
           await repriceAfterRemoval(pick._id);
         }
+      } else if (isAuction) {
+        await addKeeper({ seasonId, teamId, fpid: row.fpid, price: row.cost });
       } else {
-        await addKeeper({
-          seasonId,
-          teamId,
-          fpid: row.fpid,
-          ...(isAuction ? { price: row.cost } : { round: row.cost }),
-        });
+        await withRoundChoice(
+          (round) =>
+            addKeeper({ seasonId, teamId, fpid: row.fpid, round, askOnRoundConflict: true }),
+          row.cost,
+          { playerName: row.name, teamName, action: "add" },
+        );
       }
     } catch (err) {
       setError(getErrorMessage(err, "Couldn't change that keeper."));
@@ -298,9 +306,16 @@ export function PickKeepersStep({ league, header, onBack, onNext }: StepProps) {
     if (!row.pickId || value === row.cost) return true;
     setError(null);
     try {
-      if (isAuction) await setKeeperPrice({ pickId: row.pickId, price: value });
-      else await setKeeperRound({ pickId: row.pickId, round: value });
-      return true;
+      if (isAuction) {
+        await setKeeperPrice({ pickId: row.pickId, price: value });
+        return true;
+      }
+      const pickId = row.pickId;
+      return await withRoundChoice((round) => setKeeperRound({ pickId, round }), value, {
+        playerName: row.name,
+        teamName,
+        action: "change",
+      });
     } catch (err) {
       setError(getErrorMessage(err, "Couldn't change that keeper's cost."));
       return false;
@@ -409,6 +424,7 @@ export function PickKeepersStep({ league, header, onBack, onNext }: StepProps) {
         </div>
       )}
       <StepError error={error} />
+      {roundConflictModal}
       <SetupFooter onBack={onBack} onPrimary={onNext} disabled={busyFpid !== null} />
     </Stack>
   );
