@@ -433,11 +433,14 @@ async function computeKeeperStreak(
 // snake/linear league's costs a draft-slot round instead (`args.round`,
 // SNAKE_DRAFT.md §8) - exactly one of the two applies, chosen by
 // resolveDraftType, mirroring how draftPick already branches on format.
-// A keeper's price must be a whole dollar amount, zero or more.
-function assertKeeperPrice(price: number): void {
-  if (!Number.isInteger(price) || price < 0) {
+// A keeper's price is whole dollars, zero or more: a decimal (from an
+// older price box or a decimal rule) rounds to the nearest dollar, and
+// anything that isn't a number, or is below zero, is refused.
+function normalizeKeeperPrice(price: number): number {
+  if (!Number.isFinite(price) || price < 0) {
     throw new Error("A keeper's price must be a whole dollar amount, $0 or more.");
   }
+  return Math.round(price);
 }
 
 // A keeper round outside the draft (a cost worked out from a deeper roster
@@ -567,8 +570,7 @@ export const addKeeper = mutation({
       if (args.price === undefined) {
         throw new Error("A price is required for this keeper.");
       }
-      assertKeeperPrice(args.price);
-      price = args.price;
+      price = normalizeKeeperPrice(args.price);
     } else {
       if (args.round === undefined) {
         throw new Error("A round is required for this keeper.");
@@ -725,7 +727,7 @@ export const setKeeperStreak = mutation({
 export const setKeeperPrice = mutation({
   args: { pickId: v.id("draftPicks"), price: v.number() },
   handler: async (ctx, args) => {
-    assertKeeperPrice(args.price);
+    const price = normalizeKeeperPrice(args.price);
     const pick = await ctx.db.get(args.pickId);
     if (!pick) {
       throw new Error("Pick not found.");
@@ -739,7 +741,7 @@ export const setKeeperPrice = mutation({
         "This draft has already started, so keepers are locked.",
       );
     }
-    await ctx.db.patch(args.pickId, { price: args.price });
+    await ctx.db.patch(args.pickId, { price });
     await invalidateDraftValues(ctx, pick.draftId);
     return null;
   },
@@ -815,9 +817,11 @@ export const setKeeperRound = mutation({
       filledPositions(otherPicks.filter((p) => p._id !== pick._id)),
       forfeited,
     );
-    if (resolved === null) {
+    // A hand-picked round doesn't move: if it's taken, say so.
+    const requested = clampKeeperRound(args.round, season);
+    if (resolved === null || resolved.round !== requested) {
       throw new Error(
-        "This team has no open round near the requested one - remove or move another keeper first.",
+        `This team already has a keeper in round ${requested}, or that pick was forfeited or traded.`,
       );
     }
     const forfeitedByRound = await countForfeitedByRound(ctx, draft._id);

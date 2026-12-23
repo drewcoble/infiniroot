@@ -66,7 +66,8 @@ function KeeperCostInput({
   isAuction: boolean;
   max?: number | undefined;
   label: string;
-  onSave: (value: number) => void;
+  // Resolves false when the save was refused, so the box goes back.
+  onSave: (value: number) => Promise<boolean>;
 }) {
   const [draft, setDraft] = useState<string | number>(value);
   useEffect(() => setDraft(value), [value]);
@@ -79,7 +80,11 @@ function KeeperCostInput({
     }
     const clean = Math.min(Math.max(Math.round(n), min), max ?? Number.MAX_SAFE_INTEGER);
     setDraft(clean);
-    if (clean !== value) onSave(clean);
+    if (clean !== value) {
+      void onSave(clean).then((saved) => {
+        if (!saved) setDraft(value);
+      });
+    }
   };
   return (
     <NumberInput
@@ -289,14 +294,16 @@ export function PickKeepersStep({ league, header, onBack, onNext }: StepProps) {
 
   const formatCost = (cost: number) => (isAuction ? `$${cost}` : `Round ${cost}`);
 
-  const changeCost = async (row: CandidateRow, value: number) => {
-    if (!row.pickId || value === row.cost) return;
+  const changeCost = async (row: CandidateRow, value: number): Promise<boolean> => {
+    if (!row.pickId || value === row.cost) return true;
     setError(null);
     try {
       if (isAuction) await setKeeperPrice({ pickId: row.pickId, price: value });
       else await setKeeperRound({ pickId: row.pickId, round: value });
+      return true;
     } catch (err) {
       setError(getErrorMessage(err, "Couldn't change that keeper's cost."));
+      return false;
     }
   };
   const formatGain = (gain: number | null) => {
@@ -370,7 +377,7 @@ export function PickKeepersStep({ league, header, onBack, onNext }: StepProps) {
                     isAuction={isAuction}
                     max={isAuction ? undefined : lastRound}
                     label={`${row.name} keeper ${isAuction ? "price" : "round"}`}
-                    onSave={(value) => void changeCost(row, value)}
+                    onSave={(value) => changeCost(row, value)}
                   />
                 ) : (
                   <Text size="sm">{formatCost(row.cost)}</Text>

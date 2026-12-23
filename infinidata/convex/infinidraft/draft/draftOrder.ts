@@ -9,7 +9,7 @@ import {
 import { resolveTeamPositionInRound } from "./pickOrder";
 import { countForfeitedByRound, countRealSlotsThroughRound } from "./pickSlots";
 import { resolveDraftType } from "../../draftType";
-import { syncDraftClock } from "./pickClock";
+import { restartDraftClock } from "./pickClock";
 
 // Snake/linear counterpart to nominationOrder.ts's setNominationOrder/
 // getNominationConfig - same validation shape (teamIds must be exactly the
@@ -179,6 +179,14 @@ async function applyDraftOrder(
       direction: 1,
       updatedAt: Date.now(),
     });
+  } else if (draft.startedAt !== undefined) {
+    // Only reachable before the first real pick (requireOrderEditable):
+    // the turn belongs to the new order's first team.
+    await ctx.db.patch(existingTurn._id, {
+      currentTeamId: teamIds[0]!,
+      direction: 1,
+      updatedAt: Date.now(),
+    });
   } else if (
     existingTurn.currentTeamId !== null &&
     !uniqueGiven.has(existingTurn.currentTeamId)
@@ -249,8 +257,9 @@ export const setDraftOrder = mutation({
       .collect();
     validateTeamIds(teams, args.teamIds);
     await applyDraftOrder(ctx, season, draft, args.teamIds);
-    // A draft that started with no order gets its first clock now.
-    if (draft.startedAt !== undefined) await syncDraftClock(ctx, draft._id);
+    // A draft that started before its order was set (or fixed) gets a
+    // fresh clock for whoever picks first now.
+    if (draft.startedAt !== undefined) await restartDraftClock(ctx, draft._id);
     return null;
   },
 });
@@ -281,7 +290,7 @@ export const randomizeDraftOrder = mutation({
     }
 
     await applyDraftOrder(ctx, season, draft, shuffled);
-    if (draft.startedAt !== undefined) await syncDraftClock(ctx, draft._id);
+    if (draft.startedAt !== undefined) await restartDraftClock(ctx, draft._id);
     return shuffled;
   },
 });

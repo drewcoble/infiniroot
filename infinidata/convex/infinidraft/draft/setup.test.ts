@@ -252,7 +252,7 @@ describe("Yahoo settings resync", () => {
 });
 
 describe("keeper rule builder", () => {
-  it("refuses a keeper price that isn't a whole dollar amount", async () => {
+  it("rounds a decimal keeper price and refuses a negative or missing one", async () => {
     const s = await setup();
     await s.t.run(async (ctx) => {
       await ctx.db.patch(s.seasonId, { useKeepers: true });
@@ -264,7 +264,7 @@ describe("keeper rule builder", () => {
         updatedAt: 0,
       });
     });
-    for (const price of [-1, 2.5, Number.NaN]) {
+    for (const price of [-1, Number.NaN]) {
       await expect(
         s.owner.mutation(api.infinidraft.draft.picks.addKeeper, {
           seasonId: s.seasonId,
@@ -274,6 +274,13 @@ describe("keeper rule builder", () => {
         }),
       ).rejects.toThrow(/whole dollar/);
     }
+    const pickId = await s.owner.mutation(api.infinidraft.draft.picks.addKeeper, {
+      seasonId: s.seasonId,
+      teamId: s.current[0]!,
+      fpid: 10,
+      price: 2.5,
+    });
+    expect((await s.t.run((ctx) => ctx.db.get(pickId)))?.price).toBe(3);
   });
 
   it("saves per-keeper multipliers and a max price", async () => {
@@ -435,11 +442,19 @@ describe("snake keepers before the draft order: moves, forfeits, late order", ()
     });
     const draft = await s.t.run((ctx) => ctx.db.get(s.draftId));
     expect(draft?.draftOrder).toEqual(s.current);
-    // It can still be fixed until the first real pick...
+    // It can still be fixed until the first real pick, and the turn moves
+    // to the new first team...
     await s.owner.mutation(api.infinidraft.draft.draftOrder.setDraftOrder, {
       seasonId: s.seasonId,
       teamIds: [...s.current].reverse(),
     });
+    const turn = await s.t.run((ctx) =>
+      ctx.db
+        .query("draftNominationTurns")
+        .withIndex("by_draft", (q) => q.eq("draftId", s.draftId))
+        .first(),
+    );
+    expect(turn?.currentTeamId).toBe(s.current[2]);
     // ...then it locks like any other setting after the start.
     await s.t.run((ctx) =>
       ctx.db.insert("draftPicks", {

@@ -86,8 +86,9 @@ export function computeKeeperCost(
   priorPrice: number | undefined,
   maxCost?: number,
 ): number | null {
+  // Whole dollars, like the price the server saves.
   const capped = (cost: number) =>
-    maxCost !== undefined ? Math.min(cost, maxCost) : cost;
+    Math.round(maxCost !== undefined ? Math.min(cost, maxCost) : cost);
   if (priorPrice === undefined || priorPrice === 0) {
     return formula.undraftedCost !== undefined
       ? capped(formula.undraftedCost)
