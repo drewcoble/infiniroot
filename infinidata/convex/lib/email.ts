@@ -1,10 +1,12 @@
 import { processEnv } from "./env";
 
 /**
- * The older one-off Resend sender, still used by Convex Auth's password-reset
- * code (convex/authPasswordReset.ts, gone at the Clerk cutover) and the Yahoo
- * reconnect alert (convex/infinidraft/yahoo/alerts.ts). New emails go
- * through internal.email.send (convex/email.tsx) - see infinidata/EMAIL.md.
+ * The older one-off Resend sender, now used only by Convex Auth's
+ * password-reset code (convex/authPasswordReset.ts, gone at the Clerk
+ * cutover; delete this file with it). It skips the do-not-send list, so
+ * nothing new should use it: every other email, the Yahoo reconnect alert
+ * included (story 513), goes through internal.email.send (convex/email.tsx)
+ * - see infinidata/EMAIL.md.
  *
  * Raw fetch() rather than the `resend` npm SDK, matching every other
  * integration in this codebase (FantasyPros/Sleeper/Yahoo/Gemini) - Stripe

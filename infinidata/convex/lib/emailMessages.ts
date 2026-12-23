@@ -11,6 +11,12 @@ export const emailMessageValidator = v.union(
     template: v.literal("welcome"),
     data: v.object({ name: v.union(v.string(), v.null()) }),
   }),
+  // Story 513: a commissioner's Yahoo token died. link is null when the
+  // app's base URL isn't set.
+  v.object({
+    template: v.literal("yahooReconnect"),
+    data: v.object({ link: v.union(v.string(), v.null()) }),
+  }),
 );
 
 export type EmailMessage = Infer<typeof emailMessageValidator>;

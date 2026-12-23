@@ -87,13 +87,11 @@ describe("reportUnmatchedPlayers", () => {
 });
 
 describe("token failure", () => {
-  it("opens a reconnect alert, emails once, and a reconnect resolves it", async () => {
+  // The email itself (sent through internal.email.send, story 513) is
+  // covered in convex/email.test.ts; here it's just queued once.
+  it("opens a reconnect alert, queues one email, and a reconnect resolves it", async () => {
     const { t, ownerId } = await setup();
-    vi.stubEnv("RESEND_API_KEY", "re_test");
-    vi.stubEnv("RESEND_FROM_EMAIL", "InfiniFantasy <hello@mail.infinifantasy.com>");
     vi.stubEnv("APP_BASE_URL_INFINIFAAB", "https://faab.example.com/");
-    const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
-    vi.stubGlobal("fetch", fetchMock);
 
     await t.action(internal.infinidraft.yahoo.alerts.notifyTokenFailure, { userId: ownerId });
     await t.action(internal.infinidraft.yahoo.alerts.notifyTokenFailure, { userId: ownerId });
@@ -101,10 +99,14 @@ describe("token failure", () => {
     const open = await openAlerts(t);
     expect(open).toHaveLength(1);
     expect(open[0]).toMatchObject({ kind: "token_failed", link: "https://faab.example.com/?yahooReconnect=1" });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const body = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
-    expect(body.to).toEqual(["commish@example.com"]);
-    expect(body.html).toContain("https://faab.example.com/?yahooReconnect=1");
+    const scheduled = await t.run(async (ctx) => ctx.db.system.query("_scheduled_functions").collect());
+    expect(scheduled).toHaveLength(1);
+    expect(scheduled[0]!.args[0]).toMatchObject({
+      to: "commish@example.com",
+      app: "infinifaab",
+      message: { template: "yahooReconnect", data: { link: "https://faab.example.com/?yahooReconnect=1" } },
+      idempotencyKey: `yahooReconnect:${open[0]!._id}`,
+    });
 
     await t.mutation(internal.infinidraft.yahoo.oauth.saveTokens, {
       userId: ownerId,

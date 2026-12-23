@@ -11,7 +11,6 @@ import {
 import { internal } from "../../_generated/api";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { requireSeasonOwner } from "../../lib/access";
-import { sendEmail } from "../../lib/email";
 import { requireAppBaseUrl } from "./client";
 
 /**
@@ -51,7 +50,7 @@ function sameAlert(
 
 // Opens the alert, or refreshes the already-open one with the same
 // (kind, season, source). `created` is false for a refresh, so callers only
-// notify the first time.
+// notify the first time; `alertId` names the open alert either way.
 export const raiseAlert = internalMutation({
   args: {
     ownerId: v.id("users"),
@@ -62,7 +61,7 @@ export const raiseAlert = internalMutation({
     link: v.optional(v.string()),
     players: v.optional(v.array(v.string())),
   },
-  handler: async (ctx, args): Promise<{ created: boolean }> => {
+  handler: async (ctx, args): Promise<{ created: boolean; alertId: Id<"yahooAlerts"> }> => {
     const now = Date.now();
     const existing = (await openAlertsForOwner(ctx, args.ownerId)).find((row) =>
       sameAlert(row, args),
@@ -74,10 +73,10 @@ export const raiseAlert = internalMutation({
         players: args.players,
         updatedAt: now,
       });
-      return { created: false };
+      return { created: false, alertId: existing._id };
     }
-    await ctx.db.insert("yahooAlerts", { ...args, createdAt: now, updatedAt: now });
-    return { created: true };
+    const alertId = await ctx.db.insert("yahooAlerts", { ...args, createdAt: now, updatedAt: now });
+    return { created: true, alertId };
   },
 });
 
@@ -180,13 +179,16 @@ function reconnectLink(): string | undefined {
 
 // The commissioner's Yahoo refresh token is dead (revoked, expired, password
 // reset). Opens the alert and, the first time, emails them the reconnect link
-// - never throws, so it can't mask the sync error that triggered it.
+// - never throws, so it can't mask the sync error that triggered it. The email
+// goes through internal.email.send (story 513), which skips an address on the
+// do-not-send list and logs why; the alert's id as the idempotency key keeps
+// it to one email per failure.
 export const notifyTokenFailure = internalAction({
   args: { userId: v.id("users") },
   handler: async (ctx, args): Promise<void> => {
     try {
       const link = reconnectLink();
-      const { created } = await ctx.runMutation(internal.infinidraft.yahoo.alerts.raiseAlert, {
+      const { created, alertId } = await ctx.runMutation(internal.infinidraft.yahoo.alerts.raiseAlert, {
         ownerId: args.userId,
         kind: "token_failed",
         message:
@@ -198,12 +200,11 @@ export const notifyTokenFailure = internalAction({
         userId: args.userId,
       });
       if (!email) return;
-      await sendEmail({
+      await ctx.scheduler.runAfter(0, internal.email.send, {
         to: email,
-        subject: "Reconnect Yahoo to keep InfiniFaab running",
-        html:
-          "<p>Your Yahoo connection stopped working, so InfiniFaab can't read your league until you reconnect.</p>" +
-          (link ? `<p><a href="${link}">Reconnect Yahoo</a></p>` : ""),
+        app: "infinifaab",
+        message: { template: "yahooReconnect", data: { link: link ?? null } },
+        idempotencyKey: `yahooReconnect:${alertId}`,
       });
     } catch (error) {
       console.error("notifyTokenFailure failed", error);
