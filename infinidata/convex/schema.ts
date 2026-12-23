@@ -8,6 +8,7 @@ import { liveGameValidator } from "./lib/liveGames";
 import { draftTypeValidator } from "./draftType";
 import { leagueTypeValidator } from "./leagueType";
 import { leagueShapeFieldsValidator } from "./lib/leagueShape";
+import { emailEventTypeValidator, emailSuppressionReasonValidator } from "./lib/emailSuppressions";
 import { waiverProviderValidator, waiverReadingsValidator } from "./lib/waiverSettingsCheck";
 import {
   alertChannelValidator,
@@ -249,13 +250,29 @@ export default defineSchema({
     .index("by_clerk_user_id", ["clerkUserId"]),
 
   // Addresses internal.email.send never mails (convex/email.tsx), stored
-  // lowercased (convex/lib/emailSuppressions.ts). Story 179 adds rows from
-  // Resend's bounce and complaint webhooks.
+  // lowercased (convex/lib/emailSuppressions.ts). convex/emailEvents.ts adds
+  // a row on a hard bounce or a spam complaint (story 179); "manual" rows are
+  // added by hand in the dashboard. Rows are kept until someone deletes one.
   emailSuppressions: defineTable({
     email: v.string(),
-    reason: v.union(v.literal("bounced"), v.literal("complained"), v.literal("manual")),
+    reason: emailSuppressionReasonValidator,
     createdAt: v.number(),
   }).index("by_email", ["email"]),
+
+  // Resend's delivered, bounced and complained events for mail sent through
+  // internal.email.send (story 179, convex/emailEvents.ts), one row each,
+  // kept EMAIL_EVENT_RETENTION_MS (90 days) and purged by a daily cron.
+  emailEvents: defineTable({
+    email: v.string(),
+    type: emailEventTypeValidator,
+    // Resend's bounce.type / bounce.subType, e.g. "Permanent" / "General".
+    bounce: v.optional(v.object({ type: v.string(), subType: v.string() })),
+    // Resend's id for the email the event is about.
+    resendId: v.string(),
+    createdAt: v.number(),
+  })
+    .index("by_email", ["email"])
+    .index("by_created", ["createdAt"]),
 
   userProfiles: defineTable({
     // Optional + still indexed during migration away from tokenIdentifier;

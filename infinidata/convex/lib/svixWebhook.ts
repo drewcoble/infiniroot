@@ -1,5 +1,5 @@
-// Checks a webhook signed the Svix way, which is how Clerk sends its
-// webhooks (story 166): https://docs.svix.com/receiving/verifying-payloads/how-manual
+// Checks a webhook signed the Svix way, which is how Clerk (story 166) and
+// Resend (story 179) send theirs: https://docs.svix.com/receiving/verifying-payloads/how-manual
 //
 // - The signing secret is `whsec_` + base64 key bytes.
 // - The signed content is `${svix-id}.${svix-timestamp}.${raw body}`,

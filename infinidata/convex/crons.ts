@@ -152,6 +152,16 @@ crons.daily(
   {},
 )
 
+// Resend's delivery events are kept 90 days (convex/emailEvents.ts's
+// purgeOldEmailEvents deletes older ones 100 at a time). The do-not-send
+// list itself (emailSuppressions) is never purged.
+crons.daily(
+  'purge old email events',
+  { hourUTC: 9, minuteUTC: 30 },
+  internal.emailEvents.purgeOldEmailEvents,
+  {},
+)
+
 // Live in-game fantasy points for infinileague's Players tab (see
 // convex/sleeper/livePoints.ts). Every run first checks nflGames for a game
 // inside its kickoff window and returns immediately otherwise, so outside
