@@ -17,7 +17,7 @@ export const SNAKE_PRESETS: ReadonlyArray<{
 }> = [
   { value: "balanced", label: "Balanced", blurb: "Trade off RB and WR early, QB and TE later." },
   { value: "heroRb", label: "Hero RB", blurb: "One RB in round 1, then WRs." },
-  { value: "zeroRb", label: "Zero RB", blurb: "WRs early, then a QB, RBs later." },
+  { value: "zeroRb", label: "Zero RB", blurb: "Elite QB and WRs early, then a TE, RBs later." },
   {
     value: "onesies",
     label: "Onesies",
@@ -30,9 +30,9 @@ export const SNAKE_PRESETS: ReadonlyArray<{
   },
 ];
 
-// Drew (Dec 23): Onesies is the only preset that goes after the "onesie"
-// positions (QB, TE) early; the others wait on them, so each preset reads
-// differently. Zero RB takes its QB around round 5, once its WRs are in.
+// Drew (Dec 23): Onesies goes after the "onesie" positions (QB, TE) early
+// with RB and WR around them. Zero RB skips RBs early to land an elite QB
+// (round 3), WRs and a TE (round 5). Balanced and Hero RB wait on QB and TE.
 // A preset says which round each QB and TE starter leans
 // toward, and the order RB and WR take every other round. Kickers and
 // defenses always go last.
@@ -50,9 +50,9 @@ const SHAPES: Record<SnakePreset, PresetShape> = {
   balanced: { qbRounds: [6, 8], teRounds: [7], rbWr: ["RB", "WR"] },
   heroRb: { qbRounds: [7, 9], teRounds: [8], rbWr: ["RB", "WR", "WR", "WR", "RB", "WR", "RB"] },
   zeroRb: {
-    qbRounds: [5, 8],
-    teRounds: [7],
-    rbWr: ["WR", "WR", "WR", "WR", "RB", "RB", "RB", "WR", "RB"],
+    qbRounds: [3, 7],
+    teRounds: [5],
+    rbWr: ["WR", "WR", "WR", "RB", "RB", "RB", "WR", "RB"],
   },
   onesies: { qbRounds: [3, 9], teRounds: [2], rbWr: ["RB", "WR", "WR", "RB"] },
   superflexHeavy: { qbRounds: [1, 3], teRounds: [8], rbWr: ["RB", "WR"] },
