@@ -174,8 +174,14 @@ function OptionsList({ league }: { league: SetupLeague }) {
       </Stack>
       {league.isStarted && (
         <Alert color="yellow" variant="light" icon={<TriangleAlert size={18} />}>
-          The draft has started, so most of these are locked. The order, your strategy and
-          the league settings page can still change.
+          {`The draft has started, so most of these are locked. ${[
+            ...(orderLock.locked ? [] : [isAuction ? "The nomination order" : "The draft order"]),
+            ...(isAuction ? ["your strategy"] : []),
+            "the league settings page",
+          ]
+            .join(", ")
+            .replace(/, ([^,]*)$/, " and $1")
+            .replace(/^t/, "T")} can still change.`}
         </Alert>
       )}
       {groups.map((group) => (

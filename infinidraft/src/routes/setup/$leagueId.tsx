@@ -1,4 +1,4 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useCanGoBack, useNavigate, useRouter } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
 import { api } from "@infinidata/api";
 import { useLoadingSplash } from "@shared/LoadingSplash";
@@ -27,6 +27,8 @@ function SetupRoute() {
   const { step, from } = Route.useSearch();
   const fromOptions = from === "options" && leagueId !== "new";
   const navigate = useNavigate();
+  const router = useRouter();
+  const canGoBack = useCanGoBack();
   const currentUser = useQuery(api.users.getCurrentUser);
   const seasons = useQuery(api.leagues.listSeasons, {});
   useLoadingSplash(seasons === undefined);
@@ -53,16 +55,17 @@ function SetupRoute() {
             replace: true,
           });
         }}
-        onExit={(inSetup) =>
+        onExit={(inSetup) => {
+          // Opened from Options: step back to it, so the browser's Back
+          // doesn't reopen the step or land on Options twice.
+          if (fromOptions && canGoBack) {
+            router.history.back();
+            return;
+          }
           void (fromOptions || (!inSetup && leagueId !== "new")
-            ? navigate({
-                to: "/league/$leagueId/options",
-                params: { leagueId },
-                // Back from Options shouldn't reopen the step.
-                replace: fromOptions,
-              })
-            : navigate({ to: "/" }))
-        }
+            ? navigate({ to: "/league/$leagueId/options", params: { leagueId } })
+            : navigate({ to: "/" }));
+        }}
         onFinished={() =>
           void navigate({
             to: "/league/$leagueId/draft",
