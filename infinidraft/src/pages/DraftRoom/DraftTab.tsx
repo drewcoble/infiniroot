@@ -4,7 +4,6 @@ import { useMemo, useState } from "react";
 import { api } from "@infinidata/api";
 import type { Doc, Id } from "@infinidata/dataModel";
 import { PlayerDetailModal } from "../../components/PlayerDetailModal";
-import { GenericValuesNotice } from "../../components/GenericValuesNotice";
 import {
   filterRelevantPlayers,
   scoringConfigFromSeason,
@@ -100,9 +99,8 @@ export function DraftTab({ seasonId, teams }: DraftTabProps) {
           scoringConfig: scoringConfigFromSeason(settings),
         }
       : "skip",
-  ) as { isGeneric: boolean; rows: DraftTierRow[] } | undefined;
+  ) as { rows: DraftTierRow[] } | undefined;
   const tieredValues = draftBoardResult?.rows;
-  const usingGenericValues = draftBoardResult?.isGeneric ?? false;
 
   const removePick = useMutation(api.infinidraft.draft.picks.removePick);
   const reorderShortlist = useMutation(api.infinidraft.draft.tags.reorderShortlist);
@@ -319,7 +317,6 @@ export function DraftTab({ seasonId, teams }: DraftTabProps) {
           })()}
         </Text>
       )}
-      {usingGenericValues && <GenericValuesNotice />}
       {isStarted && nominationResults && (
         <GlassRecommendedNominations
           results={nominationResults}

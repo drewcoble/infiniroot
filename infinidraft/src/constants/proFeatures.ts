@@ -1,6 +1,7 @@
-// What Pro actually unlocks, kept in one place so BillingPage and
-// UpgradePrompt show the same list rather than two copies drifting apart -
-// mirrors what's gated server-side (see STRIPE.md's "Built" section):
+// What Pro used to unlock, shown only on the (unlinked) BillingPage.
+// InfiniDraft has no paid tier now (sc-496): none of these are gated any
+// more, and paid features will move to InfiniLeague. Historical gates
+// (see STRIPE.md's "Built" section):
 // convex/leagues.ts's createLeague (league cap) and setUseKeepers
 // (keepers), convex/draft/reportCard.ts (Report Card, and by extension the
 // AI recap it triggers - see convex/gemini/reportSummary.ts),

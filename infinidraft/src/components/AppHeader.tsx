@@ -3,18 +3,15 @@ import { Link, useLocation, useNavigate, useParams } from "@tanstack/react-route
 import { useConvexAuth, useQuery } from "convex/react";
 import {
   Check,
-  CreditCard,
   Database,
   HeartPulse,
   Plus,
   ShieldCheck,
-  Trophy,
 } from "lucide-react";
 import { useMemo } from "react";
 import { api } from "@infinidata/api";
 import { AppHeader as SharedAppHeader } from "@shared/AppHeader";
 import { DRAFT_STATUS_META } from "../lib/draftStatus";
-import { BILLING_LINK_ENABLED } from "../lib/featureFlags";
 import { groupSeasonsByLeague } from "@shared/leagueGroups";
 import { setStoredLeagueId } from "../lib/leagueStorage";
 
@@ -22,7 +19,7 @@ const NEW_LEAGUE_VALUE = "new";
 
 interface AppHeaderProps {
   // Hides just the league picker + mode-switch button, keeping the
-  // overflow menu (Billing/Go Pro, Admin, Data, theme, sign out) - for the
+  // overflow menu (Admin, Data, theme, sign out) - for the
   // dashboard (routes/index.tsx), which has a signed-in user but no
   // "current league" to show either of those for (the dashboard's own
   // league-card grid already *is* the league picker).
@@ -30,7 +27,7 @@ interface AppHeaderProps {
 }
 
 // Thin infinidraft-specific wrapper around @shared/AppHeader: fetches this
-// app's own league/user/entitlement data, builds the league-picker dropdown
+// app's own league/user data, builds the league-picker dropdown
 // content (owned/shared split with draft-status badges, "New League"
 // footer) and the Billing/Admin/Data overflow items, and the Setup/Draft
 // Room mode-switch button - all things the other two apps don't have.
@@ -57,7 +54,6 @@ export function AppHeader({ hideLeagueControls = false }: AppHeaderProps = {}) {
     api.leagues.listSeasons,
     isAuthenticated ? {} : "skip",
   );
-  const entitlement = useQuery(api.infinidraft.billing.queries.getMyEntitlement);
 
   const inSeason = location.pathname.startsWith("/season");
   const selectedLeague = seasonsList?.find((l) => l._id === leagueId);
@@ -197,24 +193,6 @@ export function AppHeader({ hideLeagueControls = false }: AppHeaderProps = {}) {
               </Menu.Item>
             </Link>
           </>
-        )
-      }
-      userMenuItems={
-        BILLING_LINK_ENABLED && (
-          <Link to="/billing" style={{ textDecoration: "none" }}>
-            <Menu.Item
-              component="span"
-              leftSection={
-                entitlement?.hasProAccess ? (
-                  <CreditCard size={16} />
-                ) : (
-                  <Trophy size={16} />
-                )
-              }
-            >
-              {entitlement?.hasProAccess ? "Billing" : "Go Pro"}
-            </Menu.Item>
-          </Link>
         )
       }
     />

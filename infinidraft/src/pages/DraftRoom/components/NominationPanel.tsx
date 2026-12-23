@@ -15,7 +15,6 @@ import type { ConsistencyLabel } from "../../../lib/consistency";
 import { positionColorOrDefault } from "@shared/positionColors";
 import { pillStyle, rankPillStyle } from "@shared/glass/pills";
 import { formatSignedDollar, keeperValueColor } from "../../../lib/keeperValue";
-import { GenericValueBadge } from "../../../components/GenericValueBadge";
 import { useHoldRepeat } from "@shared/useHoldRepeat";
 import { GlassSearch } from "@shared/glass/GlassSearch";
 import glass from "@shared/glass/GlassMatchupCard.module.css";
@@ -69,13 +68,6 @@ interface NominationPanelProps {
   onNominate: (fpid: number) => void;
   onAddCustomPlayer: (name: string, position: Position) => void;
 
-  // True when draftValueByFpid/nominatedValue are convex/draftValues.ts's
-  // generic 12-team/$200 fallback rather than this league's real settings -
-  // surfaced once here (rather than annotating every individual $ figure
-  // below) since this panel is a persistent, space-constrained header
-  // shown on every Draft Room tab.
-  usingGenericValues: boolean;
-
   actionError: string | null;
   onSelectPlayer: (fpid: number) => void;
 }
@@ -111,7 +103,6 @@ export function NominationPanel({
   draftValueByFpid,
   onNominate,
   onAddCustomPlayer,
-  usingGenericValues,
   actionError,
   onSelectPlayer,
 }: NominationPanelProps) {
@@ -127,7 +118,6 @@ export function NominationPanel({
             <span className={glass.sectionLabel} style={{ whiteSpace: "nowrap" }}>
               Pick {nextPickNumber} of {totalPicks}
             </span>
-            {usingGenericValues && <GenericValueBadge />}
           </Group>
           {activeNomination
             ? nominatingTeam && (

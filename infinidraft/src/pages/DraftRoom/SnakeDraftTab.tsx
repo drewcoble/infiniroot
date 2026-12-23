@@ -7,7 +7,6 @@ import { PlayerDetailModal } from "../../components/PlayerDetailModal";
 import { PickClockReadout } from "../../components/PickClockReadout";
 import { AutopickControls } from "../../components/AutopickControls";
 import { isPickOpen, usePickClockView } from "../../hooks/usePickClock";
-import { GenericValuesNotice } from "../../components/GenericValuesNotice";
 import { getErrorMessage } from "@shared/errors";
 import { GlassPositionFilter } from "@shared/glass/GlassPositionFilter";
 import { GlassSearch } from "@shared/glass/GlassSearch";
@@ -105,7 +104,7 @@ export function SnakeDraftTab({ seasonId, teams }: SnakeDraftTabProps) {
           scoringConfig: scoringConfigFromSeason(settings),
         }
       : "skip",
-  ) as { isGeneric: boolean; rows: DraftTierRow[] } | undefined;
+  ) as { rows: DraftTierRow[] } | undefined;
   const { adpByFpid } = useDraftRoomPlayers(WEEK, picks);
   // The available list here isn't trimmed to draft-relevant players, so
   // rookie badges come from the full (indexed) rookie list instead.
@@ -351,7 +350,6 @@ export function SnakeDraftTab({ seasonId, teams }: SnakeDraftTabProps) {
 
   return (
     <Stack gap="md" py="sm">
-      {draftBoardResult?.isGeneric && <GenericValuesNotice />}
       {settings?.draftStatus === "pre_draft" &&
         settings.sleeperDraftScheduledAt !== undefined && (
           <Text size="sm">

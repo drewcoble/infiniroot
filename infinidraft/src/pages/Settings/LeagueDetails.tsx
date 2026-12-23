@@ -1,9 +1,7 @@
 import { useEffect, useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
-import { Link } from "@tanstack/react-router";
-import { Play, Trophy, Undo2 } from "lucide-react";
+import { Play, Undo2 } from "lucide-react";
 import {
-  Anchor,
   Badge,
   Button,
   Card,
@@ -43,7 +41,6 @@ import { LeagueImportWizard } from "./components/LeagueImportWizard";
 import { YahooLeagueImportWizard } from "./components/YahooLeagueImportWizard";
 import { EspnLeagueImportWizard } from "./components/EspnLeagueImportWizard";
 import { LiveSyncCard } from "./components/LiveSyncCard";
-import { UpgradePrompt } from "../../components/UpgradePrompt";
 import { LockedNotice } from "../../components/LockedNotice";
 import { useDraftPhase } from "../../hooks/useDraftPhase";
 import { useSleeperDraftScheduleRefresh } from "../../hooks/useSleeperDraftScheduleRefresh";
@@ -66,7 +63,6 @@ export function LeagueDetails({
   onLeagueDeleted,
 }: LeagueDetailsProps) {
   const settingsList = useQuery(api.leagues.listSeasons, {});
-  const entitlement = useQuery(api.infinidraft.billing.queries.getMyEntitlement);
   const createSettings = useMutation(api.leagues.createLeague);
   const updateSettings = useMutation(api.leagues.updateSeason);
   const draftTeams = useQuery(
@@ -459,19 +455,6 @@ export function LeagueDetails({
     }
   };
 
-  if (
-    createMode === "choice" &&
-    entitlement &&
-    !entitlement.hasProAccess &&
-    !entitlement.canCreateFreeLeague
-  ) {
-    return (
-      <UpgradePrompt
-        title={`Free plan is limited to ${entitlement.freeLeagueLimit} leagues per year`}
-      />
-    );
-  }
-
   if (createMode === "choice") {
     return (
       <LeagueCreateChoice
@@ -596,7 +579,7 @@ export function LeagueDetails({
                 checked: settings.useKeepers ?? true,
                 onChange: handleToggleUseKeepers,
                 error: useKeepersError,
-                disabled: !entitlement?.hasProAccess || isStarted,
+                disabled: isStarted,
                 ...(isStarted
                   ? {
                       lockedMessage:
@@ -611,7 +594,6 @@ export function LeagueDetails({
                 checked: form.useKeepers,
                 onChange: (checked) => setForm({ ...form, useKeepers: checked }),
                 error: null,
-                disabled: !entitlement?.hasProAccess,
               }
         }
       />
@@ -821,21 +803,9 @@ export function LeagueDetails({
               <Text size="sm" c="dimmed">
                 SUPERFLEX eligible: {settings.superflexPositions.join(", ")}
               </Text>
-              {entitlement && !entitlement.hasProAccess ? (
-                <Group gap={4} wrap="nowrap">
-                  <Text size="sm" c="dimmed">
-                    Use Keepers:
-                  </Text>
-                  <Trophy size={14} />
-                  <Text size="sm" c="dimmed">
-                    Pro only
-                  </Text>
-                </Group>
-              ) : (
-                <Text size="sm" c="dimmed">
-                  Use Keepers: {(settings.useKeepers ?? true) ? "Yes" : "No"}
-                </Text>
-              )}
+              <Text size="sm" c="dimmed">
+                Use Keepers: {(settings.useKeepers ?? true) ? "Yes" : "No"}
+              </Text>
             </Group>
           </Stack>
         </Card>
@@ -992,17 +962,6 @@ export function LeagueDetails({
               </List.Item>
             ))}
           </List>
-          {entitlement && !entitlement.hasProAccess && (
-            <Text size="sm" c="orange.6">
-              You're on the free plan ({entitlement.freeLeaguesUsed} of{" "}
-              {entitlement.freeLeagueLimit} leagues created this year) -
-              deleting this league won't free up a slot for a new one.{" "}
-              <Anchor component={Link} to="/billing" size="sm">
-                Upgrade to Pro
-              </Anchor>{" "}
-              for unlimited leagues.
-            </Text>
-          )}
           {deleteError && (
             <Text c="red" size="sm">
               {deleteError}

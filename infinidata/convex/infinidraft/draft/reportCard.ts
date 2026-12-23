@@ -36,7 +36,6 @@ import {
   getConsistencyLabel,
   type ConsistencyLabel,
 } from "./consistency";
-import { hasProAccess } from "../../lib/entitlements";
 
 type Position = (typeof POSITIONS)[number];
 
@@ -342,8 +341,7 @@ interface TeamRaw {
   lowOutputCount: number;
 }
 
-// Shared by getDraftReportCardPublic (a public query, gated on the
-// drafting league owner's Pro status) and getReportCardDataForSummary (an
+// Shared by getDraftReportCardPublic (a public query) and getReportCardDataForSummary (an
 // internalQuery, called from the Gemini report-summary action with no
 // signed-in caller) - both need the exact same computation, just reached
 // via different paths. Takes draft/season as already-loaded docs rather
@@ -358,8 +356,7 @@ async function computeReportCardData(
   // decides real-vs-generic off whoever (if anyone) is making the current
   // request, which is wrong here: this runs from contexts with no signed-
   // in caller at all (the scheduled snapshot job) or where the caller
-  // viewing a public report card link isn't who Report Card's own Pro gate
-  // is checked against (the drafting league's owner). See
+  // viewing a public report card link isn't the league owner. See
   // getRealDraftValues' comment in draftValues.ts for what that bug looked
   // like in practice.
   const values: DraftValueRow[] = await getRealDraftValues(ctx, {
@@ -996,12 +993,9 @@ async function readReportCardData(
 // dollarValue/points everything else here is derived from. Idempotent: a
 // second call just returns the already-stored snapshot untouched.
 //
-// Doesn't check Pro access - freezing is a data-correctness concern, not a
-// monetization one, so a free-tier league still gets a snapshot ready to
-// show the moment its owner upgrades. (Doesn't check draft.kind === "real"
-// either for the same reason a mock draft's owner could still want to look
-// at one, though in practice only syncDraftStatus's real-draft-only
-// scheduling and the Pro-gated UI ever trigger this.)
+// Doesn't check draft.kind === "real" - a mock draft's owner could still
+// want to look at one, though in practice only syncDraftStatus's
+// real-draft-only scheduling and the Report Card page ever trigger this.
 //
 // Not auto-invalidated by a post-completion pick correction - a
 // commissioner fixing a pick after the draft is already "complete" leaves
@@ -1093,12 +1087,7 @@ export const ensureReportCardSnapshotted = mutation({
 // teams.ts's listSeasonTeamsPublic): no ownership check, the unguessable
 // seasonId in the URL is what limits who can find it.
 //
-// Still gated on Pro access, but on the drafting league's OWNER's status
-// (league.ownerId), not the viewer's - there may be no signed-in viewer at
-// all, and Report Card generation is something the league owner pays for,
-// not something every individual visitor would separately subscribe to.
-// This mirrors how the AI recap (convex/infinidraft/gemini/reportSummary.ts) already
-// gates off league.ownerId rather than the caller.
+// Open to every league: InfiniDraft has no paid tier (sc-496).
 export const getDraftReportCardPublic = query({
   args: {
     seasonId: v.id("seasons"),
@@ -1117,11 +1106,8 @@ export const getDraftReportCardPublic = query({
     if (!draft || draft.status !== "complete") {
       return { status: "not_ready" as const };
     }
-
     const league = await ctx.db.get(season.leagueId);
-    if (!league || !(await hasProAccess(ctx, league.ownerId))) {
-      return { status: "requires_upgrade" as const };
-    }
+    if (!league) return { status: "not_ready" as const };
 
     const data = await readReportCardData(ctx, draft, season, args);
 
@@ -1173,7 +1159,7 @@ export const getDraftReportCardPublic = query({
 
 // Internal counterpart of getDraftReportCardPublic, for convex/infinidraft/gemini/
 // reportSummary.ts's generateReportSummary action - a scheduled background
-// job with no signed-in caller. Re-derives the same status/kind/Pro-access
+// job with no signed-in caller. Re-derives the same status/kind
 // checks directly off draftId instead, returning null (rather than
 // throwing) whenever any of them fail - the action just skips generating a
 // summary in that case, since there's no user waiting on a response to
@@ -1191,8 +1177,6 @@ export const getReportCardDataForSummary = internalQuery({
     }
     const season = await ctx.db.get(draft.seasonId);
     if (!season) return null;
-    const league = await ctx.db.get(season.leagueId);
-    if (!league || !(await hasProAccess(ctx, league.ownerId))) return null;
 
     return await readReportCardData(ctx, draft, season, args);
   },
@@ -1200,14 +1184,12 @@ export const getReportCardDataForSummary = internalQuery({
 
 // Backfill trigger for the AI recap - convex/infinidraft/draft/status.ts only ever
 // schedules generateReportSummary once, at the moment a draft first
-// completes, checking Pro access at that exact instant. A free-tier owner
-// who upgrades later would otherwise never get an AI recap for a draft
-// that already finished while they were free (the numeric report card
-// itself doesn't have this problem, since getDraftReportCardPublic
-// re-checks Pro access live on every read). The Report Card page calls this once on
+// completes. If that run failed or was skipped (drafts that finished while
+// Report Card was still a paid feature, or GEMINI_API_KEY unset), the
+// recap would otherwise never appear. The Report Card page calls this once on
 // load whenever it sees status "ok" with a null aiSummary - idempotent
 // (checks for an existing cached row, and generateReportSummary itself
-// re-checks Pro access + a cache row before spending a Gemini call), so
+// re-checks a cache row before spending a Gemini call), so
 // it's safe to call on every such page view, not just the first.
 export const ensureReportSummaryGenerated = mutation({
   args: {
@@ -1219,8 +1201,6 @@ export const ensureReportSummaryGenerated = mutation({
     const { draft } = await requireDraftOwner(ctx, args.seasonId);
     if (draft.status !== "complete" || draft.kind !== "real") return;
 
-    const userId = await getCurrentUserId(ctx);
-    if (!userId || !(await hasProAccess(ctx, userId))) return;
 
     const existing = await ctx.db
       .query("draftReportSummaries")
@@ -1271,10 +1251,6 @@ export const regenerateReportSummary = mutation({
       throw new Error("Draft isn't complete yet.");
     }
 
-    const userId = await getCurrentUserId(ctx);
-    if (!userId || !(await hasProAccess(ctx, userId))) {
-      throw new Error("Report Card is a Pro feature.");
-    }
 
     const existingSummaries = await ctx.db
       .query("draftReportSummaries")

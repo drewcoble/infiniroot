@@ -2,10 +2,8 @@ import { v } from "convex/values";
 import { query, mutation, type QueryCtx, type MutationCtx } from "../../_generated/server";
 import { internal } from "../../_generated/api";
 import type { Id } from "../../_generated/dataModel";
-import { getCurrentUserId } from "../../lib/currentUser";
 import { scoringConfigValidator } from "../../scoring";
 import { requireSeasonOwner } from "../../lib/access";
-import { hasProAccess } from "../../lib/entitlements";
 import { buildInputsFingerprint } from "../gemini/preDraftInsights";
 
 // Resolves this season's kept fpids for the staleness fingerprint below -
@@ -34,9 +32,8 @@ async function listKeeperFpids(
 
 // Owner-only (this page is never a public/shareable link, unlike Report
 // Card - see convex/infinidraft/draft/reportCard.ts's getDraftReportCardPublic comment
-// for that contrast), so gating on the calling user's own Pro status is
-// equivalent to gating on league.ownerId here: requireSeasonOwner already
-// throws unless the caller IS the owner.
+// for that contrast): requireSeasonOwner throws unless the caller IS the
+// owner. Open to every owner: InfiniDraft has no paid tier (sc-496).
 export const getPreDraftInsights = query({
   args: {
     seasonId: v.id("seasons"),
@@ -44,10 +41,7 @@ export const getPreDraftInsights = query({
     scoringConfig: scoringConfigValidator,
   },
   handler: async (ctx, args) => {
-    const { season, league } = await requireSeasonOwner(ctx, args.seasonId);
-    if (!(await hasProAccess(ctx, league.ownerId))) {
-      return { status: "requires_upgrade" as const };
-    }
+    const { season } = await requireSeasonOwner(ctx, args.seasonId);
 
     const cached = await ctx.db
       .query("preDraftInsights")
@@ -79,9 +73,6 @@ export const getPreDraftInsights = query({
 // ensureReportSummaryGenerated - fires once per page view whenever there's
 // no cached row yet; idempotent (checks for an existing row, and
 // generatePreDraftInsights itself re-checks before spending a Gemini call).
-// Silently no-ops for a non-Pro caller rather than throwing - this runs
-// automatically on page load, not from a user-clicked button, so there's no
-// one waiting on an error message.
 export const ensureInsightsGenerated = mutation({
   args: {
     seasonId: v.id("seasons"),
@@ -90,8 +81,6 @@ export const ensureInsightsGenerated = mutation({
   },
   handler: async (ctx, args) => {
     await requireSeasonOwner(ctx, args.seasonId);
-    const userId = await getCurrentUserId(ctx);
-    if (!userId || !(await hasProAccess(ctx, userId))) return;
 
     const existing = await ctx.db
       .query("preDraftInsights")
@@ -114,10 +103,7 @@ export const ensureInsightsGenerated = mutation({
 
 // Manual "Regenerate"/"Refresh" action - clears whatever's cached (stale or
 // not) and re-schedules generation, same pattern as
-// convex/infinidraft/draft/reportCard.ts's regenerateReportSummary. Throws for a non-Pro
-// caller (unlike ensureInsightsGenerated above) since this is a deliberate,
-// user-clicked action that should surface an error rather than silently
-// doing nothing.
+// convex/infinidraft/draft/reportCard.ts's regenerateReportSummary.
 export const regenerateInsights = mutation({
   args: {
     seasonId: v.id("seasons"),
@@ -126,10 +112,6 @@ export const regenerateInsights = mutation({
   },
   handler: async (ctx, args) => {
     await requireSeasonOwner(ctx, args.seasonId);
-    const userId = await getCurrentUserId(ctx);
-    if (!userId || !(await hasProAccess(ctx, userId))) {
-      throw new Error("AI Insights is a Pro feature.");
-    }
 
     const existing = await ctx.db
       .query("preDraftInsights")

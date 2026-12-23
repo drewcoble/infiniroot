@@ -5,7 +5,6 @@ import {
   Anchor,
   Group,
   Loader,
-  Modal,
   Stack,
   Text,
   Title,
@@ -15,7 +14,6 @@ import { Sparkles } from "lucide-react";
 import { api } from "@infinidata/api";
 import type { Id } from "@infinidata/dataModel";
 import type { ScoringConfig } from "../../../types";
-import { UpgradePrompt } from "../../../components/UpgradePrompt";
 
 interface AiInsightsCardProps {
   seasonId: Id<"seasons"> | undefined;
@@ -27,10 +25,7 @@ interface AiInsightsCardProps {
 // value vs. market by position/tier; snake/linear: our rank vs. ADP by
 // position/tier - see convex/gemini/preDraftInsights.ts - plus value-gap
 // counts and keeper-driven scarcity either way) sitting above the pre-draft
-// player table (see PlayersTable.tsx). Pro-only: a
-// free-tier caller never sees any of this - convex/draft/insights.ts's
-// getPreDraftInsights returns "requires_upgrade" with no insight data at all
-// in that case. Only ever rendered for the season's own owner - the pre-
+// player table (see PlayersTable.tsx). Only ever rendered for the season's own owner - the pre-
 // draft page itself is already owner-only (unlike the shareable Report Card
 // link), and getPreDraftInsights enforces that server-side too - so there's
 // no separate "viewer" state to design for here.
@@ -43,22 +38,12 @@ export function AiInsightsCard({
     api.infinidraft.draft.insights.getPreDraftInsights,
     seasonId ? { seasonId, week, scoringConfig } : "skip",
   );
-  // Only needed for the upgrade-prompt copy below (the actual insight
-  // headlines/body text are already fully $-vs-ADP aware server-side, per
-  // convex/gemini/preDraftInsights.ts) - same `settings.draftType` pattern
-  // AUCTION.md/SNAKE.md document every frontend file uses.
-  const settings = useQuery(
-    api.leagues.getSeasonPublic,
-    seasonId ? { seasonId } : "skip",
-  );
-  const isAuction = (settings?.draftType ?? "auction") === "auction";
 
   const ensureGenerated = useMutation(
     api.infinidraft.draft.insights.ensureInsightsGenerated,
   );
   const regenerate = useMutation(api.infinidraft.draft.insights.regenerateInsights);
   const [isRegenerating, setIsRegenerating] = useState(false);
-  const [upgradeModalOpened, setUpgradeModalOpened] = useState(false);
 
   // Fires once per (season, week, scoring) combo whenever there's no cached
   // row yet - same "auto-backfill on view" pattern as DraftReportCard.tsx's
@@ -84,38 +69,6 @@ export function AiInsightsCard({
   };
 
   if (!seasonId || report === undefined) return null;
-
-  if (report.status === "requires_upgrade") {
-    return (
-      <>
-        <div className={glass.card} style={{ padding: 16 }}>
-          <Stack gap="sm">
-            <Group gap={6}>
-              <Sparkles size={18} />
-              <Title order={4}>AI Insights</Title>
-            </Group>
-            <Anchor size="sm" onClick={() => setUpgradeModalOpened(true)}>
-              Go Pro for AI insights
-            </Anchor>
-          </Stack>
-        </div>
-        <Modal
-          opened={upgradeModalOpened}
-          onClose={() => setUpgradeModalOpened(false)}
-          title="AI Insights is a Pro feature"
-        >
-          <UpgradePrompt
-            bare
-            message={
-              isAuction
-                ? "Get an AI-written briefing on where your league's $ values diverge from the market and how your keepers should shape draft-day strategy."
-                : "Get an AI-written briefing on where your league's rankings diverge from ADP and how your keepers should shape draft-day strategy."
-            }
-          />
-        </Modal>
-      </>
-    );
-  }
 
   if (report.data === null) {
     return (

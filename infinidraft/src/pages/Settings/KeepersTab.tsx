@@ -12,7 +12,6 @@ import {
 import { assignSlotForPick } from "../../lib/slotAssignment";
 import { WEEK } from "../../constants/general";
 import { PlayerDetailModal } from "../../components/PlayerDetailModal";
-import { GenericValuesNotice } from "../../components/GenericValuesNotice";
 import { KeeperCardList } from "./components/KeeperCardList";
 import { KeeperEditModal } from "./components/KeeperEditModal";
 import { KeeperSearchForm } from "./components/KeeperSearchForm";
@@ -54,7 +53,6 @@ export function KeepersTab({ seasonId }: KeepersTabProps) {
       : "skip",
   );
   const draftValues = draftValuesResult?.values;
-  const usingGenericValues = draftValuesResult?.isGeneric ?? false;
   const picks = useQuery(api.infinidraft.draft.picks.listDraftPicks, { seasonId });
   const priceHistory = useQuery(api.infinidraft.draft.history.getPlayerPriceHistory, {
     seasonId,
@@ -357,7 +355,6 @@ export function KeepersTab({ seasonId }: KeepersTabProps) {
               <Text size="md" fw={500}>
                 Add a Keeper
               </Text>
-              {usingGenericValues && <GenericValuesNotice />}
               <SleeperKeeperSuggestions
                 seasonId={seasonId}
                 sleeperLeagueId={settings.sleeperLeagueId}
