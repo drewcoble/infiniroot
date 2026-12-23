@@ -34,11 +34,17 @@ import { useStepSave, type StepProps } from "./stepSave";
 
 type CostKind = "times" | "plus" | "set";
 
-function costKindOf(rules: KeeperRules): { kind: CostKind; amount: number } {
+// extraAdd keeps a formula like "2x + $3" (set in Options) whole: this
+// screen shows it as "x 2" plus a "Then add" row.
+function costKindOf(rules: KeeperRules): {
+  kind: CostKind;
+  amount: number;
+  extraAdd: number;
+} {
   const { multiplier, flatAdd } = rules.defaultFormula;
-  if (multiplier === 0) return { kind: "set", amount: flatAdd };
-  if (multiplier === 1 && flatAdd > 0) return { kind: "plus", amount: flatAdd };
-  return { kind: "times", amount: multiplier };
+  if (multiplier === 0) return { kind: "set", amount: flatAdd, extraAdd: 0 };
+  if (multiplier === 1 && flatAdd > 0) return { kind: "plus", amount: flatAdd, extraAdd: 0 };
+  return { kind: "times", amount: multiplier, extraAdd: flatAdd };
 }
 
 function Row({
@@ -75,14 +81,17 @@ export function KeeperRulesStep({ league, header, onBack, onNext }: StepProps) {
   const initialCost = costKindOf(initial);
   const initialRound = initial.defaultRoundFormula ?? { roundsEarlier: 1 };
 
+  // A league's first time here starts at 3 keepers; a saved "no limit"
+  // stays no limit.
   const [maxKeepers, setMaxKeepers] = useState<number | undefined>(
-    initial.maxKeepersPerTeam ?? 3,
+    league.season.keeperRules ? initial.maxKeepersPerTeam : 3,
   );
   const [maxYears, setMaxYears] = useState<number | undefined>(
     initial.maxConsecutiveYears,
   );
   const [costKind, setCostKind] = useState<CostKind>(initialCost.kind);
   const [costAmount, setCostAmount] = useState<number>(initialCost.amount);
+  const [extraAdd, setExtraAdd] = useState<number>(initialCost.extraAdd);
   const [minimumCost, setMinimumCost] = useState<number | undefined>(
     initial.defaultFormula.minimumCost,
   );
@@ -108,7 +117,7 @@ export function KeeperRulesStep({ league, header, onBack, onNext }: StepProps) {
 
   const defaultFormula = {
     multiplier: costKind === "times" ? costAmount : costKind === "plus" ? 1 : 0,
-    flatAdd: costKind === "times" ? 0 : costAmount,
+    flatAdd: costKind === "times" ? extraAdd : costAmount,
     ...(minimumCost !== undefined ? { minimumCost } : {}),
     ...(undraftedCost !== undefined ? { undraftedCost } : {}),
   };
@@ -135,17 +144,25 @@ export function KeeperRulesStep({ league, header, onBack, onNext }: StepProps) {
 
   const save = async () => {
     // Tiers, limits and fields this screen doesn't show stay as they are.
-    const { keeperOrderMultipliers: _old, maxCost: _oldMax, ...rest } = initial;
+    // trackConsecutiveYears is derived server-side (setKeeperRules) and
+    // isn't accepted from the client.
+    const {
+      keeperOrderMultipliers: _old,
+      maxCost: _oldMax,
+      trackConsecutiveYears: _track,
+      ...rest
+    } = initial;
     void _old;
     void _oldMax;
+    void _track;
+    // Per-keeper multipliers only apply to a plain "x last year's price".
+    const perKeeper = costKind === "times" && extraAdd === 0 ? orderMultipliers : undefined;
     const rules: KeeperRules = {
       ...rest,
       costMode: isAuction ? "dollar" : "round",
       defaultFormula: isAuction ? defaultFormula : initial.defaultFormula,
       ...(isAuction ? {} : { defaultRoundFormula: roundFormula }),
-      ...(isAuction && orderMultipliers
-        ? { keeperOrderMultipliers: orderMultipliers }
-        : {}),
+      ...(isAuction && perKeeper ? { keeperOrderMultipliers: perKeeper } : {}),
       ...(isAuction && maxCost !== undefined ? { maxCost } : {}),
     };
     delete rules.maxKeepersPerTeam;
@@ -157,9 +174,11 @@ export function KeeperRulesStep({ league, header, onBack, onNext }: StepProps) {
 
   // "How that plays out": three sample players under these rules (the
   // first keeper's multiplier when each extra keeper costs more).
-  const previewFormula = orderMultipliers
-    ? { ...defaultFormula, multiplier: orderMultipliers[0] ?? 1 }
-    : defaultFormula;
+  const showPerKeeper = costKind === "times" && extraAdd === 0;
+  const previewFormula =
+    orderMultipliers && showPerKeeper
+      ? { ...defaultFormula, multiplier: orderMultipliers[0] ?? 1 }
+      : defaultFormula;
   const preview = isAuction
     ? [
         { label: "Drafted at $20", cost: computeKeeperCost(previewFormula, 20, maxCost) },
@@ -218,6 +237,7 @@ export function KeeperRulesStep({ league, header, onBack, onNext }: StepProps) {
                   const kind = value as CostKind;
                   setCostKind(kind);
                   setCostAmount(kind === "times" ? 2 : 5);
+                  setExtraAdd(0);
                 }}
                 data={[
                   { label: "×", value: "times" },
@@ -234,6 +254,16 @@ export function KeeperRulesStep({ league, header, onBack, onNext }: StepProps) {
                 {...(costKind === "times" ? {} : { prefix: "$" })}
               />
             </Row>
+            {costKind === "times" && extraAdd > 0 && (
+              <Row label="Then add" onRemove={() => setExtraAdd(0)}>
+                <EditableNumberStepper
+                  value={extraAdd}
+                  onChange={(value) => setExtraAdd(value ?? 0)}
+                  min={0}
+                  prefix="$"
+                />
+              </Row>
+            )}
             <Row label="Never less than">
               <EditableNumberStepper
                 value={minimumCost}
@@ -260,13 +290,15 @@ export function KeeperRulesStep({ league, header, onBack, onNext }: StepProps) {
                 />
               </Row>
             )}
+            {showPerKeeper && (
             <Switch
               label="Each extra keeper costs more"
               description="Replaces the multiplier above for each keeper, in the order a team adds them."
               checked={orderMultipliers !== undefined}
               onChange={(event) => toggleOrderMultipliers(event.currentTarget.checked)}
             />
-            {orderMultipliers?.map((multiplier, index) => (
+            )}
+            {showPerKeeper && orderMultipliers?.map((multiplier, index) => (
               <Row key={index} label={`Keeper ${index + 1}: last year's price ×`}>
                 <EditableNumberStepper
                   value={multiplier}

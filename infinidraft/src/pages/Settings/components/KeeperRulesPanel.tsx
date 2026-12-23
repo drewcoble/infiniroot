@@ -18,6 +18,7 @@ import {
 } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import { ChevronDown, ChevronUp, Plus, Trash2 } from "lucide-react";
+import { Link } from "@tanstack/react-router";
 import { api } from "@infinidata/api";
 import type { Doc } from "@infinidata/dataModel";
 import {
@@ -503,6 +504,41 @@ export function KeeperRulesPanel({ settings }: KeeperRulesPanelProps) {
           )}
         </Group>
       </Card>
+
+      {!isSnakeOrLinear && (
+        <Card padding="sm">
+          <Group justify="space-between" wrap="wrap" gap="sm">
+            <Stack gap={2}>
+              <Text size="sm" fw={500}>
+                Extra keeper and max price rules
+              </Text>
+              <Text size="xs" c="dimmed">
+                {[
+                  keeperRules.keeperOrderMultipliers?.length
+                    ? `Each extra keeper: ${keeperRules.keeperOrderMultipliers
+                        .map((m) => `${m}x`)
+                        .join(", ")}`
+                    : null,
+                  keeperRules.maxCost !== undefined
+                    ? `Never more than $${keeperRules.maxCost}`
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ") || "None set"}
+              </Text>
+            </Stack>
+            <Link
+              to="/setup/$leagueId"
+              params={{ leagueId: settings._id }}
+              search={{ step: "keeperRules" }}
+            >
+              <Button component="span" variant="default" size="xs">
+                Edit
+              </Button>
+            </Link>
+          </Group>
+        </Card>
+      )}
 
       <Card padding="sm">
         <Stack gap="xs">

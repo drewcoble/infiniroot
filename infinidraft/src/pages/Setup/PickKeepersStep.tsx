@@ -77,6 +77,7 @@ export function PickKeepersStep({ league, header, onBack, onNext }: StepProps) {
   const { playerByFpid } = useDraftRoomPlayers(WEEK, neededPlayers);
   const addKeeper = useMutation(api.infinidraft.draft.picks.addKeeper);
   const removeKeeper = useMutation(api.infinidraft.draft.picks.removeKeeper);
+  const setKeeperPrice = useMutation(api.infinidraft.draft.picks.setKeeperPrice);
 
   const selfTeam = league.teams.find((team) => team.isSelf) ?? league.teams[0];
   const [teamId, setTeamId] = useState<Id<"seasonTeams"> | undefined>(selfTeam?._id);
@@ -169,6 +170,26 @@ export function PickKeepersStep({ league, header, onBack, onNext }: StepProps) {
         (keepersByTeam.get(team._id)?.length ?? 0) >= maxKeepers),
   ).length;
 
+  // With "each extra keeper costs more", removing a keeper moves the ones
+  // added after it up a number, so their suggested prices follow. A price
+  // someone changed by hand (not the old suggestion) stays as it is.
+  const repriceAfterRemoval = async (removedId: Id<"draftPicks">) => {
+    if (!isAuction || !rules.keeperOrderMultipliers?.length) return;
+    const team = candidates?.teams.find((t) => t.teamId === teamId);
+    const ordered = [...teamKeepers].sort((a, b) => a.sequence - b.sequence);
+    const removedIndex = ordered.findIndex((p) => p._id === removedId);
+    for (let i = removedIndex + 1; i < ordered.length; i++) {
+      const pick = ordered[i]!;
+      const priorPrice = team?.candidates.find((c) => c.fpid === pick.fpid)?.priorPrice;
+      const position = pick.position as Position;
+      const oldCost = suggestKeeperCost(rules, pick.fpid, position, priorPrice, i + 1);
+      const newCost = suggestKeeperCost(rules, pick.fpid, position, priorPrice, i);
+      if (oldCost !== null && newCost !== null && pick.price === oldCost && newCost !== oldCost) {
+        await setKeeperPrice({ pickId: pick._id, price: newCost });
+      }
+    }
+  };
+
   const toggle = async (row: CandidateRow) => {
     if (!teamId) return;
     setBusyFpid(row.fpid);
@@ -176,7 +197,10 @@ export function PickKeepersStep({ league, header, onBack, onNext }: StepProps) {
     try {
       if (row.isKept) {
         const pick = teamKeepers.find((p) => p.fpid === row.fpid);
-        if (pick) await removeKeeper({ pickId: pick._id });
+        if (pick) {
+          await removeKeeper({ pickId: pick._id });
+          await repriceAfterRemoval(pick._id);
+        }
       } else {
         await addKeeper({
           seasonId,
@@ -197,7 +221,7 @@ export function PickKeepersStep({ league, header, onBack, onNext }: StepProps) {
   };
 
   const formatCost = (cost: number | null) =>
-    cost === null ? "Set in Options" : isAuction ? `$${cost}` : `Round ${cost}`;
+    cost === null ? (isAuction ? "$1 for now" : "Set in Options") : isAuction ? `$${cost}` : `Round ${cost}`;
   const formatGain = (gain: number | null) => {
     if (gain === null) return "";
     if (isAuction) return gain >= 0 ? `+$${gain}` : `−$${Math.abs(gain)}`;

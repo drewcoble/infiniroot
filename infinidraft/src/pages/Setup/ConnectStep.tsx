@@ -118,7 +118,12 @@ export function ConnectStep({
   const createLeague = useMutation(api.leagues.createLeague);
   const setStep = useMutation(api.infinidraft.draft.setup.setDraftSetupStep);
 
+  // Back on this screen (not the shared connect form) so the progress
+  // line and any error show.
+  const [connectedId, setConnectedId] = useState<Id<"seasons"> | null>(null);
   const finish = async (seasonId: Id<"seasons">, imported: boolean) => {
+    setOpened(null);
+    setConnectedId(seasonId);
     setSaving(true);
     setError(null);
     try {
@@ -219,7 +224,8 @@ export function ConnectStep({
         loading={saving}
         disabled={choice === null || (choice === "custom" && !name.trim())}
         onPrimary={() => {
-          if (choice === "custom") void createCustom();
+          if (connectedId) void finish(connectedId, false);
+          else if (choice === "custom") void createCustom();
           else if (choice) setOpened(choice);
         }}
       />

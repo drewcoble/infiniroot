@@ -44,6 +44,9 @@ const keeperRulesValidator = v.object({
   roundConflictResolution: v.optional(
     v.union(v.literal("earlier"), v.literal("later")),
   ),
+  // Story 473's keeper rule builder - see schema.ts.
+  keeperOrderMultipliers: v.optional(v.array(v.number())),
+  maxCost: v.optional(v.number()),
 });
 
 // Full replace of the season's keeper cost/eligibility config - called by

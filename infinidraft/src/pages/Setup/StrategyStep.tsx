@@ -16,6 +16,8 @@ import { ChoiceList, SetupFooter, StepError } from "./SetupChrome";
 import { useStepSave, type StepProps } from "./stepSave";
 import { matchPreset } from "./summaries";
 
+type Choice = BudgetPreset | "own";
+
 // The design's short preset blurbs (S12).
 const PRESET_BLURBS: Record<BudgetPreset, string> = {
   starsAndScrubs: "A few elite starters, cheap depth.",
@@ -69,9 +71,13 @@ export function StrategyStep({ league, header, onBack, onNext }: StepProps) {
   const plan = useQuery(api.infinidraft.draft.plan.getBudgetPlan, { seasonId });
   const upsertBudgetPlan = useMutation(api.infinidraft.draft.plan.upsertBudgetPlan);
   const { saving, error, run } = useStepSave(onNext);
-  const saved = plan === undefined ? undefined : matchPreset(league, plan?.amounts);
-  const [choice, setChoice] = useState<BudgetPreset | null>(null);
-  const selected = choice ?? saved ?? "balanced";
+  const matched = plan === undefined ? undefined : matchPreset(league, plan?.amounts);
+  // A plan of your own (built in Options) stays an option, picked by
+  // default, so this step never overwrites it unasked.
+  const hasOwnPlan = !!plan && matched === null;
+  const saved: Choice | null | undefined = hasOwnPlan ? "own" : matched;
+  const [choice, setChoice] = useState<Choice | null>(null);
+  const selected: Choice = choice ?? saved ?? "balanced";
 
   const selfTeam = league.teams.find((team) => team.isSelf);
   const cap = resolveTeamSalaryCap(selfTeam, league.season.salaryCap);
@@ -87,7 +93,8 @@ export function StrategyStep({ league, header, onBack, onNext }: StepProps) {
       ),
     [hasSuperflex, league.season.rosterSlots, cap],
   );
-  const selectedAmounts = options.find((o) => o.value === selected)?.amounts;
+  const selectedAmounts =
+    selected === "own" ? plan?.amounts : options.find((o) => o.value === selected)?.amounts;
 
   return (
     <Stack gap="lg">
@@ -99,11 +106,22 @@ export function StrategyStep({ league, header, onBack, onNext }: StepProps) {
         label="Strategy"
         value={selected}
         onChange={setChoice}
-        options={options.map((o) => ({
-          value: o.value,
-          title: o.label,
-          description: PRESET_BLURBS[o.value],
-        }))}
+        options={[
+          ...(hasOwnPlan
+            ? [
+                {
+                  value: "own" as const,
+                  title: "Keep my own plan",
+                  description: "The budget plan you built in Options.",
+                },
+              ]
+            : []),
+          ...options.map((o) => ({
+            value: o.value,
+            title: o.label,
+            description: PRESET_BLURBS[o.value],
+          })),
+        ]}
       />
       {selectedAmounts && (
         <Stack gap={6}>
@@ -126,7 +144,7 @@ export function StrategyStep({ league, header, onBack, onNext }: StepProps) {
         disabled={plan === undefined}
         onPrimary={() =>
           void run(async () => {
-            if (selected === saved || !selectedAmounts) return;
+            if (selected === saved || selected === "own" || !selectedAmounts) return;
             await upsertBudgetPlan({
               seasonId,
               amounts: selectedAmounts,

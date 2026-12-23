@@ -129,7 +129,15 @@ export function suggestKeeperCost(
   keeperNumber?: number,
 ): number | null {
   const formula = formulaForFpid(keeperRules, fpid, position);
-  const multiplier = keeperNumberMultiplier(keeperRules, keeperNumber);
+  // Only the default "x last year's price" formula takes the per-keeper
+  // multiplier: a tier's own formula, or a "+ $X" / "Set $X" cost, isn't a
+  // multiplier to replace.
+  const multiplier =
+    formula === keeperRules.defaultFormula &&
+    formula.multiplier > 0 &&
+    formula.flatAdd === 0
+      ? keeperNumberMultiplier(keeperRules, keeperNumber)
+      : undefined;
   return computeKeeperCost(
     multiplier !== undefined ? { ...formula, multiplier } : formula,
     priorPrice,

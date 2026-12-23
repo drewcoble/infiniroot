@@ -45,7 +45,14 @@ function SetupRoute() {
             replace: true,
           });
         }}
-        onExit={() => void navigate({ to: "/" })}
+        onExit={(inSetup) =>
+          void (inSetup || leagueId === "new"
+            ? navigate({ to: "/" })
+            : navigate({
+                to: "/league/$leagueId/settings",
+                params: { leagueId },
+              }))
+        }
         onFinished={() =>
           void navigate({
             to: "/league/$leagueId/draft",

@@ -2,7 +2,7 @@ import { convexTest } from "convex-test";
 import { describe, expect, it } from "vitest";
 import schema from "../../schema";
 import { modules } from "../../test.setup";
-import { api } from "../../_generated/api";
+import { api, internal } from "../../_generated/api";
 import type { Id } from "../../_generated/dataModel";
 
 /**
@@ -220,5 +220,54 @@ describe("keeper candidates", () => {
       { seasonId: loneSeasonId },
     );
     expect(result).toEqual({ previousYear: null, teams: [] });
+  });
+});
+
+describe("Yahoo settings resync", () => {
+  it("keeps a dynasty league dynasty, since Yahoo only says guillotine or not", async () => {
+    const s = await setup();
+    await s.t.run((ctx) => ctx.db.patch(s.seasonId, { leagueType: "dynasty" }));
+    const resync = (leagueType: "redraft" | "guillotine") =>
+      s.t.mutation(internal.infinidraft.yahoo.draftSync.applyYahooSettingsResync, {
+        draftId: s.draftId,
+        seasonId: s.seasonId,
+        rosterSlots: ROSTER,
+        flexPositions: [],
+        superflexPositions: [],
+        scoring: "PPR",
+        teScoring: "NONE",
+        sixPointPassTds: false,
+        leagueType,
+      });
+    await resync("redraft");
+    let season = await s.t.run((ctx) => ctx.db.get(s.seasonId));
+    expect(season?.leagueType).toBe("dynasty");
+    await resync("guillotine");
+    season = await s.t.run((ctx) => ctx.db.get(s.seasonId));
+    expect(season?.leagueType).toBe("guillotine");
+    await resync("redraft");
+    season = await s.t.run((ctx) => ctx.db.get(s.seasonId));
+    expect(season?.leagueType).toBe("redraft");
+  });
+});
+
+describe("keeper rule builder", () => {
+  it("saves per-keeper multipliers and a max price", async () => {
+    const s = await setup();
+    await s.owner.mutation(api.infinidraft.draft.keeperRules.setKeeperRules, {
+      seasonId: s.seasonId,
+      keeperRules: {
+        costMode: "dollar",
+        defaultFormula: { multiplier: 1, flatAdd: 0, minimumCost: 10 },
+        tiers: [],
+        maxKeepersPerTeam: 3,
+        keeperOrderMultipliers: [1, 1.5, 2],
+        maxCost: 60,
+      },
+    });
+    const season = await s.t.run((ctx) => ctx.db.get(s.seasonId));
+    expect(season?.keeperRules?.keeperOrderMultipliers).toEqual([1, 1.5, 2]);
+    expect(season?.keeperRules?.maxCost).toBe(60);
+    expect(season?.keeperRules?.trackConsecutiveYears).toBe(false);
   });
 });

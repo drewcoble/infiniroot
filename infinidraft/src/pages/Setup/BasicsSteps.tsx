@@ -36,11 +36,13 @@ const LEAGUE_KIND_OPTIONS: Array<{
 
 export function LeagueTypeStep({ league, header, onBack, onNext }: StepProps) {
   const saved = leagueKindOf(league.season);
-  // A connected league that hasn't said keepers on or off (only Sleeper
-  // guillotine leagues say what kind they are) starts with nothing picked,
-  // rather than defaulting to Keeper.
+  // A connected league starts with nothing picked the first time here:
+  // only Sleeper guillotine leagues say what kind they are, and imports
+  // store keepers off, which says nothing about the league.
   const unknown =
-    league.season.useKeepers === undefined &&
+    league.provider !== null &&
+    league.season.draftSetupStep === "type" &&
+    league.season.draftSetupCompletedAt === undefined &&
     league.season.leagueType !== "dynasty" &&
     league.season.leagueType !== "guillotine";
   const [kind, setKind] = useState<LeagueKind | null>(unknown ? null : saved);

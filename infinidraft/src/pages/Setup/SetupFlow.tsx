@@ -52,7 +52,9 @@ export function SetupFlow({
   requestedStep: SetupStepId | undefined;
   onGoToStep: (step: SetupStepId) => void;
   onConnected: (seasonId: Id<"seasons">) => void;
-  onExit: () => void;
+  // inSetup: the league is still mid-setup (else setup was opened to
+  // change one thing, from Options).
+  onExit: (inSetup: boolean) => void;
   onFinished: () => void;
 }) {
   const isNew = leagueId === "new";
@@ -64,15 +66,13 @@ export function SetupFlow({
         <ConnectStep
           header={(title, subtitle) => (
             <SetupStepHeader
-              sectionNumber={1}
-              sectionCount={8}
               section="connect"
               title={title}
               subtitle={subtitle}
             />
           )}
           onConnected={onConnected}
-          onCancel={onExit}
+          onCancel={() => onExit(true)}
         />
       </SetupPage>
     );
@@ -124,7 +124,7 @@ function LeagueSetup({
   league: SetupLeague;
   requestedStep: SetupStepId | undefined;
   onGoToStep: (step: SetupStepId) => void;
-  onExit: () => void;
+  onExit: (inSetup: boolean) => void;
   onFinished: () => void;
 }) {
   const seasonId = league.season._id;
@@ -142,13 +142,18 @@ function LeagueSetup({
     latestCtx.current = ctx;
   });
 
-  // Save where they are, so "Save and exit" (or closing the tab) resumes
-  // here. Steps already save their own choices before moving on.
+  // Save the furthest step reached, so "Save and exit" (or closing the
+  // tab) resumes there. Steps already save their own choices before moving
+  // on. Only for a league that's in setup: opening a step from Options on a
+  // finished or older league doesn't send it back into setup.
+  const savedStep = league.season.draftSetupStep;
+  const inSetup = savedStep !== undefined && league.season.draftSetupCompletedAt === undefined;
   useEffect(() => {
-    if (step === "connect" || step === league.season.draftSetupStep) return;
-    if (league.season.draftSetupCompletedAt !== undefined) return;
+    if (!inSetup || step === savedStep) return;
+    const order = visibleSteps(ctx);
+    if (order.indexOf(step) <= order.indexOf(savedStep as SetupStepId)) return;
     void setStep({ seasonId, step }).catch(() => {});
-  }, [step, seasonId, league.season.draftSetupStep, league.season.draftSetupCompletedAt, setStep]);
+  }, [inSetup, step, savedStep, seasonId, setStep, ctx]);
 
   const goNext = () => {
     const next = nextStep(latestCtx.current, step);
@@ -164,7 +169,7 @@ function LeagueSetup({
       section={section}
       title={title}
       subtitle={subtitle}
-      onSaveExit={step === "review" ? undefined : onExit}
+      onSaveExit={step === "review" ? undefined : () => onExit(inSetup)}
     />
   );
   const props: StepProps = { league, header, onBack, onNext: goNext };

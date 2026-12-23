@@ -27,8 +27,10 @@ export function SetupStepHeader({
   subtitle,
   onSaveExit,
 }: {
-  sectionNumber: number;
-  sectionCount: number;
+  // Left out before the league exists, when how many sections it will
+  // have isn't known yet.
+  sectionNumber?: number | undefined;
+  sectionCount?: number | undefined;
   section: SetupSectionId;
   title: string;
   subtitle?: ReactNode;
@@ -38,7 +40,9 @@ export function SetupStepHeader({
     <Stack gap="xs">
       <Group justify="space-between" wrap="nowrap">
         <Text size="sm" c="dimmed">
-          Step {sectionNumber} of {sectionCount} · {SECTION_TITLES[section]}
+          {sectionNumber !== undefined && sectionCount !== undefined
+            ? `Step ${sectionNumber} of ${sectionCount} · ${SECTION_TITLES[section]}`
+            : SECTION_TITLES[section]}
         </Text>
         {onSaveExit && (
           <Button size="compact-sm" variant="subtle" onClick={onSaveExit}>
@@ -47,6 +51,7 @@ export function SetupStepHeader({
         )}
       </Group>
       {/* The desktop rail (SetupRail) shows progress there instead. */}
+      {sectionNumber !== undefined && sectionCount !== undefined && (
       <Box hiddenFrom="md">
         <Progress
           value={(sectionNumber / sectionCount) * 100}
@@ -55,6 +60,7 @@ export function SetupStepHeader({
           aria-label="Setup progress"
         />
       </Box>
+      )}
       <Title order={2}>{title}</Title>
       {subtitle && (
         <Text size="sm" c="dimmed">
