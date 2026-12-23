@@ -21,6 +21,7 @@ import {
   computeKeeperCostRound,
   type KeeperRules,
 } from "../../lib/keeperCost";
+import { expandRosterSlots } from "../../lib/rosterSlots";
 import { SetupFooter, StepError } from "./SetupChrome";
 import { useStepSave, type StepProps } from "./stepSave";
 
@@ -77,6 +78,7 @@ const DEFAULT_ORDER_MULTIPLIERS = [1, 1.5, 2];
 
 export function KeeperRulesStep({ league, header, onBack, onNext }: StepProps) {
   const isAuction = (league.season.draftType ?? "auction") === "auction";
+  const lastRound = Math.max(expandRosterSlots(league.season.rosterSlots).length, 1);
   const initial: KeeperRules = league.season.keeperRules ?? DEFAULT_KEEPER_RULES;
   const initialCost = costKindOf(initial);
   const initialRound = initial.defaultRoundFormula ?? { roundsEarlier: 1 };
@@ -186,7 +188,8 @@ export function KeeperRulesStep({ league, header, onBack, onNext }: StepProps) {
         { label: "Not drafted", cost: computeKeeperCost(previewFormula, undefined, maxCost) },
       ].map((row) => ({
         label: row.label,
-        value: row.cost === null ? "You set it" : `$${row.cost}`,
+        // No rule for it: $1, the same fallback Pick keepers uses.
+        value: `$${row.cost ?? 1}`,
       }))
     : [
         { label: "Went in round 5", cost: computeKeeperCostRound(roundFormula, 5) },
@@ -194,7 +197,8 @@ export function KeeperRulesStep({ league, header, onBack, onNext }: StepProps) {
         { label: "Not drafted", cost: computeKeeperCostRound(roundFormula, undefined) },
       ].map((row) => ({
         label: row.label,
-        value: row.cost === null ? "You set it" : `Round ${row.cost}`,
+        // No rule for it: the last round, the same fallback Pick keepers uses.
+        value: `Round ${row.cost ?? lastRound}`,
       }));
 
   return (
@@ -359,7 +363,7 @@ export function KeeperRulesStep({ league, header, onBack, onNext }: StepProps) {
                 min={1}
                 max={30}
                 nullable
-                placeholder="You set it"
+                placeholder="Last round"
                 label="Round for an undrafted player"
               />
             </Row>

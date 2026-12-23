@@ -9,6 +9,7 @@ import {
 import { resolveTeamPositionInRound } from "./pickOrder";
 import { countForfeitedByRound, countRealSlotsThroughRound } from "./pickSlots";
 import { resolveDraftType } from "../../draftType";
+import { syncDraftClock } from "./pickClock";
 
 // Snake/linear counterpart to nominationOrder.ts's setNominationOrder/
 // getNominationConfig - same validation shape (teamIds must be exactly the
@@ -210,6 +211,30 @@ function validateTeamIds(
   }
 }
 
+// The draft order can still be set after a draft started with none (a set
+// time passed before anyone set it, story 473) as long as no real pick has
+// been made - nobody can pick until it exists. Otherwise it's locked like
+// the rest of the league settings.
+async function requireOrderEditable(
+  ctx: MutationCtx,
+  seasonId: Id<"seasons">,
+): Promise<{ season: Doc<"seasons">; draft: Doc<"drafts"> }> {
+  const result = await requireDraftOwner(ctx, seasonId);
+  const { draft } = result;
+  if (draft.startedAt === undefined) return result;
+  const hasOrder = (draft.draftOrder?.length ?? 0) > 0;
+  const realPick = (
+    await ctx.db
+      .query("draftPicks")
+      .withIndex("by_draft_sequence", (q) => q.eq("draftId", draft._id))
+      .collect()
+  ).some((p) => p.isKeeper !== true);
+  if (hasOrder || realPick) {
+    throw new Error("This draft has already started, so league settings are locked.");
+  }
+  return result;
+}
+
 // Explicit host-supplied order (e.g. "away from the board" manual entry, or
 // confirming a synced provider draft slot order - SNAKE_DRAFT.md §6).
 export const setDraftOrder = mutation({
@@ -218,13 +243,15 @@ export const setDraftOrder = mutation({
     teamIds: v.array(v.id("seasonTeams")),
   },
   handler: async (ctx, args) => {
-    const { season, draft } = await requireDraftNotStarted(ctx, args.seasonId);
+    const { season, draft } = await requireOrderEditable(ctx, args.seasonId);
     const teams = await ctx.db
       .query("seasonTeams")
       .withIndex("by_season", (q) => q.eq("seasonId", args.seasonId))
       .collect();
     validateTeamIds(teams, args.teamIds);
     await applyDraftOrder(ctx, season, draft, args.teamIds);
+    // A draft that started with no order gets its first clock now.
+    if (draft.startedAt !== undefined) await syncDraftClock(ctx, draft._id);
     return null;
   },
 });
@@ -237,7 +264,7 @@ export const setDraftOrder = mutation({
 export const randomizeDraftOrder = mutation({
   args: { seasonId: v.id("seasons") },
   handler: async (ctx, args): Promise<Id<"seasonTeams">[]> => {
-    const { season, draft } = await requireDraftNotStarted(ctx, args.seasonId);
+    const { season, draft } = await requireOrderEditable(ctx, args.seasonId);
     const teams = await ctx.db
       .query("seasonTeams")
       .withIndex("by_season", (q) => q.eq("seasonId", args.seasonId))
@@ -255,6 +282,7 @@ export const randomizeDraftOrder = mutation({
     }
 
     await applyDraftOrder(ctx, season, draft, shuffled);
+    if (draft.startedAt !== undefined) await syncDraftClock(ctx, draft._id);
     return shuffled;
   },
 });

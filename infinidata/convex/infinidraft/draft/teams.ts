@@ -10,6 +10,7 @@ import { deleteTeamRosterData } from "../../rosterSync";
 import { invalidateDraftValues } from "../../draftValues";
 import { scheduleEnsureSeasonRosVor } from "../../rosVor";
 import { resolveDraftType } from "../../draftType";
+import { reconcileKeeperSlots } from "./draftOrder";
 
 export const listSeasonTeams = query({
   args: { seasonId: v.id("seasons") },
@@ -148,9 +149,10 @@ export const addSeasonTeam = mutation({
       });
     }
     if (draft.draftOrder) {
-      await ctx.db.patch(draft._id, {
-        draftOrder: [...draft.draftOrder, teamId],
-      });
+      const draftOrder = [...draft.draftOrder, teamId];
+      await ctx.db.patch(draft._id, { draftOrder });
+      // A new team changes snake positions, so keepers' picks move too.
+      await reconcileKeeperSlots(ctx, season, draft, draftOrder, draft.reversalRounds ?? []);
     }
 
     // This team's cap adds to the $ value engine's total auction pool size
@@ -222,9 +224,9 @@ export const removeSeasonTeam = mutation({
       });
     }
     if (draft.draftOrder?.includes(args.teamId)) {
-      await ctx.db.patch(draft._id, {
-        draftOrder: draft.draftOrder.filter((id) => id !== args.teamId),
-      });
+      const draftOrder = draft.draftOrder.filter((id) => id !== args.teamId);
+      await ctx.db.patch(draft._id, { draftOrder });
+      await reconcileKeeperSlots(ctx, season, draft, draftOrder, draft.reversalRounds ?? []);
     }
     const turn = await ctx.db
       .query("draftNominationTurns")

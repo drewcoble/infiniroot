@@ -108,6 +108,21 @@ export function slotKey(round: number, pickInRound: number): string {
 // position a forfeited row's originalTeamId occupies in its round, per
 // resolveTeamPositionInRound, since findNextOpenSlot below scans by
 // position, not by team.
+// The rounds whose own slot a team has forfeited - order-independent, for
+// placing a keeper before the draft order exists (story 473).
+export async function forfeitedRoundsForTeam(
+  ctx: QueryCtx,
+  draftId: Id<"drafts">,
+  teamId: Id<"seasonTeams">,
+): Promise<Set<number>> {
+  const rows = await listTouchedSlots(ctx, draftId);
+  return new Set(
+    rows
+      .filter((row) => row.currentTeamId === null && row.originalTeamId === teamId)
+      .map((row) => row.round),
+  );
+}
+
 export async function forfeitedPositions(
   ctx: QueryCtx,
   draftId: Id<"drafts">,

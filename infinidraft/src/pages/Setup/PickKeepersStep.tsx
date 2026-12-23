@@ -13,12 +13,14 @@ import { Check } from "lucide-react";
 import { api } from "@infinidata/api";
 import type { Id } from "@infinidata/dataModel";
 import { getErrorMessage } from "@shared/errors";
+import { CountStepper, EditableNumberStepper } from "@shared/NumberStepper";
 import { positionColorOrDefault } from "@shared/positionColors";
 import { scoringConfigFromSeason } from "@shared/relevantPlayers";
 import glass from "@shared/glass/GlassMatchupCard.module.css";
 import { WEEK } from "../../constants/general";
 import { DEFAULT_KEEPER_RULES } from "../../constants/leagueSettings";
 import { useDraftRoomPlayers } from "../../hooks/useDraftRoomPlayers";
+import { expandRosterSlots } from "../../lib/rosterSlots";
 import {
   computeKeeperCostRound,
   roundFormulaForFpid,
@@ -38,9 +40,11 @@ interface CandidateRow {
   fpid: number;
   name: string;
   position: Position;
-  // Dollars for an auction, a round for snake/linear; null when the rules
-  // give nothing to go on (the commissioner sets it in Options).
-  cost: number | null;
+  // Dollars for an auction, a round for snake/linear. A kept player's is
+  // what was saved (editable here); otherwise it's the rules' suggestion,
+  // or the fallback when the rules give nothing (see fallbackCost).
+  cost: number;
+  pickId: Id<"draftPicks"> | null;
   // This season's value: dollars over cost (auction) or rounds gained
   // (snake/linear); null without a value.
   gain: number | null;
@@ -78,6 +82,13 @@ export function PickKeepersStep({ league, header, onBack, onNext }: StepProps) {
   const addKeeper = useMutation(api.infinidraft.draft.picks.addKeeper);
   const removeKeeper = useMutation(api.infinidraft.draft.picks.removeKeeper);
   const setKeeperPrice = useMutation(api.infinidraft.draft.picks.setKeeperPrice);
+  const setKeeperRound = useMutation(api.infinidraft.draft.picks.setKeeperRound);
+  // Drew (Dec 23): a player with no price last season costs the rule's "if
+  // undrafted" amount (computeKeeperCost/computeKeeperCostRound already use
+  // it). With no such rule: $1 in an auction, the last round otherwise.
+  // Every keeper's cost can be changed here either way.
+  const lastRound = expandRosterSlots(league.season.rosterSlots).length;
+  const fallbackCost = isAuction ? 1 : Math.max(lastRound, 1);
 
   const selfTeam = league.teams.find((team) => team.isSelf) ?? league.teams[0];
   const [teamId, setTeamId] = useState<Id<"seasonTeams"> | undefined>(selfTeam?._id);
@@ -122,33 +133,34 @@ export function PickKeepersStep({ league, header, onBack, onNext }: StepProps) {
         const keptPick = teamKeepers.find((pick) => pick.fpid === c.fpid);
         if (isAuction) {
           const cost = kept
-            ? (keptPick?.price ?? null)
-            : suggestKeeperCost(rules, c.fpid, position, c.priorPrice, nextKeeperNumber);
+            ? (keptPick?.price ?? fallbackCost)
+            : (suggestKeeperCost(rules, c.fpid, position, c.priorPrice, nextKeeperNumber) ??
+              fallbackCost);
           return {
+            pickId: keptPick?._id ?? null,
             fpid: c.fpid,
             name: player?.name ?? `Player ${c.fpid}`,
             position,
             cost,
-            gain: cost !== null && value !== undefined ? Math.round(value - cost) : null,
+            gain: value !== undefined ? Math.round(value - cost) : null,
             isKept: kept,
           };
         }
         const formula = roundFormulaForFpid(rules, c.fpid, position);
         const cost = kept
-          ? (keptPick?.round ?? null)
-          : formula
-            ? computeKeeperCostRound(formula, c.priorRound)
-            : null;
+          ? (keptPick?.round ?? fallbackCost)
+          : ((formula ? computeKeeperCostRound(formula, c.priorRound) : null) ?? fallbackCost);
         const impliedRound =
           value !== undefined
             ? valueImpliedRound(value, sortedValues, league.season.teamCount)
             : null;
         return {
+          pickId: keptPick?._id ?? null,
           fpid: c.fpid,
           name: player?.name ?? `Player ${c.fpid}`,
           position,
           cost,
-          gain: cost !== null && impliedRound !== null ? cost - impliedRound : null,
+          gain: impliedRound !== null ? cost - impliedRound : null,
           isKept: kept,
         };
       })
@@ -158,7 +170,7 @@ export function PickKeepersStep({ league, header, onBack, onNext }: StepProps) {
       });
     // keptFpids/teamKeepers derive from keepersByTeam + teamId.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [candidates, teamId, playerByFpid, valueByFpid, sortedValues, keepersByTeam, isAuction, rules, nextKeeperNumber, league.season.teamCount]);
+  }, [candidates, teamId, playerByFpid, valueByFpid, sortedValues, keepersByTeam, isAuction, rules, nextKeeperNumber, league.season.teamCount, fallbackCost]);
 
   const visibleRows = showAll ? rows : rows.slice(0, TOP_COUNT);
   const hiddenCount = rows.length - visibleRows.length;
@@ -206,11 +218,7 @@ export function PickKeepersStep({ league, header, onBack, onNext }: StepProps) {
           seasonId,
           teamId,
           fpid: row.fpid,
-          ...(isAuction
-            ? { price: row.cost ?? 1 }
-            : row.cost !== null
-              ? { round: row.cost }
-              : {}),
+          ...(isAuction ? { price: row.cost } : { round: row.cost }),
         });
       }
     } catch (err) {
@@ -220,8 +228,18 @@ export function PickKeepersStep({ league, header, onBack, onNext }: StepProps) {
     }
   };
 
-  const formatCost = (cost: number | null) =>
-    cost === null ? (isAuction ? "$1 for now" : "Set in Options") : isAuction ? `$${cost}` : `Round ${cost}`;
+  const formatCost = (cost: number) => (isAuction ? `$${cost}` : `Round ${cost}`);
+
+  const changeCost = async (row: CandidateRow, value: number | undefined) => {
+    if (!row.pickId || value === undefined || value === row.cost) return;
+    setError(null);
+    try {
+      if (isAuction) await setKeeperPrice({ pickId: row.pickId, price: value });
+      else await setKeeperRound({ pickId: row.pickId, round: value });
+    } catch (err) {
+      setError(getErrorMessage(err, "Couldn't change that keeper's cost."));
+    }
+  };
   const formatGain = (gain: number | null) => {
     if (gain === null) return "";
     if (isAuction) return gain >= 0 ? `+$${gain}` : `−$${Math.abs(gain)}`;
@@ -264,15 +282,20 @@ export function PickKeepersStep({ league, header, onBack, onNext }: StepProps) {
         <div className={glass.card} style={{ padding: 12, gap: 8 }}>
           <span className={glass.sectionLabel}>Top recommendations</span>
           {visibleRows.map((row) => (
-            <UnstyledButton
-              key={row.fpid}
-              onClick={() => void toggle(row)}
-              disabled={busyFpid !== null || (!row.isKept && atLimit)}
-              aria-pressed={row.isKept}
-              style={{ opacity: !row.isKept && atLimit ? 0.5 : 1 }}
-            >
-              <Group justify="space-between" wrap="nowrap" gap="sm" py={6}>
+            <Group key={row.fpid} justify="space-between" wrap="nowrap" gap="sm" py={6}>
+              <UnstyledButton
+                onClick={() => void toggle(row)}
+                disabled={busyFpid !== null || (!row.isKept && atLimit)}
+                aria-pressed={row.isKept}
+                aria-label={`${row.isKept ? "Remove" : "Keep"} ${row.name}`}
+                style={{ flex: 1, minWidth: 0, opacity: !row.isKept && atLimit ? 0.5 : 1 }}
+              >
                 <Group gap="sm" wrap="nowrap" style={{ minWidth: 0 }}>
+                  {row.isKept ? (
+                    <Check size={18} aria-hidden="true" />
+                  ) : (
+                    <span style={{ width: 18, flexShrink: 0 }} />
+                  )}
                   <Badge color={positionColorOrDefault(row.position)} w={44} radius="sm">
                     {row.position}
                   </Badge>
@@ -280,24 +303,41 @@ export function PickKeepersStep({ league, header, onBack, onNext }: StepProps) {
                     {row.name}
                   </Text>
                 </Group>
-                <Group gap="sm" wrap="nowrap">
-                  <Text size="sm">{formatCost(row.cost)}</Text>
-                  <Text
-                    size="sm"
-                    w={56}
-                    ta="right"
-                    c={row.gain !== null && row.gain < 0 ? "red" : "teal"}
-                  >
-                    {formatGain(row.gain)}
-                  </Text>
-                  {row.isKept ? (
-                    <Check size={18} aria-label="Kept" />
+              </UnstyledButton>
+              <Group gap="sm" wrap="nowrap">
+                {row.isKept && row.pickId ? (
+                  isAuction ? (
+                    <EditableNumberStepper
+                      value={row.cost}
+                      onChange={(value) => void changeCost(row, value)}
+                      min={0}
+                      prefix="$"
+                      size="xs"
+                      width={84}
+                      label={`${row.name} keeper price`}
+                    />
                   ) : (
-                    <span style={{ width: 18 }} />
-                  )}
-                </Group>
+                    <CountStepper
+                      value={row.cost}
+                      onChange={(value) => void changeCost(row, value)}
+                      min={1}
+                      max={lastRound}
+                      label={`${row.name} keeper round`}
+                    />
+                  )
+                ) : (
+                  <Text size="sm">{formatCost(row.cost)}</Text>
+                )}
+                <Text
+                  size="sm"
+                  w={56}
+                  ta="right"
+                  c={row.gain !== null && row.gain < 0 ? "red" : "teal"}
+                >
+                  {formatGain(row.gain)}
+                </Text>
               </Group>
-            </UnstyledButton>
+            </Group>
           ))}
           {hiddenCount > 0 && (
             <Button variant="subtle" size="xs" onClick={() => setShowAll(true)}>

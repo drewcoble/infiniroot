@@ -332,3 +332,85 @@ describe("snake keepers before the draft order", () => {
     expect(picks.map((p) => p?.pickInRound)).toEqual([undefined, undefined]);
   });
 });
+
+describe("snake keepers before the draft order: moves, forfeits, late order", () => {
+  async function snakeSetup() {
+    const s = await setup();
+    await s.t.run(async (ctx) => {
+      await ctx.db.patch(s.seasonId, {
+        draftType: "snake",
+        useKeepers: true,
+        rosterSlots: { ...ROSTER, RB: 3 },
+      });
+      for (const fpid of [10, 11, 12]) {
+        await ctx.db.insert("players", {
+          fpid,
+          name: `Player ${fpid}`,
+          position: "RB",
+          team: "KC",
+          updatedAt: 0,
+        });
+      }
+    });
+    const add = (teamId: Id<"seasonTeams">, fpid: number, round: number) =>
+      s.owner.mutation(api.infinidraft.draft.picks.addKeeper, {
+        seasonId: s.seasonId,
+        teamId,
+        fpid,
+        round,
+      });
+    return { ...s, add };
+  }
+
+  it("moving a keeper to another team resolves the round against that team", async () => {
+    const s = await snakeSetup();
+    await s.add(s.current[1]!, 10, 3);
+    const moved = await s.add(s.current[2]!, 11, 3);
+    await s.owner.mutation(api.infinidraft.draft.picks.setKeeperTeam, {
+      pickId: moved,
+      teamId: s.current[1]!,
+    });
+    const pick = await s.t.run((ctx) => ctx.db.get(moved));
+    expect(pick?.round).toBe(2);
+    expect(pick?.pickInRound).toBeUndefined();
+  });
+
+  it("changes a keeper's round with no order, skipping a forfeited round", async () => {
+    const s = await snakeSetup();
+    await s.t.run((ctx) =>
+      ctx.db.insert("draftPickSlots", {
+        draftId: s.draftId,
+        round: 2,
+        originalTeamId: s.current[1]!,
+        currentTeamId: null,
+        updatedAt: 0,
+      }),
+    );
+    const pick = await s.add(s.current[1]!, 10, 3);
+    await s.owner.mutation(api.infinidraft.draft.picks.setKeeperRound, {
+      pickId: pick,
+      round: 2,
+    });
+    const row = await s.t.run((ctx) => ctx.db.get(pick));
+    expect(row?.round).toBe(1);
+  });
+
+  it("lets the order be set after a start with no order, until a real pick", async () => {
+    const s = await snakeSetup();
+    await s.add(s.current[1]!, 10, 3);
+    await s.t.run((ctx) => ctx.db.patch(s.draftId, { startedAt: Date.now() }));
+    await s.owner.mutation(api.infinidraft.draft.draftOrder.setDraftOrder, {
+      seasonId: s.seasonId,
+      teamIds: s.current,
+    });
+    const draft = await s.t.run((ctx) => ctx.db.get(s.draftId));
+    expect(draft?.draftOrder).toEqual(s.current);
+    // Once set, it locks like any other setting after the start.
+    await expect(
+      s.owner.mutation(api.infinidraft.draft.draftOrder.setDraftOrder, {
+        seasonId: s.seasonId,
+        teamIds: [...s.current].reverse(),
+      }),
+    ).rejects.toThrow(/already started/);
+  });
+});
