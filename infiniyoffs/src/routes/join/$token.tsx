@@ -9,7 +9,7 @@ export const Route = createFileRoute("/join/$token")({
   component: JoinPage,
 });
 
-// __root.tsx's own auth gate already shows AuthPanel for a signed-out
+// __root.tsx's own auth gate already shows SignInScreen for a signed-out
 // visitor on ANY route, this one included - so by the time this component
 // actually renders, the visitor is authenticated and all that's left is to
 // redeem the invite and land them on the league. No manual "sign

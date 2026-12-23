@@ -3,7 +3,7 @@ import { internalMutation, internalQuery, mutation, query } from "./_generated/s
 import { Doc, Id } from "./_generated/dataModel";
 import { MutationCtx, QueryCtx } from "./_generated/server";
 import { getCurrentUserId, isClerkIdentity } from "./lib/currentUser";
-import { clerkFactsFromIdentity, linkClerkUser } from "./lib/clerkUsers";
+import { cleanName, clerkFactsFromIdentity, linkClerkUser } from "./lib/clerkUsers";
 import { signInAppValidator } from "./schema";
 
 function normalizeEmail(value?: string | null) {
@@ -112,10 +112,16 @@ export const getCurrentUser = query({
 // once, getCurrentUserId returns null for that person. `app` says which web
 // app they're in, recorded on a row created for a new Clerk account (the
 // welcome email's hook, story 178). Optional so older bundles still pass.
+//
+// `displayName` is the name typed while creating an account on the shared
+// Clerk sign-in (story 168; shared/auth/pendingDisplayName.ts). It's stored
+// only on a row created for a new Clerk account that has no name yet, so it
+// can't rename an existing person.
 export const ensureCurrentUser = mutation({
   args: {
     allowlistedEmails: v.optional(v.array(v.string())),
     app: v.optional(signInAppValidator),
+    displayName: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
@@ -141,6 +147,11 @@ export const ensureCurrentUser = mutation({
       }
       userId = linked.user._id;
       authUser = linked.user;
+      const displayName = cleanName(args.displayName);
+      if (displayName && authUser.createdVia === "clerk" && authUser.name === undefined) {
+        await ctx.db.patch(userId, { name: displayName });
+        authUser = { ...authUser, name: displayName };
+      }
     } else {
       const convexAuthUserId = await getCurrentUserId(ctx);
       if (!convexAuthUserId) {

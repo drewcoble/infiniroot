@@ -1,19 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { createRootRoute, Outlet, useLocation } from "@tanstack/react-router";
-import { Stack, Text } from "@mantine/core";
 // convex/react's useConvexAuth, not @convex-dev/auth/react's - same reason
 // as the other apps' __root.tsx: this one waits for server confirmation
 // of the token, not just "we have some token value in local state".
 import { useConvexAuth, useQuery } from "convex/react";
 import { api } from "@infinidata/api";
-import { AuthPanel } from "@shared/AuthPanel";
+import { SignInScreen } from "@shared/SignInScreen";
 import { AUTH_PROVIDER, useAppAuthActions } from "@shared/auth/authProvider";
 import { useEnsureCurrentUser } from "@shared/auth/useEnsureCurrentUser";
 import { useWatchedLeagueIds } from "../lib/watchedLeagues";
 import { LoadingSplash, useLoadingSplash } from "@shared/LoadingSplash";
-import { PageContainer } from "@shared/PageContainer";
 import { RouteErrorFallback } from "@shared/RouteErrorFallback";
-import { SignedOutHeader } from "@shared/SignedOutHeader";
 
 export const Route = createRootRoute({
   component: RootComponent,
@@ -107,22 +104,11 @@ function RootContent({
 
   if (!isAuthenticated) {
     return (
-      <PageContainer>
-        <Stack gap="md">
-          <SignedOutHeader wordmark="yoffs" />
-          <Stack gap="md" maw={420} mx="auto">
-            <Text c="dimmed">
-              Sign in with your infinidraft/infinileague/infinifaab account to
-              continue - infiniyoffs shares the same login.
-            </Text>
-            <AuthPanel
-              initialMode={invited ? "signUp" : "signIn"}
-              anonymous={anonymous}
-              existingAccountHint="if you already have an infinidraft/infinileague/infinifaab account, use that same email and password here."
-            />
-          </Stack>
-        </Stack>
-      </PageContainer>
+      <SignInScreen
+        app="infiniyoffs"
+        initialMode={invited ? "signUp" : "signIn"}
+        anonymous={anonymous}
+      />
     );
   }
 

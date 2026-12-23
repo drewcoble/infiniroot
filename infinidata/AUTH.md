@@ -102,15 +102,46 @@ with that URL, subscribed to `user.created`, `user.updated` and
 `user.deleted`; then copy the endpoint's signing secret into the matching
 Convex deployment's env as `CLERK_WEBHOOK_SIGNING_SECRET`.
 
+## The sign-in screen
+
+Every app's `__root.tsx` shows `shared/SignInScreen.tsx` to someone signed
+out. Under Clerk that's `shared/auth/ClerkSignIn.tsx` (story 168, boards
+L01SignIn, L02Code and L03DesktopSignIn): our own screens on Clerk's
+`useSignIn`/`useSignUp` hooks, not Clerk's components. It renders in place
+of the page they opened, so finishing it leaves them on that page.
+
+- One flow: email, then a 6-digit code. `signIn.create({ signUpIfMissing:
+  true })` keeps those steps the same for new and existing emails. A new
+  email gets the `sign_up_if_missing_transfer` error after the code; the
+  screen moves it into a sign-up and asks for a display name (max 40) before
+  finishing.
+- The display name is ours: it rides to `users.ensureCurrentUser` as
+  `displayName` (via sessionStorage, `shared/auth/pendingDisplayName.ts`)
+  and is stored only on a new Clerk account with no name yet. If an instance
+  is set to require a first name, the screen also gives it to Clerk.
+- Needs the instance's email code sign-in turned on and sign-up mode
+  "Public". If an instance requires other sign-up fields (a last name, a
+  phone number), the screen stops with an error: turn those off.
+- Google and Apple (story 169) and the rest of the emailed-code work
+  (story 170: email link, rate-limit checks, production test) build on it.
+
 ## Shared session across the apps
 
 - **Production:** the production instance lives on `infinifantasy.com`, so a
   session made on draft. also works on league., yoffs. and bid. with no
   satellite domains. Needs Clerk's DNS records (Frontend API CNAME
   `clerk.infinifantasy.com` plus the email sender records) verified (story 162).
+- **Signing out** (`clerk.signOut()`) ends the session for every app on that
+  instance; the other apps notice when their tab next refreshes its token or
+  regains focus.
 - **Dev, localhost and Vercel previews:** the development instance works on
-  any URL, including `*.vercel.app`, but expect to sign in once per app there.
-  Production keys refuse other domains, so previews always use dev.
+  any URL, including `*.vercel.app`, but expect to sign in once per app there:
+  a development instance keeps its session per site (the "dev browser",
+  passed as `__clerk_db_jwt`), not on the shared parent domain. So the -dev
+  subdomains can't share one session on the development instance; that needs
+  either an instance on a production key for a dev domain or satellite
+  domains. Production keys refuse other domains, so previews always use dev.
+  Dev and production never share a session: they are separate instances.
 
 ## Losing access to an email
 
