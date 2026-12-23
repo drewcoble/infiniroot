@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import { mutation, query } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
-import { requireSeasonOwner } from "../../lib/access";
+import { requireDraftOwner, requireSeasonOwner } from "../../lib/access";
 import { getPreviousSeason } from "./history";
 
 // Story 473: InfiniDraft's guided league setup. One question per screen;
@@ -200,5 +200,33 @@ export const getKeeperCandidates = query({
         candidates: byTeam.get(team._id) ?? [],
       })),
     };
+  },
+});
+
+// Story 495: the snake/linear strategy preset (design S13). Owner only,
+// like the auction budget plan it stands in for. Not locked after the
+// start: it only shapes suggestions, never a pick.
+const snakeStrategyValidator = v.union(
+  v.literal("balanced"),
+  v.literal("heroRb"),
+  v.literal("zeroRb"),
+  v.literal("onesies"),
+  v.literal("superflexHeavy"),
+);
+
+export const getSnakeStrategy = query({
+  args: { seasonId: v.id("seasons") },
+  handler: async (ctx, args) => {
+    const { draft } = await requireDraftOwner(ctx, args.seasonId);
+    return draft.snakeStrategy ?? null;
+  },
+});
+
+export const setSnakeStrategy = mutation({
+  args: { seasonId: v.id("seasons"), strategy: snakeStrategyValidator },
+  handler: async (ctx, args) => {
+    const { draft } = await requireDraftOwner(ctx, args.seasonId);
+    await ctx.db.patch(draft._id, { snakeStrategy: args.strategy });
+    return null;
   },
 });

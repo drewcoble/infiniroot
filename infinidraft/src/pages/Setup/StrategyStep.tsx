@@ -12,6 +12,13 @@ import {
 import { categoryForSlot } from "../../lib/budgetCategories";
 import { expandRosterSlots, type RosterSlotCounts } from "../../lib/rosterSlots";
 import { resolveTeamSalaryCap } from "../../lib/teamBudget";
+import {
+  offeredSnakePreset,
+  snakePresetRounds,
+  snakePresetsFor,
+  type LeanPosition,
+  type SnakePreset,
+} from "../../lib/snakePresets";
 import { ChoiceList, SetupFooter, StepError } from "./SetupChrome";
 import { useStepSave, type StepProps } from "./stepSave";
 import { matchPreset } from "./summaries";
@@ -64,9 +71,19 @@ function ShapeBar({ shape }: { shape: Record<ShapeGroup, number> }) {
   );
 }
 
+// Auctions get the budget presets (S12); snake and linear get the round
+// presets (S13, story 495).
+export function StrategyStep(props: StepProps) {
+  return (props.league.season.draftType ?? "auction") === "auction" ? (
+    <AuctionStrategyStep {...props} />
+  ) : (
+    <SnakeStrategyStep {...props} />
+  );
+}
+
 // Auctions (design S12): the existing budget presets, saved as your budget
-// plan. Snake and linear strategies come with story 495's snake presets.
-export function StrategyStep({ league, header, onBack, onNext }: StepProps) {
+// plan.
+function AuctionStrategyStep({ league, header, onBack, onNext }: StepProps) {
   const seasonId = league.season._id;
   const plan = useQuery(api.infinidraft.draft.plan.getBudgetPlan, { seasonId });
   const upsertBudgetPlan = useMutation(api.infinidraft.draft.plan.upsertBudgetPlan);
@@ -150,6 +167,103 @@ export function StrategyStep({ league, header, onBack, onNext }: StepProps) {
               amounts: selectedAmounts,
               overspendBehavior: plan?.overspendBehavior ?? DEFAULT_OVERSPEND_BEHAVIOR,
             });
+          })
+        }
+      />
+    </Stack>
+  );
+}
+
+// One square per round, colored by the position that round leans toward
+// (design S13), so a preset reads as a shape instead of a list.
+export function RoundStrip({ rounds }: { rounds: LeanPosition[] }) {
+  return (
+    // Spans, since this sits inside the choice's button.
+    <Box component="span" mt={8} aria-hidden="true" style={{ display: "flex", gap: 2 }}>
+      {rounds.map((position, index) => (
+        <Box
+          component="span"
+          key={index}
+          h={12}
+          bg={leanColor(position)}
+          style={{ display: "block", flex: 1, minWidth: 3, borderRadius: 3 }}
+        />
+      ))}
+    </Box>
+  );
+}
+
+const LEAN_LEGEND: LeanPosition[] = ["QB", "RB", "WR", "TE", "UPSIDE", "K", "DST"];
+const LEAN_LABEL: Partial<Record<LeanPosition, string>> = { UPSIDE: "QB/TE upside" };
+
+// The late upside swing has no position of its own, so it takes the
+// bench color.
+function leanColor(position: LeanPosition) {
+  return positionColorOrDefault(position === "UPSIDE" ? "BENCH" : position);
+}
+
+// Snake and linear (design S13, story 495): which position each round
+// leans toward. Saved as the draft's snake strategy; feeds pick
+// suggestions (story 471), never autopick.
+function SnakeStrategyStep({ league, header, onBack, onNext }: StepProps) {
+  const seasonId = league.season._id;
+  const saved = useQuery(api.infinidraft.draft.setup.getSnakeStrategy, { seasonId });
+  const setSnakeStrategy = useMutation(api.infinidraft.draft.setup.setSnakeStrategy);
+  const { saving, error, run } = useStepSave(onNext);
+  const [choice, setChoice] = useState<SnakePreset | null>(null);
+  const slots = league.season.rosterSlots;
+  const options = snakePresetsFor(slots);
+  // A saved preset this roster no longer offers counts as not picked.
+  const offered = saved === undefined ? undefined : offeredSnakePreset(saved, slots);
+  const selected: SnakePreset = choice ?? offered ?? "balanced";
+  const roundCount = expandRosterSlots(slots).length;
+  const used = new Set(options.flatMap((o) => snakePresetRounds(o.value, slots)));
+
+  return (
+    <Stack gap="lg">
+      {header(
+        "Pick a strategy",
+        "Which position each round leans toward. Feeds pick suggestions, not autopick.",
+      )}
+      <ChoiceList
+        label="Strategy"
+        value={selected}
+        onChange={setChoice}
+        options={options.map((o) => ({
+          value: o.value,
+          title: o.label,
+          description: o.blurb,
+          extra: <RoundStrip rounds={snakePresetRounds(o.value, slots)} />,
+        }))}
+      />
+      <Group justify="space-between" gap="xs">
+        <Text size="xs" c="dimmed">
+          Round 1
+        </Text>
+        <Group gap="sm">
+          {LEAN_LEGEND.filter((position) => used.has(position)).map((position) => (
+            <Group key={position} gap={4} wrap="nowrap">
+              <Box w={10} h={10} bg={leanColor(position)} style={{ borderRadius: 2 }} />
+              <Text size="xs" c="dimmed">
+                {LEAN_LABEL[position] ?? position}
+              </Text>
+            </Group>
+          ))}
+        </Group>
+        <Text size="xs" c="dimmed">
+          Round {roundCount}
+        </Text>
+      </Group>
+      <StepError error={error} />
+      <SetupFooter
+        onBack={onBack}
+        primaryLabel="Review"
+        loading={saving}
+        disabled={saved === undefined}
+        onPrimary={() =>
+          void run(async () => {
+            if (selected === offered) return;
+            await setSnakeStrategy({ seasonId, strategy: selected });
           })
         }
       />

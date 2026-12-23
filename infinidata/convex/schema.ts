@@ -1051,6 +1051,20 @@ export default defineSchema({
     // practice this is always absent and resolveDraftType falls through to
     // the season's own draftType.
     draftType: v.optional(draftTypeValidator),
+    // Story 495: the owner's snake/linear strategy preset (which position
+    // each round leans toward, built client-side from the roster in
+    // src/lib/snakePresets.ts). The snake counterpart of an auction's
+    // budget plan; feeds pick suggestions (story 471), never autopick.
+    // Absent means not picked.
+    snakeStrategy: v.optional(
+      v.union(
+        v.literal("balanced"),
+        v.literal("heroRb"),
+        v.literal("zeroRb"),
+        v.literal("onesies"),
+        v.literal("superflexHeavy"),
+      ),
+    ),
     salaryCap: v.optional(v.number()),
     rosterSlots: v.optional(rosterSlotsValidator),
     flexPositions: v.optional(v.array(positionValidator)),

@@ -6,6 +6,7 @@ import {
   type BudgetPreset,
 } from "../../lib/budgetPresets";
 import { formatDraftStart } from "../../lib/draftStart";
+import { SNAKE_PRESETS, offeredSnakePreset } from "../../lib/snakePresets";
 import { resolveTeamSalaryCap } from "../../lib/teamBudget";
 import { leagueKindOf, type SetupSectionId } from "./steps";
 import type { SetupLeague } from "./useSetupLeague";
@@ -67,6 +68,10 @@ export function useSetupSummaries(
     api.infinidraft.draft.plan.getBudgetPlan,
     isAuction ? { seasonId } : "skip",
   );
+  const snakeStrategy = useQuery(
+    api.infinidraft.draft.setup.getSnakeStrategy,
+    isAuction ? "skip" : { seasonId },
+  );
 
   const slots = season.rosterSlots;
   const bench = slots.BENCH;
@@ -101,15 +106,15 @@ export function useSetupSummaries(
           keepers: `${maxKeepers !== undefined ? `${maxKeepers} per team · ` : ""}${teamsDone} of ${league.teams.length} teams done`,
         }
       : {}),
-    ...(isAuction
-      ? {
-          strategy: preset
-            ? (BUDGET_PRESETS.find((p) => p.value === preset)?.label ?? "")
-            : plan
-              ? "Your own plan"
-              : "Not picked",
-        }
-      : {}),
+    strategy: isAuction
+      ? preset
+        ? (BUDGET_PRESETS.find((p) => p.value === preset)?.label ?? "")
+        : plan
+          ? "Your own plan"
+          : "Not picked"
+      : offeredSnakePreset(snakeStrategy, slots)
+        ? (SNAKE_PRESETS.find((p) => p.value === snakeStrategy)?.label ?? "")
+        : "Not picked",
     order: orderSet
       ? "Set by you"
       : league.provider

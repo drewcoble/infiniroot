@@ -114,33 +114,27 @@ function OptionsList({ league }: { league: SetupLeague }) {
           : []),
       ],
     },
-    ...(isKeeper || isAuction
-      ? [
-          {
-            title: isKeeper && isAuction ? "Keepers and strategy" : isKeeper ? "Keepers" : "Strategy",
-            rows: [
-              ...(isKeeper
-                ? [
-                    {
-                      label: "Keeper rules",
-                      value: "",
-                      step: "keeperRules" as const,
-                    },
-                    {
-                      label: "Keepers",
-                      value: `${keeperCount} set`,
-                      step: "pickKeepers" as const,
-                    },
-                    { label: "Add a keeper by name", value: "", page: "keepers" as const },
-                  ]
-                : []),
-              ...(isAuction
-                ? [{ label: "Strategy", value: summaries.strategy ?? "", step: "strategy" as const }]
-                : []),
-            ],
-          },
-        ]
-      : []),
+    {
+      title: isKeeper ? "Keepers and strategy" : "Strategy",
+      rows: [
+        ...(isKeeper
+          ? [
+              {
+                label: "Keeper rules",
+                value: "",
+                step: "keeperRules" as const,
+              },
+              {
+                label: "Keepers",
+                value: `${keeperCount} set`,
+                step: "pickKeepers" as const,
+              },
+              { label: "Add a keeper by name", value: "", page: "keepers" as const },
+            ]
+          : []),
+        { label: "Strategy", value: summaries.strategy ?? "", step: "strategy" as const },
+      ],
+    },
     {
       title: "More",
       rows: [

@@ -120,6 +120,8 @@ export interface ChoiceOption<T extends string> {
   description?: string;
   // e.g. "From Sleeper" when the import picked this one.
   badge?: string | undefined;
+  // A small visual under the description (e.g. a snake preset's rounds).
+  extra?: ReactNode;
 }
 
 // One-of-several choice cards (a radio group), the design's main control.
@@ -161,6 +163,7 @@ export function ChoiceList<T extends string>({
                   {option.description}
                 </span>
               )}
+              {option.extra}
             </span>
             <span className={classes.radio} aria-hidden="true" />
           </button>
