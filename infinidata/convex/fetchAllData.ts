@@ -75,9 +75,9 @@ async function refreshCachedComputations(
     week: args.week,
   });
 
-  // Includes the system-owned generic league free users see instead of
-  // their own real league's numbers (see convex/genericLeague.ts) - it's a
-  // real seasons/drafts row like any other, so listAllSeasons picks it up
+  // Includes the system-owned generic league (convex/genericLeague.ts),
+  // which InfiniDraft no longer reads (sc-496); removing it is a follow-up.
+  // It's a real seasons/drafts row like any other, so listAllSeasons picks it up
   // and refreshes its one (fixed) scoring combo here with no special-casing.
   const seasons = await ctx.runQuery(internal.leagues.listAllSeasons, {});
   // No draftId dependency (unlike draftValues below) - rosVor only needs
@@ -148,8 +148,8 @@ async function fetchAllHandler(
 
   // Self-healing: idempotent no-op after the first run ever, but makes sure
   // the system-owned generic league (convex/genericLeague.ts) always exists
-  // before the draftValues refresh loop below runs - free users depend on
-  // it and it should never require a manual setup step to stay present.
+  // before the draftValues refresh loop below runs. InfiniDraft no longer
+  // reads it (sc-496); removing it is a follow-up.
   await ctx.runMutation(internal.genericLeague.ensureGenericSeason, {});
 
   // Sleeper first (players/projections/rankings/injuries, and - for QB/RB/

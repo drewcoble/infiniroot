@@ -33,11 +33,6 @@ import { insertSeasonTeams } from "./lib/seasonTeams";
 import { deleteTeamRosterData } from "./rosterSync";
 import { clearSeasonJobHealth } from "./infinileague/auction/jobHealth";
 import { seasonSettingsNeedChange } from "./lib/waiverSettingsCheck";
-import {
-  countFreeLeagueGrantsForYear,
-  FREE_LEAGUES_PER_YEAR,
-  hasProAccess,
-} from "./lib/entitlements";
 import { deleteDraftClock } from "./infinidraft/draft/pickClock";
 
 // Mirrors src/constants/general.ts's WEEK - the single season-long
@@ -445,7 +440,7 @@ export const createLeague = mutation({
     superflexPositions: v.array(positionValidator),
     // Opt in to keepers at creation time instead of only via the separate
     // setUseKeepers mutation after the fact - defaults to false (same as
-    // before this existed). Pro-gated the same way setUseKeepers is below.
+    // before this existed).
     useKeepers: v.optional(v.boolean()),
     // Set when this league is created via the "Import from Sleeper" wizard
     // (see convex/sleeper/league.ts's previewSleeperImport) - the league is
@@ -465,22 +460,9 @@ export const createLeague = mutation({
     }
     const now = Date.now();
     const thisSeason = String(new Date().getFullYear());
-    const isPro = await hasProAccess(ctx, userId);
-    const freeLeaguesUsed = await countFreeLeagueGrantsForYear(
-      ctx,
-      userId,
-      thisSeason,
-    );
-    if (!isPro && freeLeaguesUsed >= FREE_LEAGUES_PER_YEAR) {
-      throw new Error(
-        `Free plan includes ${FREE_LEAGUES_PER_YEAR} leagues per year, and ` +
-          `you've already created ${freeLeaguesUsed} for ${thisSeason}. ` +
-          "Upgrade to Pro for more, or come back next year.",
-      );
-    }
-    if (args.useKeepers && !isPro) {
-      throw new Error("Keepers is a Pro feature. Upgrade to enable it.");
-    }
+    // InfiniDraft has no paid tier (sc-496): no yearly league cap and no
+    // keepers gate. The entitlement helpers in lib/entitlements.ts stay
+    // for InfiniLeague's future paid tools.
 
     const {
       name,
@@ -501,7 +483,7 @@ export const createLeague = mutation({
       leagueId,
       year: thisSeason,
       ...seasonFields,
-      // Keepers is a Pro feature (see setUseKeepers) and opt-in now - new
+      // Keepers is opt-in - new
       // leagues start with it explicitly off rather than relying on
       // "absent means true" (which stays true for every league created
       // before this, so existing leagues that rely on it keep working).
@@ -536,17 +518,6 @@ export const createLeague = mutation({
           { length: seasonFields.teamCount - 1 },
           (_, i) => `Team ${i + 2}`,
         ),
-      });
-    }
-
-    // Record the free-tier grant only once creation actually succeeds, and
-    // only for free users - a Pro user creating a league never consumes a
-    // year's free slot, so downgrading later still starts fresh.
-    if (!isPro) {
-      await ctx.db.insert("freeLeagueGrants", {
-        userId,
-        year: thisSeason,
-        createdAt: now,
       });
     }
 
@@ -803,26 +774,13 @@ export const importPreviousSeasonHistory = mutation({
 // the whole league settings form. Doesn't touch keeperRules itself: turning
 // keepers back on later restores whatever formula/tier config was already
 // there.
-//
-// Keepers is a Pro feature - turning it on is rejected for a free-plan
-// owner server-side too, not just disabled in the UI (src/pages/Settings/
-// LeagueDetails.tsx), since this mutation is reachable directly. Turning
-// it off is always allowed (e.g. after a downgrade, or a Pro owner just
-// changing their mind) - only the true direction is gated.
 export const setUseKeepers = mutation({
   args: {
     id: v.id("seasons"),
     useKeepers: v.boolean(),
   },
   handler: async (ctx, args) => {
-    const { season } = await requireDraftNotStarted(ctx, args.id);
-    const league = await ctx.db.get(season.leagueId);
-    if (!league) {
-      throw new Error("League not found.");
-    }
-    if (args.useKeepers && !(await hasProAccess(ctx, league.ownerId))) {
-      throw new Error("Keepers is a Pro feature. Upgrade to enable it.");
-    }
+    await requireDraftNotStarted(ctx, args.id);
     await ctx.db.patch(args.id, { useKeepers: args.useKeepers });
     return await ctx.db.get(args.id);
   },

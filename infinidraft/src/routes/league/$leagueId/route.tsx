@@ -144,7 +144,6 @@ function LeagueLayout() {
 
   const settingsList = useQuery(api.leagues.listSeasons, {});
   const settings = settingsList?.find((s) => s._id === leagueId);
-  const entitlement = useQuery(api.infinidraft.billing.queries.getMyEntitlement);
   const phase = useDraftPhase(seasonId);
   // Only mounted once started (see below) - no teams/no self team pre-start
   // is completely normal (teams are created on the Settings tab, in this
@@ -178,14 +177,9 @@ function LeagueLayout() {
 
   // Absent means true (see schema.ts's useKeepers comment) - don't hide the
   // tab while settings is still loading, only once positively known off.
-  // Only applies to Pro leagues though - a free-tier league always shows
-  // the tab (regardless of the setting) so clicking it lands on the
-  // non-dismissible upgrade prompt (see keepers.tsx's Pro gate) instead of
-  // the tab just vanishing, which read as the feature not existing at all.
   // Keepers now supports snake/linear too (SNAKE_DRAFT.md §8, round-based
   // cost) - unlike Budget, no longer auction-only.
-  const hasProAccess = entitlement?.hasProAccess ?? false;
-  const keepersEnabled = !hasProAccess || settings?.useKeepers !== false;
+  const keepersEnabled = settings?.useKeepers !== false;
   // Budget planning is auction-only too (SNAKE_DRAFT.md §3.4) - no
   // $-plan-vs-actual concept exists for a snake/linear draft.
   const budgetEnabled = isAuction;
@@ -237,12 +231,8 @@ function LeagueLayout() {
     })),
   ];
 
-  // pos="relative" + zIndex needed so this outranks the Keepers route's
-  // non-dismissible free-plan upgrade Modal (zIndex 190, see keepers.tsx) -
-  // without a positioned ancestor here, this Box has no stacking context of
-  // its own and renders underneath the modal's fixed overlay, same
-  // reasoning as BottomNav's zIndex below, so a free-plan visitor could
-  // open Keepers but never click back out to another tab on desktop.
+  // pos="relative" + zIndex keeps the tab bar above page-level overlays,
+  // same reasoning as BottomNav's zIndex below.
   const mainColumn = (
     <>
       <Box visibleFrom="sm" pos="relative" style={{ zIndex: 200 }}>

@@ -14,7 +14,7 @@ import { AppLogo } from "@shared/AppLogo";
 // an authenticated session (league picker, sign out, etc.) that doesn't
 // apply to an anonymous visitor. The brand mark (AppLogo) is rendered here
 // at the route level rather than inside DraftReportCard.tsx, so it shows
-// above every internal state (loading, not-ready, upgrade prompt) for
+// above every internal state (loading, not-ready) for
 // free, the same way AppHeader always shows it on every other page.
 export const Route = createFileRoute("/reportCard/$leagueId")({
   component: ReportCardRoute,

@@ -272,7 +272,7 @@ export const generateReportSummary = internalAction({
       internal.infinidraft.draft.reportCard.getReportCardDataForSummary,
       args,
     );
-    if (!data) return; // not Pro, draft not complete, or a mock draft
+    if (!data) return; // draft not complete, or a mock draft
 
     let raw: string;
     try {

@@ -31,7 +31,6 @@ import { StatGroups } from "@shared/glass/StatGroups";
 import { pillStyle, rankPillStyle } from "@shared/glass/pills";
 import { PlayerHeadshot } from "@shared/league/components/cards/PlayerHeadshot";
 import glass from "@shared/glass/GlassMatchupCard.module.css";
-import { GenericValueBadge } from "../../../components/GenericValueBadge";
 import type { PlanSlotMatch } from "../../../lib/planRecommendation";
 import type { StandardValueRow } from "../../../lib/standardValues";
 import {
@@ -83,9 +82,6 @@ interface MobileNominationProps {
   draftValueByFpid: Map<number, { dollarValue: number }>;
   onNominate: (fpid: number) => void;
   onAddCustomPlayer: (name: string, position: Position) => void;
-
-  // See NominationPanelProps.usingGenericValues.
-  usingGenericValues: boolean;
 
   onSelectPlayer: (fpid: number) => void;
 }
@@ -153,7 +149,6 @@ export function MobileNomination({
   draftValueByFpid,
   onNominate,
   onAddCustomPlayer,
-  usingGenericValues,
   onSelectPlayer,
 }: MobileNominationProps) {
   const [mode, setMode] = useState<SheetMode>("closed");
@@ -253,14 +248,6 @@ export function MobileNomination({
                   </Group>
                 </Group>
 
-                {usingGenericValues && (
-                  <Group gap={6} wrap="nowrap">
-                    <Text size="sm" c="dimmed">
-                      Values shown are estimates
-                    </Text>
-                    <GenericValueBadge />
-                  </Group>
-                )}
                 {nominationOrderEnabled && (
                   <Stack gap={4}>
                     <span className={glass.sectionLabel}>Nominating team</span>
@@ -321,7 +308,6 @@ export function MobileNomination({
                 onAssignWinner={onAssignWinner}
                 onUndo={onUndo}
                 onSelectPlayer={onSelectPlayer}
-                usingGenericValues={usingGenericValues}
                 onMinimize={() => setMinimized(true)}
               />
             )}
@@ -343,7 +329,6 @@ export function MobileNomination({
           activeNomination={activeNomination}
           nominatedPlayer={nominatedPlayer}
           nominatedValue={nominatedValue}
-          usingGenericValues={usingGenericValues}
           onClick={() => setMinimized(false)}
         />
       )}
@@ -369,7 +354,6 @@ interface AssignDrawerBodyProps {
   onAssignWinner: (teamId: Id<"seasonTeams">) => void;
   onUndo: () => void;
   onSelectPlayer: (fpid: number) => void;
-  usingGenericValues: boolean;
   onMinimize: () => void;
 }
 
@@ -391,7 +375,6 @@ function AssignDrawerBody({
   onAssignWinner,
   onUndo,
   onSelectPlayer,
-  usingGenericValues,
   onMinimize,
 }: AssignDrawerBodyProps) {
   // Self team always listed first - it's the common case, and with the
@@ -492,7 +475,6 @@ function AssignDrawerBody({
                 <ConsistencyRowIcon size={12} strokeWidth={2.5} />
               </span>
             )}
-            {usingGenericValues && <GenericValueBadge />}
           </div>
         </div>
       </div>
@@ -712,7 +694,6 @@ interface AssignPeekCardProps {
   activeNomination: Doc<"draftNominations">;
   nominatedPlayer: { name: string; team: string | null } | undefined;
   nominatedValue: { dollarValue: number } | undefined;
-  usingGenericValues: boolean;
   onClick: () => void;
 }
 
@@ -720,7 +701,6 @@ function AssignPeekCard({
   activeNomination,
   nominatedPlayer,
   nominatedValue,
-  usingGenericValues,
   onClick,
 }: AssignPeekCardProps) {
   return (
@@ -742,7 +722,6 @@ function AssignPeekCard({
               <Text size="xs" c="dimmed" style={{ whiteSpace: "nowrap" }}>
                 ~${Math.round(nominatedValue.dollarValue)}
               </Text>
-              {usingGenericValues && <GenericValueBadge />}
             </Group>
           )}
         </Stack>
