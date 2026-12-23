@@ -1,5 +1,8 @@
 {
   "outputDirectory": "dist",
   "cleanUrls": true,
-  "ignoreCommand": "BASE=${VERCEL_GIT_PREVIOUS_SHA:-HEAD^}; git cat-file -e \"$BASE^{commit}\" 2>/dev/null || exit 1; git diff --quiet \"$BASE\" HEAD -- ':/infinifantasy' && exit 0 || exit 1"
+  "ignoreCommand": "BASE=${VERCEL_GIT_PREVIOUS_SHA:-HEAD^}; git cat-file -e \"$BASE^{commit}\" 2>/dev/null || exit 1; git diff --quiet \"$BASE\" HEAD -- ':/infinifantasy' ':/package.json' ':/package-lock.json' ':/tsconfig.base.json' && exit 0 || exit 1",
+  "git": {
+    "deploymentEnabled": { "**": false, "main": true, "develop": true }
+  }
 }
