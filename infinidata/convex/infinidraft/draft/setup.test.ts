@@ -680,3 +680,32 @@ describe("snake keepers before the draft order: moves, forfeits, late order", ()
     ).rejects.toThrow(/first pick has been made/);
   });
 });
+
+describe("snake strategy (story 495)", () => {
+  it("saves the owner's preset and reads it back", async () => {
+    const s = await setup();
+    expect(
+      await s.owner.query(api.infinidraft.draft.setup.getSnakeStrategy, { seasonId: s.seasonId }),
+    ).toBeNull();
+    await s.owner.mutation(api.infinidraft.draft.setup.setSnakeStrategy, {
+      seasonId: s.seasonId,
+      strategy: "zeroRb",
+    });
+    expect(
+      await s.owner.query(api.infinidraft.draft.setup.getSnakeStrategy, { seasonId: s.seasonId }),
+    ).toBe("zeroRb");
+  });
+
+  it("is owner only", async () => {
+    const s = await setup();
+    const stranger = await s.t.run(async (ctx) => ctx.db.insert("users", {}));
+    await expect(
+      s.t
+        .withIdentity({ subject: `${stranger}|session` })
+        .mutation(api.infinidraft.draft.setup.setSnakeStrategy, {
+          seasonId: s.seasonId,
+          strategy: "balanced",
+        }),
+    ).rejects.toThrow();
+  });
+});

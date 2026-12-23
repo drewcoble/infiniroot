@@ -90,16 +90,14 @@ export function setupContextOf(
 }
 
 // Which steps this league gets, in order. Auctions get the budget step;
-// keeper leagues get the two keepers steps. Strategy is auction only for
-// now: snake/linear strategies arrive with story 495's snake presets.
+// keeper leagues get the two keepers steps. Every draft type gets a
+// strategy: budget presets for auctions, round presets for snake/linear.
 export function visibleSteps(ctx: SetupContext): SetupStepId[] {
   return ALL_STEPS.filter((step) => {
     if (step === "budget") return ctx.draftType === "auction";
     if (step === "keeperRules" || step === "pickKeepers") {
       return ctx.isKeeperLeague;
     }
-    // TODO(sc-495): show for snake/linear once snake presets exist.
-    if (step === "strategy") return ctx.draftType === "auction";
     return true;
   });
 }

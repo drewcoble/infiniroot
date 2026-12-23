@@ -39,9 +39,7 @@ export function ReviewStep({
     ...(isKeeper
       ? [{ label: "Keepers", value: summaries.keepers ?? "", step: "pickKeepers" as const }]
       : []),
-    ...(isAuction
-      ? [{ label: "Strategy", value: summaries.strategy ?? "", step: "strategy" as const }]
-      : []),
+    { label: "Strategy", value: summaries.strategy ?? "", step: "strategy" as const },
   ];
 
   return (
