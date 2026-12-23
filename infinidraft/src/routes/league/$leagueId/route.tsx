@@ -9,6 +9,7 @@ import {
 import { useQuery } from "convex/react";
 import {
   CircleUserRound,
+  DollarSign,
   ExternalLink,
   GraduationCap,
   LayoutGrid,
@@ -35,7 +36,7 @@ export const Route = createFileRoute("/league/$leagueId")({
   component: LeagueLayout,
 });
 
-type TabValue = "draft" | "players" | "myTeam" | "league";
+type TabValue = "draft" | "budget" | "players" | "myTeam" | "league";
 
 const TAB_META: Record<
   TabValue,
@@ -45,6 +46,13 @@ const TAB_META: Record<
     label: "Draft",
     icon: ListChecks,
     to: "/league/$leagueId/draft",
+  },
+  // Auction only: the position-by-position budget plan, and during the
+  // draft the live changes on top of it (see budget.tsx/BudgetTab).
+  budget: {
+    label: "Budget",
+    icon: DollarSign,
+    to: "/league/$leagueId/budget",
   },
   players: {
     label: "Players",
@@ -64,13 +72,14 @@ const TAB_META: Record<
   },
 };
 
-// Story 473 part 2 (design D15): one draft screen, the same four tabs
-// before and after the start. Setup choices (the old Settings, Keepers and
-// Budget tabs) live in Options, from the gear in the header. Injuries is
+// Story 473 part 2 (design D15): one draft screen, the same tabs before
+// and after the start. Setup choices (the old Settings and Keepers tabs)
+// live in Options, from the gear in the header. Auction drafts also get a
+// Budget tab, since budget planning is a core part of an auction (Drew,
+// 2026-12-23); Options keeps its Budget plan link too. Injuries is
 // NFL-wide reference content, so it stays in AppHeader's overflow menu.
 const TAB_ORDER: TabValue[] = ["draft", "players", "myTeam", "league"];
-// All four fill the bottom nav, two either side of the pick/nominate FAB.
-const DIRECT_COUNT = 4;
+const AUCTION_TAB_ORDER: TabValue[] = ["draft", "budget", "players", "myTeam", "league"];
 
 const toBottomNavItem = (value: TabValue, leagueId: string) => ({
   value,
@@ -130,8 +139,10 @@ function LeagueLayout() {
   const draftType = settings?.draftType ?? "auction";
   const isAuction = draftType === "auction";
 
-  const directCount = DIRECT_COUNT;
-  const visibleValues = TAB_ORDER;
+  // Every tab fills the bottom nav, split around the pick/nominate FAB
+  // (BottomNav keeps the FAB's notch centered for an odd count).
+  const visibleValues = isAuction ? AUCTION_TAB_ORDER : TAB_ORDER;
+  const directCount = visibleValues.length;
   const visibleTabs = visibleValues.map((value) => ({
     value,
     ...TAB_META[value],
@@ -158,7 +169,7 @@ function LeagueLayout() {
       : []),
   ];
   // On mobile, Options, TV Board and Report Card sit in the header (see
-  // AppHeader), so the bottom nav holds just the four tabs.
+  // AppHeader), so the bottom nav holds just the tabs.
   //
   // pos="relative" + zIndex keeps the tab bar above page-level overlays,
   // same reasoning as BottomNav's zIndex below.
