@@ -188,7 +188,7 @@ describe("internal.email.send", () => {
 describe("Yahoo reconnect alert", () => {
   // Story 513: the dead-token email goes through internal.email.send, so it
   // gets the do-not-send check. fetch only answers Resend's batch endpoint,
-  // so a send through the old convex/lib/email.ts sender would fail here.
+  // so a raw send to Resend's single-email endpoint would fail here.
   const tokenFailed = (t: ReturnType<typeof setup>["t"], userId: Id<"users">) =>
     t.action(internal.infinidraft.yahoo.alerts.notifyTokenFailure, { userId });
 

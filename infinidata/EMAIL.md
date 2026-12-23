@@ -30,7 +30,7 @@ We use Convex's Resend component (`@convex-dev/resend`, registered in `convex/co
 - retries with backoff on 429 and 5xx
 - enqueue-time dedupe by idempotency key
 
-The rest of the codebase calls providers with raw `fetch`, and so does the older `convex/lib/email.ts`, which still sends Convex Auth's password-reset code (it goes away at the Clerk cutover). The Yahoo reconnect alert moved to `internal.email.send` in story 513. Rebuilding the queue and retries by hand would be more code than the component.
+The rest of the codebase calls providers with raw `fetch`. Rebuilding the queue and retries by hand would be more code than the component.
 
 The component keeps every email it sends in its own tables. Nothing cleans them up yet. Story 175 (auth and email usage check) should decide on a cleanup cron.
 
@@ -40,7 +40,7 @@ Story 179. Resend posts its delivery events to `/resend/webhook` on the deployme
 
 - **What's kept**: delivered, bounced and complained events, one `emailEvents` row each, indexed by address. A daily cron deletes rows older than 90 days, 100 at a time. Other event types (sent, opened, clicked, delayed, failed) are ignored.
 - **Do-not-send**: a hard bounce (Resend's bounce type `Permanent`) or any spam complaint adds the address to `emailSuppressions`. Soft bounces are recorded but don't stop mail. Rows stay until someone deletes one in the dashboard, which is also how to let an address receive mail again.
-- **Only our sends**: the component drops events for email it didn't send. That covers the older `convex/lib/email.ts` sender and the other deployment's mail, since a Resend webhook gets every email on the account.
+- **Only our sends**: the component drops events for email it didn't send. That covers the other deployment's mail, since a Resend webhook gets every email on the account.
 - **First send after deploy**: the component stores the callback with each send, so events only reach `recordResendEvent` once the new code has sent at least one email.
 - **Setup**: in Resend, Webhooks, add an endpoint at `https://<deployment>.convex.site/resend/webhook` with the events `email.delivered`, `email.bounced` and `email.complained`, then set its signing secret (starts with `whsec_`) as `RESEND_WEBHOOK_SECRET` on that deployment. Until it's set the route answers 503, so Resend keeps retrying instead of dropping events.
 

@@ -9,7 +9,6 @@
  */
 
 import type * as auth from "../auth.js";
-import type * as authPasswordReset from "../authPasswordReset.js";
 import type * as clerkUsers from "../clerkUsers.js";
 import type * as crons from "../crons.js";
 import type * as defenseMatchups from "../defenseMatchups.js";
@@ -151,7 +150,6 @@ import type * as lib_dataFetch from "../lib/dataFetch.js";
 import type * as lib_dropList from "../lib/dropList.js";
 import type * as lib_dropMatching from "../lib/dropMatching.js";
 import type * as lib_dstScoring from "../lib/dstScoring.js";
-import type * as lib_email from "../lib/email.js";
 import type * as lib_emailMessages from "../lib/emailMessages.js";
 import type * as lib_emailSuppressions from "../lib/emailSuppressions.js";
 import type * as lib_entitlements from "../lib/entitlements.js";
@@ -233,7 +231,6 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   auth: typeof auth;
-  authPasswordReset: typeof authPasswordReset;
   clerkUsers: typeof clerkUsers;
   crons: typeof crons;
   defenseMatchups: typeof defenseMatchups;
@@ -375,7 +372,6 @@ declare const fullApi: ApiFromModules<{
   "lib/dropList": typeof lib_dropList;
   "lib/dropMatching": typeof lib_dropMatching;
   "lib/dstScoring": typeof lib_dstScoring;
-  "lib/email": typeof lib_email;
   "lib/emailMessages": typeof lib_emailMessages;
   "lib/emailSuppressions": typeof lib_emailSuppressions;
   "lib/entitlements": typeof lib_entitlements;
