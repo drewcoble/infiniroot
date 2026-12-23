@@ -12,7 +12,7 @@ export const Route = createFileRoute("/join/$token")({
 // __root.tsx's own auth gate already shows the sign-in form for a
 // signed-out visitor on ANY route, this one included - so by the time this
 // component actually renders, the visitor is authenticated and all that's
-// left is to redeem the invite and land them on the league's Settings tab.
+// left is to redeem the invite and land them on the league's draft screen.
 // No manual "sign in first" branching needed here.
 function JoinPage() {
   const { token } = Route.useParams();
@@ -29,7 +29,7 @@ function JoinPage() {
         const { seasonId } = await redeemLeagueInvite({ token });
         if (!cancelled) {
           await navigate({
-            to: "/league/$leagueId/settings",
+            to: "/league/$leagueId/draft",
             params: { leagueId: seasonId },
             replace: true,
           });

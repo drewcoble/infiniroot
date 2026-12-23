@@ -108,7 +108,9 @@ export function OrderStep({ league, header, onBack, onNext }: StepProps) {
     ? nominationConfig !== undefined
     : draftOrderConfig !== undefined;
 
-  const canWait = !!league.provider;
+  // Waiting for the platform's lobby only makes sense before the start; the
+  // server won't clear a saved order once the draft has begun.
+  const canWait = !!league.provider && !league.isStarted;
   const [mode, setMode] = useState<OrderMode>(canWait ? "wait" : "set");
   const [order, setOrder] = useState<Id<"seasonTeams">[]>(() =>
     league.teams.map((team) => team._id),

@@ -507,6 +507,7 @@ export function DraftTopBar({ seasonId, selfTeamId }: DraftTopBarProps) {
         }
         teams={orderedTeams}
         selfTeamId={selfTeamId}
+        selfHasOpenSpot={stats.openSlots > 0}
         activeNomination={activeNomination ?? undefined}
         nominatedPlayer={nominatedPlayer}
         nominatedValue={nominatedValue}

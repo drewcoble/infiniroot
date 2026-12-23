@@ -16,7 +16,6 @@ import {
   ListChecks,
   Settings2,
   Tv,
-  UserCheck,
   UserSearch,
 } from "lucide-react";
 import { api } from "@infinidata/api";
@@ -31,37 +30,26 @@ import { useDraftPhase } from "../../../hooks/useDraftPhase";
 import { useSelfTeam } from "../../../hooks/useSelfTeam";
 import { DraftTopBar } from "../../../pages/DraftRoom/DraftTopBar";
 import { MobileSnakeDraft } from "../../../pages/DraftRoom/components/MobileSnakeDraft";
+import { DRAFT_FAB_CLEARANCE } from "../../../pages/DraftRoom/components/mobileDraftSheet";
 import { needsSetup } from "../../../pages/Setup/steps";
 
 export const Route = createFileRoute("/league/$leagueId")({
   component: LeagueLayout,
 });
 
-type TabValue =
-  | "settings"
-  | "keepers"
-  | "budget"
-  | "players"
-  | "myTeam"
-  | "league"
-  | "draft";
+type TabValue = "draft" | "budget" | "players" | "myTeam" | "league";
 
-// Shared metadata, keyed by value - the two phases below reorder and
-// regroup these same seven tabs rather than defining separate copies.
 const TAB_META: Record<
   TabValue,
-  { label: string; icon: typeof Settings2; to: string }
+  { label: string; icon: typeof ListChecks; to: string }
 > = {
-  settings: {
-    label: "Settings",
-    icon: Settings2,
-    to: "/league/$leagueId/settings",
+  draft: {
+    label: "Draft",
+    icon: ListChecks,
+    to: "/league/$leagueId/draft",
   },
-  keepers: {
-    label: "Keepers",
-    icon: UserCheck,
-    to: "/league/$leagueId/keepers",
-  },
+  // Auction only: the position-by-position budget plan, and during the
+  // draft the live changes on top of it (see budget.tsx/BudgetTab).
   budget: {
     label: "Budget",
     icon: DollarSign,
@@ -77,50 +65,22 @@ const TAB_META: Record<
     icon: CircleUserRound,
     to: "/league/$leagueId/myTeam",
   },
-  // The live per-team roster breakdown (see league.tsx) is a
-  // draft-in-progress reference tool.
+  // The live per-team roster breakdown (see league.tsx).
   league: {
     label: "League",
     icon: LayoutGrid,
     to: "/league/$leagueId/league",
   },
-  draft: {
-    label: "Draft",
-    icon: ListChecks,
-    to: "/league/$leagueId/draft",
-  },
 };
 
-// Injuries is NFL-wide reference content rather than this league's own, so
-// it lives in AppHeader's overflow menu instead of these tabs.
-//
-// Two entirely separate orderings/groupings, not just a reshuffle of one
-// list - pre-draft is about setting the league up (Settings first), once
-// the draft's live the auction tools (Budget/Players) and in-draft
-// reference views (League/Draft) matter more than one-time setup.
-const PRE_DRAFT_ORDER: TabValue[] = [
-  "settings",
-  "keepers",
-  "budget",
-  "players",
-  "myTeam",
-  "league",
-  "draft",
-];
-const STARTED_ORDER: TabValue[] = [
-  "budget",
-  "players",
-  "league",
-  "draft",
-  "myTeam",
-  "settings",
-  "keepers",
-];
-// The first N of the *visible* order fill the direct slots (see
-// visibleValues below). 3, not 4: the pick/nominate FAB takes the bottom
-// nav's center gap (before the start too, story 490), so 3 tab buttons +
-// the More button split 2+2 around it.
-const DIRECT_COUNT = 3;
+// Story 473 part 2 (design D15): one draft screen, the same tabs before
+// and after the start. Setup choices (the old Settings and Keepers tabs)
+// live in Options, from the gear in the header. Auction drafts also get a
+// Budget tab, since budget planning is a core part of an auction (Drew,
+// 2026-12-23); Options keeps its Budget plan link too. Injuries is
+// NFL-wide reference content, so it stays in AppHeader's overflow menu.
+const TAB_ORDER: TabValue[] = ["draft", "players", "myTeam", "league"];
+const AUCTION_TAB_ORDER: TabValue[] = ["draft", "budget", "players", "myTeam", "league"];
 
 const toBottomNavItem = (value: TabValue, leagueId: string) => ({
   value,
@@ -144,7 +104,7 @@ function LeagueLayout() {
   const phase = useDraftPhase(seasonId);
   // The draft bar and pick sheet below mount only once teams exist - no
   // teams/no self team before the start is completely normal (teams are
-  // created on the Settings tab, in this same layout).
+  // set up in the setup flow or Options).
   const selfTeamResult = useSelfTeam(seasonId);
   const isStarted = phase?.isStarted ?? false;
   const draftComplete = phase?.isComplete ?? false;
@@ -180,36 +140,19 @@ function LeagueLayout() {
   const draftType = settings?.draftType ?? "auction";
   const isAuction = draftType === "auction";
 
-  // Absent means true (see schema.ts's useKeepers comment) - don't hide the
-  // tab while settings is still loading, only once positively known off.
-  // Keepers now supports snake/linear too (SNAKE_DRAFT.md §8, round-based
-  // cost) - unlike Budget, no longer auction-only.
-  const keepersEnabled = settings?.useKeepers !== false;
-  // Budget planning is auction-only too (SNAKE_DRAFT.md §3.4) - no
-  // $-plan-vs-actual concept exists for a snake/linear draft.
-  const budgetEnabled = isAuction;
-  const order = isStarted ? STARTED_ORDER : PRE_DRAFT_ORDER;
-  const directCount = DIRECT_COUNT;
-  const visibleValues = order.filter(
-    (value) =>
-      (value !== "keepers" || keepersEnabled) &&
-      (value !== "budget" || budgetEnabled),
-  );
+  // Every tab fills the bottom nav, evenly spaced: the pick/nominate button
+  // floats above the bar's right end (DraftFab) rather than in a notch.
+  const visibleValues = isAuction ? AUCTION_TAB_ORDER : TAB_ORDER;
   const visibleTabs = visibleValues.map((value) => ({
     value,
     ...TAB_META[value],
   }));
-  const bottomNavItems = visibleValues
-    .slice(0, directCount)
-    .map((value) => toBottomNavItem(value, leagueId));
+  const bottomNavItems = visibleValues.map((value) =>
+    toBottomNavItem(value, leagueId),
+  );
   // League-scoped pages that live outside this SPA's own routes (TV Board,
-  // Report Card - see DraftBoard.tsx/DraftReportCard.tsx) - kept with the
-  // rest of the league's nav rather than AppHeader's account/global overflow
-  // menu, since which league they point at is exactly the one already
-  // selected here. Always appended after the regular tabs, both here and on
-  // the desktop Tabs.List below, rather than merged into the ordered
-  // TAB_META rotation - they're a fixed, secondary pair, not part of the
-  // pre-draft/started reordering.
+  // Report Card - see DraftBoard.tsx/DraftReportCard.tsx), shown after
+  // Options at the end of the desktop tab row.
   const externalNavItems = [
     ...(!isNew
       ? [{ value: "tvBoard", label: "TV Board", icon: Tv, to: "/board/$leagueId" }]
@@ -225,17 +168,9 @@ function LeagueLayout() {
         ]
       : []),
   ];
-  const bottomNavMoreItems = [
-    ...visibleValues
-      .slice(directCount)
-      .map((value) => toBottomNavItem(value, leagueId)),
-    ...externalNavItems.map((item) => ({
-      ...item,
-      params: { leagueId },
-      external: true as const,
-    })),
-  ];
-
+  // On mobile, Options, TV Board and Report Card sit in the header (see
+  // AppHeader), so the bottom nav holds just the tabs.
+  //
   // pos="relative" + zIndex keeps the tab bar above page-level overlays,
   // same reasoning as BottomNav's zIndex below.
   const mainColumn = (
@@ -254,13 +189,27 @@ function LeagueLayout() {
                 {tab.label}
               </Tabs.Tab>
             ))}
-            {externalNavItems.length > 0 && (
-              <Group
-                gap="xs"
-                wrap="nowrap"
-                ml="auto"
-                style={{ alignSelf: "center" }}
+            <Group
+              gap="xs"
+              wrap="nowrap"
+              ml="auto"
+              style={{ alignSelf: "center" }}
+            >
+              <Link
+                to="/league/$leagueId/options"
+                params={{ leagueId }}
+                style={{ textDecoration: "none" }}
               >
+                <Button
+                  component="span"
+                  variant={activeTab === "options" ? "light" : "subtle"}
+                  color="gray"
+                  size="sm"
+                  leftSection={<Settings2 size={16} />}
+                >
+                  Options
+                </Button>
+              </Link>
                 {externalNavItems.map((item) => (
                   <Link
                     key={item.value}
@@ -281,8 +230,7 @@ function LeagueLayout() {
                     </Button>
                   </Link>
                 ))}
-              </Group>
-            )}
+            </Group>
           </Tabs.List>
         </Tabs>
       </Box>
@@ -310,8 +258,11 @@ function LeagueLayout() {
           16,
         sm: "xl",
       }}
+      // With the pick button, 230px clears both the floating button
+      // (DRAFT_FAB_CLEARANCE, about 133px) and a minimized sheet's peek
+      // card, so the last rows of a list can scroll out from under them.
       pb={{
-        base: `calc(${hasPickButton ? 230 : 116}px + env(safe-area-inset-bottom))`,
+        base: `calc(${hasPickButton ? Math.max(230, DRAFT_FAB_CLEARANCE + 24) /* keeps 230 unless the button grows */ : 116}px + env(safe-area-inset-bottom))`,
         sm: "xl",
       }}
     >
@@ -348,16 +299,13 @@ function LeagueLayout() {
             here. */}
         <BottomNav
           items={bottomNavItems}
-          more={{ label: "More", items: bottomNavMoreItems }}
           activeValue={activeTab}
-          hasFab={hasPickButton}
           glass
         />
-        {/* Snake/linear's mobile counterpart to the auction FAB above -
-            BottomNav reserves its center notch for the pick button (shown
-            before the start too, since the first pick starts the draft,
-            story 490), but until now only auction actually
-            filled it. Mounted at the layout level, like DraftTopBar, so a
+        {/* Snake/linear's mobile counterpart to the auction button above -
+            the same floating pick button (shown before the start too,
+            since the first pick starts the draft, story 490). Mounted at
+            the layout level, like DraftTopBar, so a
             pick can be made from any tab rather than only the Draft one
             (SnakeDraftTab's inline table remains the desktop path - this
             component hides itself above "sm"). */}
@@ -365,6 +313,7 @@ function LeagueLayout() {
           <MobileSnakeDraft
             seasonId={seasonId}
             teams={selfTeamResult.teams}
+            selfTeamId={selfTeamResult.selfTeam?._id ?? null}
           />
         )}
       </Stack>

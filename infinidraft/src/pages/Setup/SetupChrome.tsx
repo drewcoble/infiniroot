@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { useContext, type ReactNode } from "react";
+import { SetupEditingContext } from "./setupEditing";
 import {
   Badge,
   Box,
@@ -36,22 +37,26 @@ export function SetupStepHeader({
   subtitle?: ReactNode;
   onSaveExit?: (() => void) | undefined;
 }) {
+  const editing = useContext(SetupEditingContext);
+  const showProgress = !editing && sectionNumber !== undefined && sectionCount !== undefined;
   return (
     <Stack gap="xs">
       <Group justify="space-between" wrap="nowrap">
         <Text size="sm" c="dimmed">
-          {sectionNumber !== undefined && sectionCount !== undefined
-            ? `Step ${sectionNumber} of ${sectionCount} · ${SECTION_TITLES[section]}`
-            : SECTION_TITLES[section]}
+          {editing
+            ? "Options"
+            : sectionNumber !== undefined && sectionCount !== undefined
+              ? `Step ${sectionNumber} of ${sectionCount} · ${SECTION_TITLES[section]}`
+              : SECTION_TITLES[section]}
         </Text>
         {onSaveExit && (
           <Button size="compact-sm" variant="subtle" onClick={onSaveExit}>
-            Save and exit
+            {editing ? "Cancel" : "Save and exit"}
           </Button>
         )}
       </Group>
       {/* The desktop rail (SetupRail) shows progress there instead. */}
-      {sectionNumber !== undefined && sectionCount !== undefined && (
+      {showProgress && (
       <Box hiddenFrom="md">
         <Progress
           value={(sectionNumber / sectionCount) * 100}
@@ -86,10 +91,11 @@ export function SetupFooter({
   loading?: boolean;
   disabled?: boolean;
 }) {
+  const editing = useContext(SetupEditingContext);
   return (
     <Box className={`${glassClasses.bar} ${classes.footer}`} p="sm">
       <Group justify="space-between" wrap="nowrap">
-        {onBack ? (
+        {onBack && !editing ? (
           <Button variant="default" onClick={onBack}>
             Back
           </Button>
@@ -101,7 +107,7 @@ export function SetupFooter({
           loading={loading ?? false}
           disabled={disabled ?? false}
         >
-          {primaryLabel}
+          {editing ? "Save" : primaryLabel}
         </Button>
       </Group>
     </Box>

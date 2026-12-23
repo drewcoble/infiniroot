@@ -63,7 +63,7 @@ function Dashboard() {
     return (
       <Link
         key={latest.leagueId}
-        to="/league/$leagueId/settings"
+        to="/league/$leagueId/draft"
         params={{ leagueId: latest._id }}
         className={`${glass.card} ${glass.wide} ${glass.teamCard}`}
       >
