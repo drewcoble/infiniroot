@@ -5,8 +5,11 @@ import type { RosterSlotCounts } from "./lib/rosterSlots";
 
 type Position = (typeof POSITIONS)[number];
 
+// InfiniDraft no longer reads this (sc-496, everything is free); removing
+// it is a follow-up.
+//
 // The one fixed league shape + scoring format free-tier users' draft values
-// are computed from - mirrors src/constants/leagueSettings.ts's DEFAULT_FORM
+// used to be computed from - mirrors src/constants/leagueSettings.ts's DEFAULT_FORM
 // (12 teams, $200 cap, standard roster, PPR/no TE premium/4pt passing TDs)
 // exactly, so "generic" means the same thing here as it does anywhere else
 // in the app that shows a sensible out-of-the-box default. Duplicated here
@@ -35,8 +38,8 @@ export const GENERIC_LEAGUE_SETTINGS = {
 };
 
 // Idempotent: creates the one system-owned league/season/real-draft that
-// serves every free-tier user the exact same draftValues (see convex/
-// draftValues.ts's getDraftValues and schema.ts's genericLeagueConfig) the
+// served every free-tier user the exact same draftValues (see
+// schema.ts's genericLeagueConfig) the
 // first time this runs, then just returns the existing seasonId on every
 // later call. The owner is a placeholder users row (every field there is
 // optional, so an empty insert is valid) rather than any real signed-in

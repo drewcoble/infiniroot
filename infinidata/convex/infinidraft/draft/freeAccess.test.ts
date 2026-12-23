@@ -12,6 +12,12 @@ import { api } from "../../_generated/api";
 
 const newTest = () => convexTest(schema, modules);
 
+const SCORING = {
+  scoring: "PPR" as const,
+  teScoring: "NONE" as const,
+  sixPointPassTds: false,
+};
+
 const LEAGUE_ARGS = {
   teamCount: 4,
   salaryCap: 200,
@@ -95,12 +101,47 @@ describe("InfiniDraft is free (sc-496)", () => {
       {
         seasonId,
         week: "draft",
-        scoringConfig: {
-          scoring: "PPR",
-          teScoring: "NONE",
-          sixPointPassTds: false,
-        },
+        scoringConfig: SCORING,
       },
+    );
+    expect(report.status).toBe("ok");
+  });
+
+  it("serves the league's own values, with no generic league set up", async () => {
+    const { user } = await freeUser();
+    const seasonId = await user.mutation(api.leagues.createLeague, {
+      ...LEAGUE_ARGS,
+      name: "Values league",
+    });
+    // No genericLeagueConfig row exists here, so the old free-user path
+    // would have thrown "Generic league isn't set up".
+    const result = await user.query(api.draftValues.getDraftValues, {
+      seasonId,
+      week: "draft",
+      scoringConfig: SCORING,
+    });
+    expect(result).not.toHaveProperty("isGeneric");
+    expect(Array.isArray(result.values)).toBe(true);
+  });
+
+  it("returns the full report card for a free owner's finished draft", async () => {
+    const { t, user } = await freeUser();
+    const seasonId = await user.mutation(api.leagues.createLeague, {
+      ...LEAGUE_ARGS,
+      name: "Report league",
+    });
+    await t.run(async (ctx) => {
+      const draft = await ctx.db
+        .query("drafts")
+        .withIndex("by_season_kind", (q) =>
+          q.eq("seasonId", seasonId).eq("kind", "real"),
+        )
+        .first();
+      await ctx.db.patch(draft!._id, { status: "complete", startedAt: 1 });
+    });
+    const report = await user.query(
+      api.infinidraft.draft.reportCard.getDraftReportCardPublic,
+      { seasonId, week: "draft", scoringConfig: SCORING },
     );
     expect(report.status).toBe("ok");
   });

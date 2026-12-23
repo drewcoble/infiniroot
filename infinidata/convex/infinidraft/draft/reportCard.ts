@@ -1201,7 +1201,6 @@ export const ensureReportSummaryGenerated = mutation({
     const { draft } = await requireDraftOwner(ctx, args.seasonId);
     if (draft.status !== "complete" || draft.kind !== "real") return;
 
-
     const existing = await ctx.db
       .query("draftReportSummaries")
       .withIndex("by_draft_week_scoring", (q) =>
@@ -1250,7 +1249,6 @@ export const regenerateReportSummary = mutation({
     if (draft.status !== "complete" || draft.kind !== "real") {
       throw new Error("Draft isn't complete yet.");
     }
-
 
     const existingSummaries = await ctx.db
       .query("draftReportSummaries")

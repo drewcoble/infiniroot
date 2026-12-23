@@ -29,7 +29,7 @@ interface AppHeaderProps {
 // Thin infinidraft-specific wrapper around @shared/AppHeader: fetches this
 // app's own league/user data, builds the league-picker dropdown
 // content (owned/shared split with draft-status badges, "New League"
-// footer) and the Billing/Admin/Data overflow items, and the Setup/Draft
+// footer) and the Admin/Data overflow items, and the Setup/Draft
 // Room mode-switch button - all things the other two apps don't have.
 //
 // Only ever rendered once a session is confirmed authenticated - the
@@ -48,7 +48,7 @@ export function AppHeader({ hideLeagueControls = false }: AppHeaderProps = {}) {
   // Still gated on isAuthenticated as a second line of defense - __root.tsx
   // only renders this component at all once it believes the user is
   // authenticated, but listSeasons throws (rather than degrading
-  // gracefully like getCurrentUser/getMyEntitlement above) if that belief
+  // gracefully like getCurrentUser above) if that belief
   // turns out to be premature.
   const seasonsList = useQuery(
     api.leagues.listSeasons,
