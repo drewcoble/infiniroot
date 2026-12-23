@@ -1,9 +1,10 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import {
   Badge,
   Button,
   Group,
+  NumberInput,
   Select,
   Stack,
   Text,
@@ -13,7 +14,6 @@ import { Check } from "lucide-react";
 import { api } from "@infinidata/api";
 import type { Id } from "@infinidata/dataModel";
 import { getErrorMessage } from "@shared/errors";
-import { CountStepper, EditableNumberStepper } from "@shared/NumberStepper";
 import { positionColorOrDefault } from "@shared/positionColors";
 import { scoringConfigFromSeason } from "@shared/relevantPlayers";
 import glass from "@shared/glass/GlassMatchupCard.module.css";
@@ -45,10 +45,61 @@ interface CandidateRow {
   // or the fallback when the rules give nothing (see fallbackCost).
   cost: number;
   pickId: Id<"draftPicks"> | null;
+  sequence: number | null;
   // This season's value: dollars over cost (auction) or rounds gained
   // (snake/linear); null without a value.
   gain: number | null;
   isKept: boolean;
+}
+
+// A kept player's price (auction) or round (snake/linear), typed in and
+// saved when the box loses focus or Enter is pressed, so a half-typed
+// number never saves. Whole numbers only, within min/max.
+function KeeperCostInput({
+  value,
+  isAuction,
+  max,
+  label,
+  onSave,
+}: {
+  value: number;
+  isAuction: boolean;
+  max?: number | undefined;
+  label: string;
+  onSave: (value: number) => void;
+}) {
+  const [draft, setDraft] = useState<string | number>(value);
+  useEffect(() => setDraft(value), [value]);
+  const min = isAuction ? 0 : 1;
+  const commit = () => {
+    const n = typeof draft === "number" ? draft : Number(draft);
+    if (!Number.isFinite(n) || draft === "") {
+      setDraft(value);
+      return;
+    }
+    const clean = Math.min(Math.max(Math.round(n), min), max ?? Number.MAX_SAFE_INTEGER);
+    setDraft(clean);
+    if (clean !== value) onSave(clean);
+  };
+  return (
+    <NumberInput
+      value={draft}
+      onChange={setDraft}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") commit();
+      }}
+      min={min}
+      {...(max !== undefined ? { max } : {})}
+      allowDecimal={false}
+      allowNegative={false}
+      prefix={isAuction ? "$" : "Rd "}
+      hideControls
+      size="xs"
+      w={72}
+      aria-label={label}
+    />
+  );
 }
 
 // Keeper leagues only (design S11). The commissioner picks each team's
@@ -138,6 +189,7 @@ export function PickKeepersStep({ league, header, onBack, onNext }: StepProps) {
               fallbackCost);
           return {
             pickId: keptPick?._id ?? null,
+            sequence: keptPick?.sequence ?? null,
             fpid: c.fpid,
             name: player?.name ?? `Player ${c.fpid}`,
             position,
@@ -149,13 +201,17 @@ export function PickKeepersStep({ league, header, onBack, onNext }: StepProps) {
         const formula = roundFormulaForFpid(rules, c.fpid, position);
         const cost = kept
           ? (keptPick?.round ?? fallbackCost)
-          : ((formula ? computeKeeperCostRound(formula, c.priorRound) : null) ?? fallbackCost);
+          : Math.min(
+              (formula ? computeKeeperCostRound(formula, c.priorRound) : null) ?? fallbackCost,
+              lastRound,
+            );
         const impliedRound =
           value !== undefined
             ? valueImpliedRound(value, sortedValues, league.season.teamCount)
             : null;
         return {
           pickId: keptPick?._id ?? null,
+          sequence: keptPick?.sequence ?? null,
           fpid: c.fpid,
           name: player?.name ?? `Player ${c.fpid}`,
           position,
@@ -166,6 +222,9 @@ export function PickKeepersStep({ league, header, onBack, onNext }: StepProps) {
       })
       .sort((a, b) => {
         if (a.isKept !== b.isKept) return a.isKept ? -1 : 1;
+        // Kept players stay in the order they were added (their keeper
+        // number), so a row doesn't jump while its cost is edited.
+        if (a.isKept) return (a.sequence ?? 0) - (b.sequence ?? 0);
         return (b.gain ?? -Infinity) - (a.gain ?? -Infinity);
       });
     // keptFpids/teamKeepers derive from keepersByTeam + teamId.
@@ -230,8 +289,8 @@ export function PickKeepersStep({ league, header, onBack, onNext }: StepProps) {
 
   const formatCost = (cost: number) => (isAuction ? `$${cost}` : `Round ${cost}`);
 
-  const changeCost = async (row: CandidateRow, value: number | undefined) => {
-    if (!row.pickId || value === undefined || value === row.cost) return;
+  const changeCost = async (row: CandidateRow, value: number) => {
+    if (!row.pickId || value === row.cost) return;
     setError(null);
     try {
       if (isAuction) await setKeeperPrice({ pickId: row.pickId, price: value });
@@ -287,7 +346,7 @@ export function PickKeepersStep({ league, header, onBack, onNext }: StepProps) {
                 onClick={() => void toggle(row)}
                 disabled={busyFpid !== null || (!row.isKept && atLimit)}
                 aria-pressed={row.isKept}
-                aria-label={`${row.isKept ? "Remove" : "Keep"} ${row.name}`}
+                aria-label={`Keep ${row.name}`}
                 style={{ flex: 1, minWidth: 0, opacity: !row.isKept && atLimit ? 0.5 : 1 }}
               >
                 <Group gap="sm" wrap="nowrap" style={{ minWidth: 0 }}>
@@ -306,25 +365,13 @@ export function PickKeepersStep({ league, header, onBack, onNext }: StepProps) {
               </UnstyledButton>
               <Group gap="sm" wrap="nowrap">
                 {row.isKept && row.pickId ? (
-                  isAuction ? (
-                    <EditableNumberStepper
-                      value={row.cost}
-                      onChange={(value) => void changeCost(row, value)}
-                      min={0}
-                      prefix="$"
-                      size="xs"
-                      width={84}
-                      label={`${row.name} keeper price`}
-                    />
-                  ) : (
-                    <CountStepper
-                      value={row.cost}
-                      onChange={(value) => void changeCost(row, value)}
-                      min={1}
-                      max={lastRound}
-                      label={`${row.name} keeper round`}
-                    />
-                  )
+                  <KeeperCostInput
+                    value={row.cost}
+                    isAuction={isAuction}
+                    max={isAuction ? undefined : lastRound}
+                    label={`${row.name} keeper ${isAuction ? "price" : "round"}`}
+                    onSave={(value) => void changeCost(row, value)}
+                  />
                 ) : (
                   <Text size="sm">{formatCost(row.cost)}</Text>
                 )}

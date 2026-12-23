@@ -350,7 +350,7 @@ export function KeeperRulesStep({ league, header, onBack, onNext }: StepProps) {
                 value={minimumRound}
                 onChange={setMinimumRound}
                 min={1}
-                max={30}
+                max={lastRound}
                 nullable
                 placeholder="1"
                 label="Earliest round"
@@ -361,7 +361,7 @@ export function KeeperRulesStep({ league, header, onBack, onNext }: StepProps) {
                 value={undraftedRound}
                 onChange={setUndraftedRound}
                 min={1}
-                max={30}
+                max={lastRound}
                 nullable
                 placeholder="Last round"
                 label="Round for an undrafted player"

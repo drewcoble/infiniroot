@@ -252,6 +252,30 @@ describe("Yahoo settings resync", () => {
 });
 
 describe("keeper rule builder", () => {
+  it("refuses a keeper price that isn't a whole dollar amount", async () => {
+    const s = await setup();
+    await s.t.run(async (ctx) => {
+      await ctx.db.patch(s.seasonId, { useKeepers: true });
+      await ctx.db.insert("players", {
+        fpid: 10,
+        name: "Player 10",
+        position: "RB",
+        team: "KC",
+        updatedAt: 0,
+      });
+    });
+    for (const price of [-1, 2.5, Number.NaN]) {
+      await expect(
+        s.owner.mutation(api.infinidraft.draft.picks.addKeeper, {
+          seasonId: s.seasonId,
+          teamId: s.current[0]!,
+          fpid: 10,
+          price,
+        }),
+      ).rejects.toThrow(/whole dollar/);
+    }
+  });
+
   it("saves per-keeper multipliers and a max price", async () => {
     const s = await setup();
     await s.owner.mutation(api.infinidraft.draft.keeperRules.setKeeperRules, {
@@ -375,7 +399,7 @@ describe("snake keepers before the draft order: moves, forfeits, late order", ()
     expect(pick?.pickInRound).toBeUndefined();
   });
 
-  it("changes a keeper's round with no order, skipping a forfeited round", async () => {
+  it("skips a forfeited round with no order, and refuses a hand-picked taken round", async () => {
     const s = await snakeSetup();
     await s.t.run((ctx) =>
       ctx.db.insert("draftPickSlots", {
@@ -386,16 +410,22 @@ describe("snake keepers before the draft order: moves, forfeits, late order", ()
         updatedAt: 0,
       }),
     );
-    const pick = await s.add(s.current[1]!, 10, 3);
-    await s.owner.mutation(api.infinidraft.draft.picks.setKeeperRound, {
-      pickId: pick,
-      round: 2,
-    });
-    const row = await s.t.run((ctx) => ctx.db.get(pick));
-    expect(row?.round).toBe(1);
+    // A suggested round walks past the forfeited one.
+    const walked = await s.add(s.current[1]!, 10, 2);
+    expect((await s.t.run((ctx) => ctx.db.get(walked)))?.round).toBe(1);
+    // A round past the last one lands on the last round.
+    const deep = await s.add(s.current[1]!, 11, 20);
+    expect((await s.t.run((ctx) => ctx.db.get(deep)))?.round).toBe(4);
+    // Choosing a taken round by hand says so instead of moving.
+    await expect(
+      s.owner.mutation(api.infinidraft.draft.picks.setKeeperRound, {
+        pickId: deep,
+        round: 2,
+      }),
+    ).rejects.toThrow(/round 2/);
   });
 
-  it("lets the order be set after a start with no order, until a real pick", async () => {
+  it("lets the order be set or fixed after the start until a real pick", async () => {
     const s = await snakeSetup();
     await s.add(s.current[1]!, 10, 3);
     await s.t.run((ctx) => ctx.db.patch(s.draftId, { startedAt: Date.now() }));
@@ -405,11 +435,29 @@ describe("snake keepers before the draft order: moves, forfeits, late order", ()
     });
     const draft = await s.t.run((ctx) => ctx.db.get(s.draftId));
     expect(draft?.draftOrder).toEqual(s.current);
-    // Once set, it locks like any other setting after the start.
+    // It can still be fixed until the first real pick...
+    await s.owner.mutation(api.infinidraft.draft.draftOrder.setDraftOrder, {
+      seasonId: s.seasonId,
+      teamIds: [...s.current].reverse(),
+    });
+    // ...then it locks like any other setting after the start.
+    await s.t.run((ctx) =>
+      ctx.db.insert("draftPicks", {
+        draftId: s.draftId,
+        sequence: 99,
+        fpid: 11,
+        position: "RB",
+        teamId: s.current[2]!,
+        round: 1,
+        pickInRound: 1,
+        overallPick: 1,
+        createdAt: 0,
+      }),
+    );
     await expect(
       s.owner.mutation(api.infinidraft.draft.draftOrder.setDraftOrder, {
         seasonId: s.seasonId,
-        teamIds: [...s.current].reverse(),
+        teamIds: s.current,
       }),
     ).rejects.toThrow(/already started/);
   });

@@ -433,6 +433,22 @@ async function computeKeeperStreak(
 // snake/linear league's costs a draft-slot round instead (`args.round`,
 // SNAKE_DRAFT.md §8) - exactly one of the two applies, chosen by
 // resolveDraftType, mirroring how draftPick already branches on format.
+// A keeper's price must be a whole dollar amount, zero or more.
+function assertKeeperPrice(price: number): void {
+  if (!Number.isInteger(price) || price < 0) {
+    throw new Error("A keeper's price must be a whole dollar amount, $0 or more.");
+  }
+}
+
+// A keeper round outside the draft (a cost worked out from a deeper roster
+// last season, or an "if undrafted" round past the last one) lands on the
+// nearest real round instead of failing.
+function clampKeeperRound(round: number, season: Doc<"seasons">): number {
+  if (!Number.isFinite(round)) throw new Error("A keeper's round must be a number.");
+  const maxRound = Math.max(expandRosterSlots(season.rosterSlots).length, 1);
+  return Math.min(Math.max(Math.round(round), 1), maxRound);
+}
+
 // Story 473: keepers can be set before the draft order is (a platform
 // league often only shares it when its lobby opens). With no order a
 // keeper takes its round only; its pick within the round is filled in when
@@ -447,7 +463,11 @@ async function keeperRoundWithoutOrder(
   teamId: Doc<"seasonTeams">["_id"],
   requestedRound: number,
   excludePickId?: Doc<"draftPicks">["_id"],
+  // A hand-picked round (setKeeperRound) doesn't move: if this team already
+  // has that round, it says so instead of walking to another one.
+  strict = false,
 ): Promise<number> {
+  requestedRound = clampKeeperRound(requestedRound, season);
   const picks = await ctx.db
     .query("draftPicks")
     .withIndex("by_draft_sequence", (q) => q.eq("draftId", draftId))
@@ -459,6 +479,9 @@ async function keeperRoundWithoutOrder(
   );
   for (const r of await forfeitedRoundsForTeam(ctx, draftId, teamId)) taken.add(r);
   const maxRound = expandRosterSlots(season.rosterSlots).length;
+  if (strict && taken.has(requestedRound)) {
+    throw new Error(`This team already has a keeper in round ${requestedRound}, or that pick was forfeited.`);
+  }
   const step = (season.keeperRules?.roundConflictResolution ?? "earlier") === "earlier" ? -1 : 1;
   for (let r = requestedRound; r >= 1 && r <= maxRound; r += step) {
     if (!taken.has(r)) return r;
@@ -544,6 +567,7 @@ export const addKeeper = mutation({
       if (args.price === undefined) {
         throw new Error("A price is required for this keeper.");
       }
+      assertKeeperPrice(args.price);
       price = args.price;
     } else {
       if (args.round === undefined) {
@@ -578,7 +602,7 @@ export const addKeeper = mutation({
       // configured direction to find this team's nearest actually-open
       // round instead of just rejecting the request.
       const resolved = resolveRoundConflict(
-        args.round,
+        clampKeeperRound(args.round, season),
         season.keeperRules?.roundConflictResolution ?? "earlier",
         expandRosterSlots(season.rosterSlots).length,
         args.teamId,
@@ -701,6 +725,7 @@ export const setKeeperStreak = mutation({
 export const setKeeperPrice = mutation({
   args: { pickId: v.id("draftPicks"), price: v.number() },
   handler: async (ctx, args) => {
+    assertKeeperPrice(args.price);
     const pick = await ctx.db.get(args.pickId);
     if (!pick) {
       throw new Error("Pick not found.");
@@ -759,6 +784,7 @@ export const setKeeperRound = mutation({
         pick.teamId,
         args.round,
         pick._id,
+        true,
       );
       await ctx.db.patch(args.pickId, { round, pickInRound: undefined, overallPick: undefined });
       return null;
@@ -779,7 +805,7 @@ export const setKeeperRound = mutation({
       reversalRounds,
     );
     const resolved = resolveRoundConflict(
-      args.round,
+      clampKeeperRound(args.round, season),
       season.keeperRules?.roundConflictResolution ?? "earlier",
       expandRosterSlots(season.rosterSlots).length,
       pick.teamId,

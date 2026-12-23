@@ -211,10 +211,10 @@ function validateTeamIds(
   }
 }
 
-// The draft order can still be set after a draft started with none (a set
-// time passed before anyone set it, story 473) as long as no real pick has
-// been made - nobody can pick until it exists. Otherwise it's locked like
-// the rest of the league settings.
+// The draft order can still be set or fixed after the start (a set time
+// passed before anyone set it, story 473) until the first real pick:
+// keepers are re-placed and the clock restarts for the new first team.
+// After a real pick it's locked like the rest of the league settings.
 async function requireOrderEditable(
   ctx: MutationCtx,
   seasonId: Id<"seasons">,
@@ -222,14 +222,13 @@ async function requireOrderEditable(
   const result = await requireDraftOwner(ctx, seasonId);
   const { draft } = result;
   if (draft.startedAt === undefined) return result;
-  const hasOrder = (draft.draftOrder?.length ?? 0) > 0;
   const realPick = (
     await ctx.db
       .query("draftPicks")
       .withIndex("by_draft_sequence", (q) => q.eq("draftId", draft._id))
       .collect()
   ).some((p) => p.isKeeper !== true);
-  if (hasOrder || realPick) {
+  if (realPick) {
     throw new Error("This draft has already started, so league settings are locked.");
   }
   return result;
