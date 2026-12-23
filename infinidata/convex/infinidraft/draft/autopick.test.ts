@@ -155,10 +155,16 @@ async function advance(s: Setup, ms: number) {
   await s.t.finishInProgressScheduledFunctions();
 }
 
-const start = (s: Setup) =>
-  s.owner.mutation(api.infinidraft.draft.lifecycle.startDraft, {
+// Starts the draft through its set start time (story 490): set it a second
+// out, then let the scheduled start run.
+async function start(s: Setup) {
+  await s.owner.mutation(api.infinidraft.draft.lifecycle.setDraftStartTime, {
     seasonId: s.seasonId,
+    startAt: Date.now() + 1_000,
   });
+  vi.advanceTimersByTime(1_000);
+  await s.t.finishInProgressScheduledFunctions();
+}
 
 // Waits out the few seconds after the last pick, then picks.
 async function pick(s: Setup, fpid: number, team: number) {
@@ -388,11 +394,15 @@ describe("coming off autopick", () => {
     warn.mockRestore();
   });
 
-  it("reopening pre-draft takes everyone off autopick", async () => {
+  it("taking back the pick that started the draft takes everyone off autopick", async () => {
     const s = await setup();
-    await start(s);
+    await s.owner.mutation(api.infinidraft.draft.picks.draftPick, {
+      seasonId: s.seasonId,
+      fpid: 1,
+      teamId: s.teams[0]!,
+    });
     await setAutopick(s, 1, true);
-    await s.owner.mutation(api.infinidraft.draft.lifecycle.reopenPreDraft, {
+    await s.owner.mutation(api.infinidraft.draft.picks.undoLastPick, {
       seasonId: s.seasonId,
     });
     expect(await autopickTeams(s)).toEqual([]);

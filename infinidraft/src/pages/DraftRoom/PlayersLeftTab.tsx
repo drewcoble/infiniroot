@@ -555,7 +555,7 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
 
   const handleDraft = (fpid: number) => {
     setActionError(null);
-    draftPick({ seasonId, fpid, teamId: snakeBoard?.onClockTeamId ?? selfTeamId }).catch((err) => {
+    draftPick({ seasonId, fpid, teamId: snakeBoard?.onClockTeamId ?? snakeBoard?.upNextTeamId ?? selfTeamId }).catch((err) => {
       setActionError(getErrorMessage(err, "Failed to draft player."));
     });
   };

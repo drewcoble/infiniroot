@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { Link } from "@tanstack/react-router";
-import { Play, Trophy, Undo2 } from "lucide-react";
+import { Trophy } from "lucide-react";
 import {
   Anchor,
   Badge,
@@ -17,7 +17,6 @@ import {
   Text,
   TextInput,
   Title,
-  Tooltip,
 } from "@mantine/core";
 import { api } from "@infinidata/api";
 import type { Id } from "@infinidata/dataModel";
@@ -37,6 +36,7 @@ import { SeasonHistoryPanel } from "./components/SeasonHistoryPanel";
 import { TeamsPanel } from "./components/TeamsPanel";
 import { PickSlotsPanel } from "./components/PickSlotsPanel";
 import { PickClockPanel } from "./components/PickClockPanel";
+import { DraftStartCard } from "./components/DraftStartCard";
 import { SharingPanel } from "./components/SharingPanel";
 import { LeagueCreateChoice } from "./components/LeagueCreateChoice";
 import { LeagueImportWizard } from "./components/LeagueImportWizard";
@@ -86,8 +86,6 @@ export function LeagueDetails({
   const deleteDraftSettings = useMutation(api.leagues.deleteLeague);
   const phase = useDraftPhase(selectedLeagueId);
   const isStarted = phase?.isStarted ?? false;
-  const startDraft = useMutation(api.infinidraft.draft.lifecycle.startDraft);
-  const reopenPreDraft = useMutation(api.infinidraft.draft.lifecycle.reopenPreDraft);
   const linkSleeperDraft = useAction(api.sleeper.draftSync.linkSleeperDraft);
   const disableSleeperLiveSync = useMutation(api.sleeper.draftSync.disableLiveSync);
   const linkYahooDraft = useAction(api.infinidraft.yahoo.draftSync.linkYahooDraft);
@@ -132,11 +130,6 @@ export function LeagueDetails({
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  const [startModalOpen, setStartModalOpen] = useState(false);
-  const [isStarting, setIsStarting] = useState(false);
-  const [startError, setStartError] = useState<string | null>(null);
-  const [isReopening, setIsReopening] = useState(false);
-  const [reopenError, setReopenError] = useState<string | null>(null);
   const [sleeperLiveSyncError, setSleeperLiveSyncError] = useState<string | null>(null);
   const [sleeperLiveSyncStatus, setSleeperLiveSyncStatus] = useState<string | null>(null);
   const [linkingSleeperLiveSync, setLinkingSleeperLiveSync] = useState(false);
@@ -359,33 +352,6 @@ export function LeagueDetails({
     }
   };
 
-  const handleStartDraft = async () => {
-    if (!settings) return;
-    setIsStarting(true);
-    setStartError(null);
-    try {
-      await startDraft({ seasonId: settings._id });
-      setStartModalOpen(false);
-    } catch (err) {
-      setStartError(getErrorMessage(err, "Failed to start the draft."));
-    } finally {
-      setIsStarting(false);
-    }
-  };
-
-  const handleReopenPreDraft = async () => {
-    if (!settings) return;
-    setIsReopening(true);
-    setReopenError(null);
-    try {
-      await reopenPreDraft({ seasonId: settings._id });
-    } catch (err) {
-      setReopenError(getErrorMessage(err, "Failed to reopen pre-draft."));
-    } finally {
-      setIsReopening(false);
-    }
-  };
-
   const handleEnableSleeperLiveSync = async () => {
     if (!settings) return;
     setSleeperLiveSyncError(null);
@@ -600,7 +566,7 @@ export function LeagueDetails({
                 ...(isStarted
                   ? {
                       lockedMessage:
-                        "This draft has started - reopen pre-draft to change it.",
+                        "This draft has started, so this is locked.",
                     }
                   : {}),
               }
@@ -647,30 +613,6 @@ export function LeagueDetails({
       <Group justify="space-between" align="center">
         <Title order={4}>{settings.name}</Title>
         <Group gap="xs">
-          {!isStarted && (
-            <Tooltip
-              label="Add at least one team before starting the draft"
-              disabled={hasTeams}
-            >
-              <Button
-                leftSection={<Play size={16} />}
-                onClick={() => setStartModalOpen(true)}
-                disabled={!hasTeams}
-              >
-                Start Draft
-              </Button>
-            </Tooltip>
-          )}
-          {isStarted && (
-            <Button
-              variant="default"
-              leftSection={<Undo2 size={16} />}
-              onClick={handleReopenPreDraft}
-              loading={isReopening}
-            >
-              Reopen Pre-Draft
-            </Button>
-          )}
           <Button
             color="red"
             variant="outline"
@@ -680,42 +622,18 @@ export function LeagueDetails({
           </Button>
         </Group>
       </Group>
-      {reopenError && (
-        <Text c="red" size="sm">
-          {reopenError}
-        </Text>
-      )}
       {isStarted && (
         <LockedNotice>
           Scoring, roster, keeper rules, and teams are locked.
         </LockedNotice>
       )}
 
-      <Modal
-        opened={startModalOpen}
-        onClose={() => setStartModalOpen(false)}
-        title="Start the draft"
-      >
-        <Stack gap="md">
-          <Text size="sm">
-            This locks scoring, roster slots, and keeper rules. You can reopen
-            pre-draft until the first player is drafted.
-          </Text>
-          {startError && (
-            <Text c="red" size="sm">
-              {startError}
-            </Text>
-          )}
-          <Group justify="flex-end">
-            <Button variant="default" onClick={() => setStartModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button loading={isStarting} onClick={handleStartDraft}>
-              Start Draft
-            </Button>
-          </Group>
-        </Stack>
-      </Modal>
+      <DraftStartCard
+        seasonId={settings._id}
+        scheduledStartAt={settings.draftScheduledStartAt}
+        isStarted={isStarted}
+      />
+
 
       {/* No outer Card - SeasonHistoryPanel renders SeasonSummary's own
           grid of per-team Cards when a past season is selected, so wrapping

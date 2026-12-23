@@ -16,6 +16,10 @@ import { expandRosterSlots } from "../../lib/rosterSlots";
 import { getPreviousSeason } from "./history";
 import { invalidateDraftValues } from "../../draftValues";
 import { syncDraftStatus } from "./status";
+import {
+  requireDraftOwnerAndStart,
+  revertFirstPickStartIfEmpty,
+} from "./lifecycle";
 import { assertPickOpen } from "./pickClock";
 import { autoAdjustLiveBudgetForPick } from "./budgetAutoAdjust";
 import { resolveDraftType } from "../../draftType";
@@ -83,7 +87,12 @@ export const nominate = mutation({
     openingBid: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    const { season, draft } = await requireDraftStarted(ctx, args.seasonId);
+    // The first nomination starts an auction that hasn't started yet
+    // (story 490).
+    const { season, draft } = await requireDraftOwnerAndStart(
+      ctx,
+      args.seasonId,
+    );
 
     const alreadyPicked = await ctx.db
       .query("draftPicks")
@@ -256,6 +265,10 @@ export const undoNomination = mutation({
         });
       }
     }
+    // Taking back the nomination that started the auction puts it back to
+    // not started (story 490).
+    await revertFirstPickStartIfEmpty(ctx, draft._id);
+    await syncDraftStatus(ctx, draft._id);
     return null;
   },
 });
@@ -336,17 +349,23 @@ export const draftPick = mutation({
     teamId: v.id("seasonTeams"),
   },
   handler: async (ctx, args) => {
-    const { season, draft } = await requireDraftStarted(ctx, args.seasonId);
+    const owned = await requireDraftOwner(ctx, args.seasonId);
 
-    const draftType = resolveDraftType(season, draft);
+    const draftType = resolveDraftType(owned.season, owned.draft);
     if (draftType === "auction") {
       throw new Error(
         "This is an auction draft - nominate a player and resolve the bid instead.",
       );
     }
-    if (!draft.draftOrder || draft.draftOrder.length === 0) {
+    if (!owned.draft.draftOrder || owned.draft.draftOrder.length === 0) {
       throw new Error("Set the draft order before picking.");
     }
+    // The first real pick starts a draft that hasn't started yet (story
+    // 490).
+    const { season, draft } = await requireDraftOwnerAndStart(
+      ctx,
+      args.seasonId,
+    );
     await assertPickOpen(ctx, draft._id);
 
     const team = await ctx.db.get(args.teamId);
@@ -590,7 +609,7 @@ export const removeKeeper = mutation({
     }
     if (draft.startedAt !== undefined) {
       throw new Error(
-        "This draft has already started - reopen pre-draft to change league settings.",
+        "This draft has already started, so keepers are locked.",
       );
     }
     await ctx.db.delete(args.pickId);
@@ -619,7 +638,7 @@ export const setKeeperStreak = mutation({
     }
     if (draft.startedAt !== undefined) {
       throw new Error(
-        "This draft has already started - reopen pre-draft to change league settings.",
+        "This draft has already started, so keepers are locked.",
       );
     }
     await ctx.db.patch(args.pickId, {
@@ -647,7 +666,7 @@ export const setKeeperPrice = mutation({
     }
     if (draft.startedAt !== undefined) {
       throw new Error(
-        "This draft has already started - reopen pre-draft to change league settings.",
+        "This draft has already started, so keepers are locked.",
       );
     }
     await ctx.db.patch(args.pickId, { price: args.price });
@@ -676,7 +695,7 @@ export const setKeeperRound = mutation({
     }
     if (draft.startedAt !== undefined) {
       throw new Error(
-        "This draft has already started - reopen pre-draft to change league settings.",
+        "This draft has already started, so keepers are locked.",
       );
     }
     const season = await ctx.db.get(draft.seasonId);
@@ -758,7 +777,7 @@ export const setKeeperTeam = mutation({
     }
     if (draft.startedAt !== undefined) {
       throw new Error(
-        "This draft has already started - reopen pre-draft to change league settings.",
+        "This draft has already started, so keepers are locked.",
       );
     }
     if (args.teamId === pick.teamId) return null;
@@ -870,7 +889,7 @@ export const removePick = mutation({
     // the Draft Room's roster-correction views).
     if (pick.isKeeper && draft.startedAt !== undefined) {
       throw new Error(
-        "This draft has already started - reopen pre-draft to change league settings.",
+        "This draft has already started, so keepers are locked.",
       );
     }
     await ctx.db.delete(args.pickId);
@@ -885,6 +904,9 @@ export const removePick = mutation({
     if (pick.isKeeper) {
       await invalidateDraftValues(ctx, pick.draftId);
     }
+    // Removing the pick that started the draft puts it back to not started
+    // (story 490).
+    await revertFirstPickStartIfEmpty(ctx, pick.draftId);
     await syncDraftStatus(ctx, pick.draftId);
     return pick;
   },
@@ -915,6 +937,9 @@ export const undoLastPick = mutation({
     if (lastPick.isKeeper) {
       await invalidateDraftValues(ctx, draft._id);
     }
+    // Undoing the pick that started the draft puts it back to not started
+    // (story 490).
+    await revertFirstPickStartIfEmpty(ctx, draft._id);
     await syncDraftStatus(ctx, draft._id);
     return lastPick;
   },

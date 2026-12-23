@@ -15,7 +15,8 @@ const REPORT_CARD_WEEK = "0";
 // Keeps drafts.status in sync with startedAt + actual pick count - called at
 // the end of every mutation that changes draftPicks row count (resolvePick,
 // addKeeper, removePick, removeKeeper, undoLastPick in convex/infinidraft/draft/
-// picks.ts) as well as convex/infinidraft/draft/lifecycle.ts's startDraft/reopenPreDraft.
+// picks.ts) as well as convex/infinidraft/draft/lifecycle.ts's start and
+// revert helpers.
 // Driving this off every pick write rather than just resolvePick makes it
 // self-healing: a commissioner correction via the League tab that drops a
 // team below a full roster automatically reverts status from "complete"

@@ -120,8 +120,8 @@ export async function requireDraftOwner(
 
 // Guards every mutation that edits league configuration locked once the
 // draft starts (scoring/roster slots, keeper rules, team count/league
-// salary cap, adding/removing teams) - see convex/infinidraft/draft/lifecycle.ts's
-// startDraft/reopenPreDraft for the only two mutations that flip startedAt.
+// salary cap, adding/removing teams) - see convex/infinidraft/draft/lifecycle.ts
+// for what starts a draft (story 490).
 export async function requireDraftNotStarted(
   ctx: QueryCtx | MutationCtx,
   seasonId: Id<"seasons">,
@@ -129,21 +129,23 @@ export async function requireDraftNotStarted(
   const result = await requireDraftOwner(ctx, seasonId);
   if (result.draft.startedAt !== undefined) {
     throw new Error(
-      "This draft has already started - reopen pre-draft to change league settings.",
+      "This draft has already started, so league settings are locked.",
     );
   }
   return result;
 }
 
-// Guards every mutation that only makes sense once the auction is live
-// (nominate, bid, resolve a pick).
+// Guards every mutation that only makes sense once the draft is live
+// (bid, resolve or undo a nomination, the pick clock). The first
+// nomination or pick starts the draft instead - see lifecycle.ts's
+// requireDraftOwnerAndStart.
 export async function requireDraftStarted(
   ctx: QueryCtx | MutationCtx,
   seasonId: Id<"seasons">,
 ): Promise<{ season: Doc<"seasons">; draft: Doc<"drafts"> }> {
   const result = await requireDraftOwner(ctx, seasonId);
   if (result.draft.startedAt === undefined) {
-    throw new Error("Start the draft before nominating players.");
+    throw new Error("The draft hasn't started yet.");
   }
   return result;
 }

@@ -105,12 +105,6 @@ const PRE_DRAFT_ORDER: TabValue[] = [
   "league",
   "draft",
 ];
-// The first N of the *visible* order fill the direct slots (see
-// visibleValues below) - positional rather than a fixed value set, so if
-// keepers is off and drops out of the list entirely, myTeam backfills the
-// 4th direct slot instead of leaving only 3.
-const PRE_DRAFT_DIRECT_COUNT = 4;
-
 const STARTED_ORDER: TabValue[] = [
   "budget",
   "players",
@@ -120,10 +114,11 @@ const STARTED_ORDER: TabValue[] = [
   "settings",
   "keepers",
 ];
-// Only 3 direct slots once started (not 4) - the nominate FAB takes the
-// bottom nav's center gap, so 3 tab buttons + the More button splits 2+2
-// around it instead of the pre-draft 4-tabs-no-FAB layout.
-const STARTED_DIRECT_COUNT = 3;
+// The first N of the *visible* order fill the direct slots (see
+// visibleValues below). 3, not 4: the pick/nominate FAB takes the bottom
+// nav's center gap (before the start too, story 490), so 3 tab buttons +
+// the More button split 2+2 around it.
+const DIRECT_COUNT = 3;
 
 const toBottomNavItem = (value: TabValue, leagueId: string) => ({
   value,
@@ -190,7 +185,7 @@ function LeagueLayout() {
   // $-plan-vs-actual concept exists for a snake/linear draft.
   const budgetEnabled = isAuction;
   const order = isStarted ? STARTED_ORDER : PRE_DRAFT_ORDER;
-  const directCount = isStarted ? STARTED_DIRECT_COUNT : PRE_DRAFT_DIRECT_COUNT;
+  const directCount = DIRECT_COUNT;
   const visibleValues = order.filter(
     (value) =>
       (value !== "keepers" || keepersEnabled) &&
@@ -299,27 +294,28 @@ function LeagueLayout() {
     <PageContainer
       pt={{
         base:
-          (isStarted && isAuction ? MOBILE_STATS_ROW_HEIGHT : 0) +
+          (isAuction ? MOBILE_STATS_ROW_HEIGHT : 0) +
           MOBILE_HEADER_HEIGHT +
           16,
         sm: "xl",
       }}
       pb={{
-        base: `calc(${isStarted ? 230 : 116}px + env(safe-area-inset-bottom))`,
+        base: "calc(230px + env(safe-area-inset-bottom))",
         sm: "xl",
       }}
     >
       <Stack gap="md">
         <AppHeader />
-        {/* Started auction drafts dock the nominate/bid/stats sidebar
+        {/* Auction drafts dock the nominate/bid/stats sidebar
             (DraftTopBar) beside the tab content, not above it (see the
             Draft Bar Sidebar Redesign mockup, "Infinidraft UX review"
             Claude Design project) - so it stays visible while scrolling a
             long Players/League table instead of scrolling away with the
             page. Auction-only (AUCTION.md) - snake/linear has no
-            nominate/bid/budget-stats concept, so those leagues (and
-            pre-draft leagues) keep the plain single-column layout below. */}
-        {isStarted && isAuction && selfTeamResult?.selfTeam && seasonId ? (
+            nominate/bid/budget-stats concept, so those leagues keep the
+            plain single-column layout below. Shown before the start too:
+            the first nomination starts the draft (story 490). */}
+        {isAuction && selfTeamResult?.selfTeam && seasonId ? (
           <Group align="flex-start" gap="lg" wrap="nowrap">
             <DraftTopBar
               seasonId={seasonId}
@@ -343,17 +339,18 @@ function LeagueLayout() {
           items={bottomNavItems}
           more={{ label: "More", items: bottomNavMoreItems }}
           activeValue={activeTab}
-          hasFab={isStarted}
+          hasFab
           glass
         />
         {/* Snake/linear's mobile counterpart to the auction FAB above -
-            BottomNav already reserves its center notch for any started
-            draft (hasFab={isStarted}), but until now only auction actually
+            BottomNav reserves its center notch for the pick button (shown
+            before the start too, since the first pick starts the draft,
+            story 490), but until now only auction actually
             filled it. Mounted at the layout level, like DraftTopBar, so a
             pick can be made from any tab rather than only the Draft one
             (SnakeDraftTab's inline table remains the desktop path - this
             component hides itself above "sm"). */}
-        {isStarted && !isAuction && !!selfTeamResult?.teams.length && seasonId && (
+        {!isAuction && !!selfTeamResult?.teams.length && seasonId && (
           <MobileSnakeDraft
             seasonId={seasonId}
             teams={selfTeamResult.teams}
