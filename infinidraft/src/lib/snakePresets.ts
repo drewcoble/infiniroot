@@ -7,7 +7,7 @@ import type { RosterSlotCounts } from "./rosterSlots";
 // pick suggestions (story 471) and never autopick (story 459), which stays
 // on consensus rank by design. Static: no reads.
 
-export type SnakePreset = "balanced" | "heroRb" | "zeroRb" | "superflexHeavy";
+export type SnakePreset = "balanced" | "heroRb" | "zeroRb" | "onesies" | "superflexHeavy";
 export type LeanPosition = "QB" | "RB" | "WR" | "TE" | "K" | "DST";
 
 export const SNAKE_PRESETS: ReadonlyArray<{
@@ -15,9 +15,14 @@ export const SNAKE_PRESETS: ReadonlyArray<{
   label: string;
   blurb: string;
 }> = [
-  { value: "balanced", label: "Balanced", blurb: "Trade off RB and WR early." },
+  { value: "balanced", label: "Balanced", blurb: "Trade off RB and WR early, QB and TE later." },
   { value: "heroRb", label: "Hero RB", blurb: "One RB in round 1, then WRs." },
-  { value: "zeroRb", label: "Zero RB", blurb: "WRs early, RBs later." },
+  { value: "zeroRb", label: "Zero RB", blurb: "WRs early, RBs from round 5." },
+  {
+    value: "onesies",
+    label: "Onesies",
+    blurb: "An elite QB and TE early, with RB and WR around them.",
+  },
   {
     value: "superflexHeavy",
     label: "Superflex heavy",
@@ -25,80 +30,94 @@ export const SNAKE_PRESETS: ReadonlyArray<{
   },
 ];
 
-// The order each preset fills starters in, repeated until every starter
-// spot (flex and superflex included) has a lean. Positions a league
-// doesn't start are skipped.
-const STARTER_PATTERN: Record<SnakePreset, LeanPosition[]> = {
-  balanced: ["RB", "WR", "RB", "WR", "QB", "TE", "WR", "RB"],
-  heroRb: ["RB", "WR", "WR", "WR", "QB", "TE", "WR", "RB"],
-  zeroRb: ["WR", "WR", "WR", "TE", "QB", "WR", "WR", "RB", "RB", "RB"],
-  superflexHeavy: ["QB", "RB", "QB", "WR", "RB", "WR", "TE", "WR"],
-};
+// Drew (Dec 23): Onesies is the only preset that goes after the "onesie"
+// positions (QB, TE) early; the others wait on them, so each preset reads
+// differently. A preset says which round each QB and TE starter leans
+// toward, and the order RB and WR take every other round. Kickers and
+// defenses always go last.
+interface PresetShape {
+  // Target round for each QB starter, first QB first. A superflex spot
+  // counts as a second QB. More QBs than listed follow the last one.
+  qbRounds: number[];
+  // Target round for each TE starter.
+  teRounds: number[];
+  // RB/WR order for every other round, repeated.
+  rbWr: Array<"RB" | "WR">;
+}
 
-// Which way a flex spot leans for each preset.
-const FLEX_LEAN: Record<SnakePreset, LeanPosition[]> = {
-  balanced: ["RB", "WR"],
-  heroRb: ["WR", "RB"],
-  zeroRb: ["WR", "RB"],
-  superflexHeavy: ["RB", "WR"],
-};
-
-// Bench depth: running backs first for Zero RB (they come late), then the
-// usual RB/WR back-and-forth, with one backup QB and TE in deeper benches.
-const BENCH_PATTERN: Record<SnakePreset, LeanPosition[]> = {
-  balanced: ["RB", "WR", "RB", "WR", "QB", "TE"],
-  heroRb: ["WR", "RB", "WR", "RB", "QB", "TE"],
-  zeroRb: ["RB", "RB", "WR", "RB", "QB", "TE"],
-  superflexHeavy: ["RB", "WR", "QB", "RB", "WR", "TE"],
+const SHAPES: Record<SnakePreset, PresetShape> = {
+  balanced: { qbRounds: [6, 8], teRounds: [7], rbWr: ["RB", "WR"] },
+  heroRb: { qbRounds: [7, 9], teRounds: [8], rbWr: ["RB", "WR", "WR", "WR", "RB", "WR", "RB"] },
+  zeroRb: {
+    qbRounds: [8, 10],
+    teRounds: [7],
+    rbWr: ["WR", "WR", "WR", "WR", "RB", "RB", "RB", "WR", "RB"],
+  },
+  onesies: { qbRounds: [3, 9], teRounds: [2], rbWr: ["RB", "WR", "WR", "RB"] },
+  superflexHeavy: { qbRounds: [1, 3], teRounds: [8], rbWr: ["RB", "WR"] },
 };
 
 // The position each round leans toward, round 1 first. Length is always
-// the league's total roster spots. Kickers and defenses go last.
+// the league's total roster spots.
 export function snakePresetRounds(
   preset: SnakePreset,
   slots: RosterSlotCounts,
 ): LeanPosition[] {
-  // Starter needs. A superflex spot leans QB; a flex spot leans RB or WR.
-  const need: Record<LeanPosition, number> = {
-    QB: slots.QB + slots.SUPERFLEX,
-    RB: slots.RB,
-    WR: slots.WR,
-    TE: slots.TE,
-    K: slots.K,
-    DST: slots.DST,
-  };
-  const flexLean = FLEX_LEAN[preset];
-  for (let i = 0; i < slots.FLEX; i++) {
-    need[flexLean[i % flexLean.length]!] += 1;
-  }
+  const total =
+    slots.QB + slots.RB + slots.WR + slots.TE + slots.K + slots.DST +
+    slots.FLEX + slots.SUPERFLEX + slots.BENCH;
+  const rounds: Array<LeanPosition | null> = new Array(total).fill(null);
+  const shape = SHAPES[preset];
 
-  // Bench rounds only lean toward positions the league starts.
-  const started = new Set<LeanPosition>(
-    (["QB", "RB", "WR", "TE"] as const).filter((position) => need[position] > 0),
-  );
+  // Kickers and defenses take the last rounds (DST, then K).
+  let last = total - 1;
+  for (let i = 0; i < slots.K && last >= 0; i++) rounds[last--] = "K";
+  for (let i = 0; i < slots.DST && last >= 0; i++) rounds[last--] = "DST";
 
-  const rounds: LeanPosition[] = [];
-  const pattern = STARTER_PATTERN[preset];
-  const starterTotal = need.QB + need.RB + need.WR + need.TE;
-  // Walk the pattern until every QB/RB/WR/TE starter spot has a round.
-  // Every pattern holds all four positions, so this always finishes.
-  for (let step = 0; rounds.length < starterTotal; step++) {
-    const position = pattern[step % pattern.length]!;
-    if (need[position] > 0) {
-      rounds.push(position);
-      need[position] -= 1;
+  // Puts a position in the free round nearest its target, later first.
+  const place = (position: LeanPosition, target: number) => {
+    const start = Math.min(Math.max(target - 1, 0), total - 1);
+    for (let offset = 0; offset < total; offset++) {
+      for (const index of [start + offset, start - offset]) {
+        if (index >= 0 && index < total && rounds[index] === null) {
+          rounds[index] = position;
+          return;
+        }
+      }
     }
+  };
+  const placeAll = (position: LeanPosition, count: number, targets: number[]) => {
+    for (let i = 0; i < count; i++) {
+      const target = targets[i] ?? (targets[targets.length - 1] ?? 1) + 2 * (i - targets.length + 1);
+      place(position, target);
+    }
+  };
+
+  const qbStarters = slots.QB + slots.SUPERFLEX;
+  placeAll("QB", qbStarters, shape.qbRounds);
+  placeAll("TE", slots.TE, shape.teRounds);
+  // A deeper bench carries a backup QB and TE late.
+  if (slots.BENCH >= 4) {
+    if (qbStarters > 0) place("QB", total - slots.K - slots.DST - 2);
+    if (slots.TE > 0) place("TE", total - slots.K - slots.DST - 1);
   }
 
-  // Bench depth, then kickers and defenses in the last rounds.
-  const benchPattern = BENCH_PATTERN[preset].filter((position) => started.has(position));
-  const bench = benchPattern.length > 0 ? benchPattern : (["RB", "WR"] as LeanPosition[]);
-  for (let i = 0; i < slots.BENCH; i++) {
-    rounds.push(bench[i % bench.length]!);
+  // RB and WR take every other round, skipping either one the league
+  // doesn't start.
+  let fill: LeanPosition[] = shape.rbWr.filter((position) =>
+    position === "RB" ? slots.RB > 0 || slots.FLEX > 0 : slots.WR > 0 || slots.FLEX > 0,
+  );
+  if (fill.length === 0) {
+    fill = (["QB", "TE"] as LeanPosition[]).filter((position) =>
+      position === "QB" ? qbStarters > 0 : slots.TE > 0,
+    );
   }
-  for (let i = 0; i < need.DST; i++) rounds.push("DST");
-  for (let i = 0; i < need.K; i++) rounds.push("K");
-  return rounds;
+  if (fill.length === 0) fill = ["RB", "WR"];
+  let next = 0;
+  for (let i = 0; i < total; i++) {
+    if (rounds[i] === null) rounds[i] = fill[next++ % fill.length]!;
+  }
+  return rounds as LeanPosition[];
 }
 
 // Only leagues that start two QBs (a superflex spot, or 2QB) get the

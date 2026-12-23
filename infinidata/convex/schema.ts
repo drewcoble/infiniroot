@@ -1061,6 +1061,7 @@ export default defineSchema({
         v.literal("balanced"),
         v.literal("heroRb"),
         v.literal("zeroRb"),
+        v.literal("onesies"),
         v.literal("superflexHeavy"),
       ),
     ),
