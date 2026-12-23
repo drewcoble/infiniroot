@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { ConvexError } from "convex/values";
 import { Button, Group, Modal, Stack, Text } from "@mantine/core";
 
@@ -47,17 +47,16 @@ interface PendingAsk extends KeeperRoundAskDetails {
 export function useKeeperRoundConflict(preferred: "earlier" | "later" = "earlier") {
   const [ask, setAsk] = useState<PendingAsk | null>(null);
 
-  const choose = useCallback(
-    (taken: KeeperRoundTaken, details: KeeperRoundAskDetails) =>
-      new Promise<number | null>((resolve) =>
-        setAsk((previous) => {
-          // Only one question at a time: an older one counts as cancelled.
-          previous?.resolve(null);
-          return { ...details, taken, resolve };
-        }),
-      ),
-    [],
-  );
+  // One question at a time: a second one (a quick add while the first is
+  // open) waits its turn instead of replacing it.
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const choose = useCallback((taken: KeeperRoundTaken, details: KeeperRoundAskDetails) => {
+    const next = queue.current.then(
+      () => new Promise<number | null>((resolve) => setAsk({ ...details, taken, resolve })),
+    );
+    queue.current = next;
+    return next;
+  }, []);
 
   const close = (round: number | null) => {
     ask?.resolve(round);

@@ -103,9 +103,10 @@ const keeperRulesValidator = v.object({
   // one slot per round, the second one has to move - this decides which
   // direction: "earlier" (a round closer to 1, i.e. a more expensive slot)
   // or "later" (a round further from 1, cheaper). Absent means "earlier" -
-  // see convex/infinidraft/draft/pickSlots.ts's resolveRoundConflict, which walks in
-  // this direction from the computed round until it finds this team's
-  // first open slot.
+  // see convex/infinidraft/draft/picks.ts's walkKeeperRound, which walks in
+  // this direction from the computed round until it finds one of this
+  // team's open picks (only for a round worked out from the rules; a round
+  // picked by hand asks earlier/later/cancel instead).
   roundConflictResolution: v.optional(
     v.union(v.literal("earlier"), v.literal("later")),
   ),

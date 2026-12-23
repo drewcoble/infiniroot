@@ -566,6 +566,48 @@ describe("snake keepers before the draft order: moves, forfeits, late order", ()
     expect((await positions()).map(([, pos]) => pos).sort()).toEqual([2, 3]);
   });
 
+  it("refuses a trade or restore that leaves more keepers than picks", async () => {
+    const s = await snakeSetup();
+    const [t0, t1] = [s.current[0]!, s.current[1]!];
+    await s.owner.mutation(api.infinidraft.draft.draftOrder.setDraftOrder, {
+      seasonId: s.seasonId,
+      teamIds: s.current,
+    });
+    await s.add(t0, 10, 3);
+    // Trading away the pick its keeper uses is refused...
+    await expect(
+      s.owner.mutation(api.infinidraft.draft.pickSlots.tradePickSlot, {
+        seasonId: s.seasonId,
+        round: 3,
+        originalTeamId: t0,
+        newTeamId: t1,
+      }),
+    ).rejects.toThrow(/round 3 and would hold no picks/);
+    // ...and so is taking back a traded pick that a second keeper uses.
+    await s.owner.mutation(api.infinidraft.draft.pickSlots.tradePickSlot, {
+      seasonId: s.seasonId,
+      round: 2,
+      originalTeamId: t0,
+      newTeamId: t1,
+    });
+    await s.add(t1, 11, 2);
+    await s.add(t1, 12, 2);
+    await expect(
+      s.owner.mutation(api.infinidraft.draft.pickSlots.restorePickSlot, {
+        seasonId: s.seasonId,
+        round: 2,
+        originalTeamId: t0,
+      }),
+    ).rejects.toThrow(/only 1 pick/);
+    const slots = await s.t.run((ctx) =>
+      ctx.db
+        .query("draftPickSlots")
+        .withIndex("by_draft_round", (q) => q.eq("draftId", s.draftId))
+        .collect(),
+    );
+    expect(slots.map((row) => [row.round, row.currentTeamId])).toEqual([[2, t1]]);
+  });
+
   it("lets the order be set or fixed after the start until a real pick", async () => {
     const s = await snakeSetup();
     await s.add(s.current[1]!, 10, 3);

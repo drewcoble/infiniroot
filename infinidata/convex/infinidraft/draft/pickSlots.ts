@@ -14,7 +14,7 @@ import {
 import { resolveTeamPositionInRound } from "./pickOrder";
 import { resolveDraftType } from "../../draftType";
 import { expandRosterSlots } from "../../lib/rosterSlots";
-import { reconcileKeeperSlots } from "./draftOrder";
+import { assertKeepersFitPicks, reconcileKeeperSlots } from "./draftOrder";
 
 // Traded/forfeited draft-slot ownership (SNAKE_DRAFT.md §9) - see
 // schema.ts's draftPickSlots comment for the full data-model reasoning.
@@ -142,21 +142,6 @@ export function slotKey(round: number, pickInRound: number): string {
   return `${round}:${pickInRound}`;
 }
 
-// The rounds whose own slot a team has forfeited - order-independent, for
-// placing a keeper before the draft order exists (story 473).
-export async function forfeitedRoundsForTeam(
-  ctx: QueryCtx,
-  draftId: Id<"drafts">,
-  teamId: Id<"seasonTeams">,
-): Promise<Set<number>> {
-  const rows = await listTouchedSlots(ctx, draftId);
-  return new Set(
-    rows
-      .filter((row) => row.currentTeamId === null && row.originalTeamId === teamId)
-      .map((row) => row.round),
-  );
-}
-
 // Position-keyed (not team-keyed) forfeited slots for this draft - the
 // position a forfeited row's originalTeamId occupies in its round, per
 // resolveTeamPositionInRound, since findNextOpenSlot below scans by
@@ -223,47 +208,6 @@ export function findNextOpenSlot(
     round += 1;
   }
   throw new Error("Could not find an open draft slot.");
-}
-
-// A team's own slot in `baseRound` may already be spoken for by another
-// keeper/pick (two keepers can independently compute to the same round -
-// SNAKE_DRAFT.md §8's round-conflict setting) - walks from baseRound in
-// `direction` until it finds this specific team's first open round,
-// checking baseRound itself first so the common (non-colliding) case
-// returns it unchanged. Assumes teamId is already known to be part of
-// draftOrder (callers should check that separately for a clearer error
-// message - every round would otherwise "fail" identically, indistinguishable
-// from a genuine no-open-round result). Returns both the resolved round and
-// that round's position, since callers need the position anyway and this
-// already computed it. null if it walks off either end (below round 1, or
-// past maxRound) without finding one - the caller should fall back to
-// manual entry in that case, same as any other "couldn't resolve" signal
-// elsewhere in this file.
-export function resolveRoundConflict(
-  baseRound: number,
-  direction: "earlier" | "later",
-  maxRound: number,
-  teamId: Id<"seasonTeams">,
-  draftOrder: readonly Id<"seasonTeams">[],
-  mode: "linear" | "snake",
-  reversalRounds: readonly number[],
-  filled: ReadonlySet<string>,
-  forfeited: ReadonlySet<string>,
-): { round: number; position: number } | null {
-  const step = direction === "earlier" ? -1 : 1;
-  for (let round = baseRound; round >= 1 && round <= maxRound; round += step) {
-    const position = resolveTeamPositionInRound(
-      draftOrder,
-      mode,
-      reversalRounds,
-      round,
-      teamId,
-    );
-    if (position === null) continue;
-    const key = slotKey(round, position);
-    if (!filled.has(key) && !forfeited.has(key)) return { round, position };
-  }
-  return null;
 }
 
 // Total real (non-forfeited) slots across every round up to and including
@@ -539,6 +483,7 @@ export const tradePickSlot = mutation({
       ...(args.note !== undefined ? { note: args.note } : {}),
     });
     // Keepers sit on their team's picks: follow the pick that moved.
+    await assertKeepersFitPicks(ctx, season, draft, args.round);
     if (draft.draftOrder?.length) {
       await reconcileKeeperSlots(ctx, season, draft, draft.draftOrder, draft.reversalRounds ?? []);
     }
@@ -564,6 +509,7 @@ export const forfeitPickSlot = mutation({
       ...(args.note !== undefined ? { note: args.note } : {}),
     });
     // Keepers sit on their team's picks: follow the pick that moved.
+    await assertKeepersFitPicks(ctx, season, draft, args.round);
     if (draft.draftOrder?.length) {
       await reconcileKeeperSlots(ctx, season, draft, draft.draftOrder, draft.reversalRounds ?? []);
     }
@@ -593,6 +539,7 @@ export const restorePickSlot = mutation({
       await ctx.db.delete(existing._id);
     }
     // Keepers sit on their team's picks: follow the pick that moved.
+    await assertKeepersFitPicks(ctx, season, draft, args.round);
     if (draft.draftOrder?.length) {
       await reconcileKeeperSlots(ctx, season, draft, draft.draftOrder, draft.reversalRounds ?? []);
     }

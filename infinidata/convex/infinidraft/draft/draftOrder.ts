@@ -127,14 +127,22 @@ export async function reconcileKeeperSlots(
   const teamCount = draftOrder.length;
   // A team may hold more than one pick in a round (a traded pick), so its
   // keepers in that round share out its picks there, earliest-added first.
-  // A keeper already on one of those picks keeps it.
+  // A keeper already on one of its team's picks keeps it, and no pick ever
+  // gets two keepers.
   const groups = new Map<string, typeof roundBasedKeepers>();
   for (const pick of [...roundBasedKeepers].sort((a, b) => a.sequence - b.sequence)) {
     const key = `${pick.teamId}:${pick.round}`;
     groups.set(key, [...(groups.get(key) ?? []), pick]);
   }
-  for (const group of groups.values()) {
-    const { teamId } = group[0]!;
+  const takenByRound = new Map<number, Set<number>>();
+  const takenIn = (round: number) => {
+    let set = takenByRound.get(round);
+    if (!set) takenByRound.set(round, (set = new Set()));
+    return set;
+  };
+  const ownedByGroup = new Map<string, number[]>();
+  const assigned = new Map<string, number>();
+  for (const [key, group] of groups) {
     const round = group[0]!.round!;
     const owned = teamPositionsInRound(
       draftOrder,
@@ -142,10 +150,10 @@ export async function reconcileKeeperSlots(
       reversalRounds,
       overrides,
       round,
-      teamId,
+      group[0]!.teamId,
     );
-    const taken = new Set<number>();
-    const assigned = new Map<string, number>();
+    ownedByGroup.set(key, owned);
+    const taken = takenIn(round);
     for (const pick of group) {
       const current = pick.pickInRound;
       if (current !== undefined && owned.includes(current) && !taken.has(current)) {
@@ -153,25 +161,78 @@ export async function reconcileKeeperSlots(
         assigned.set(pick._id, current);
       }
     }
+  }
+  for (const [key, group] of groups) {
+    const round = group[0]!.round!;
+    const owned = ownedByGroup.get(key)!;
+    const taken = takenIn(round);
     for (const pick of group) {
       if (assigned.has(pick._id)) continue;
-      // No pick of its own left (a trade since it was kept): its team's
-      // usual spot in the round, as before trades were counted here.
+      // More keepers than picks shouldn't happen (trades and forfeits that
+      // would cause it are refused - assertKeepersFitPicks); if it does,
+      // the team's usual spot when free, otherwise the keeper is left as is.
+      const usual = resolveTeamPositionInRound(
+        draftOrder,
+        draftType,
+        reversalRounds,
+        round,
+        pick.teamId,
+      );
       const position =
         owned.find((pos) => !taken.has(pos)) ??
-        resolveTeamPositionInRound(draftOrder, draftType, reversalRounds, round, teamId);
-      if (position === null) continue;
+        (usual !== null && !taken.has(usual) ? usual : undefined);
+      if (position === undefined) continue;
       taken.add(position);
       assigned.set(pick._id, position);
     }
-    for (const pick of group) {
-      const position = assigned.get(pick._id);
-      if (position === undefined) continue;
-      const overallPick =
-        countRealSlotsThroughRound(round - 1, teamCount, forfeitedByRound) + position;
-      if (pick.pickInRound !== position || pick.overallPick !== overallPick) {
-        await ctx.db.patch(pick._id, { pickInRound: position, overallPick });
-      }
+  }
+  for (const pick of roundBasedKeepers) {
+    const position = assigned.get(pick._id);
+    if (position === undefined) continue;
+    const overallPick =
+      countRealSlotsThroughRound(pick.round! - 1, teamCount, forfeitedByRound) + position;
+    if (pick.pickInRound !== position || pick.overallPick !== overallPick) {
+      await ctx.db.patch(pick._id, { pickInRound: position, overallPick });
+    }
+  }
+}
+
+// A trade, forfeit or restore can't leave a team with more keepers in a
+// round than picks there (Drew, Dec 23: one keeper per pick a team holds).
+// Run after the change; throwing undoes it.
+export async function assertKeepersFitPicks(
+  ctx: MutationCtx,
+  season: Doc<"seasons">,
+  draft: Doc<"drafts">,
+  round: number,
+): Promise<void> {
+  const draftType = resolveDraftType(season, draft);
+  const order = draft.draftOrder ?? [];
+  if (draftType === "auction" || order.length === 0) return;
+  const keepers = (
+    await ctx.db
+      .query("draftPicks")
+      .withIndex("by_draft_sequence", (q) => q.eq("draftId", draft._id))
+      .collect()
+  ).filter((p) => p.isKeeper && p.round === round);
+  if (keepers.length === 0) return;
+  const overrides = await loadSlotOverrides(ctx, draft._id);
+  for (const teamId of order) {
+    const kept = keepers.filter((p) => p.teamId === teamId).length;
+    if (kept === 0) continue;
+    const picks = teamPositionsInRound(
+      order,
+      draftType,
+      draft.reversalRounds ?? [],
+      overrides,
+      round,
+      teamId,
+    ).length;
+    if (kept > picks) {
+      const team = await ctx.db.get(teamId);
+      throw new Error(
+        `${team?.name ?? "A team"} has ${kept} keeper${kept === 1 ? "" : "s"} in round ${round} and would hold ${picks === 0 ? "no picks" : `only ${picks} pick${picks === 1 ? "" : "s"}`} there. Move or remove a keeper first.`,
+      );
     }
   }
 }
