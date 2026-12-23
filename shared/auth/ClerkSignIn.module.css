@@ -39,7 +39,7 @@
 }
 
 .infini {
-  color: var(--mantine-color-saddlebrown-5);
+  color: light-dark(var(--mantine-color-saddlebrown-7), var(--mantine-color-saddlebrown-5));
 }
 
 .main {
@@ -152,7 +152,7 @@
 .iconButton:focus-visible,
 .link:focus-visible,
 .footer a:focus-visible {
-  outline: 2px solid var(--mantine-color-saddlebrown-3);
+  outline: 2px solid light-dark(var(--mantine-color-saddlebrown-7), var(--mantine-color-saddlebrown-3));
   outline-offset: 2px;
 }
 
@@ -243,7 +243,7 @@
   border: 0;
   background: none;
   font: inherit;
-  color: var(--mantine-color-saddlebrown-3);
+  color: light-dark(var(--mantine-color-saddlebrown-7), var(--mantine-color-saddlebrown-3));
   cursor: pointer;
   text-decoration: none;
   /* Comfortable tap target without changing the line's look. */
@@ -435,5 +435,11 @@
   padding: 2px 7px;
   border-radius: 6px;
   background: rgb(196 105 46 / 0.2);
-  color: var(--mantine-color-saddlebrown-2);
+  color: light-dark(var(--mantine-color-saddlebrown-8), var(--mantine-color-saddlebrown-2));
+}
+
+.note a,
+.check a {
+  color: inherit;
+  text-decoration: underline;
 }

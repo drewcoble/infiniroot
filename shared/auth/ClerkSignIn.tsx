@@ -3,7 +3,7 @@ import { useAuth, useSignIn, useSignUp } from "@clerk/react";
 import { isClerkAPIResponseError } from "@clerk/react/errors";
 import { useConvexAuth } from "convex/react";
 import { useAppAuthActions } from "./authProvider";
-import { setPendingDisplayName } from "./pendingDisplayName";
+import { clearPendingDisplayName, setPendingDisplayName } from "./pendingDisplayName";
 import { SIGN_IN_APP_ORDER, SIGN_IN_APPS, type SignInApp } from "./signInApps";
 import classModule from "./ClerkSignIn.module.css";
 
@@ -32,9 +32,12 @@ const ALL_APP_NAMES = (() => {
 type Step =
   | { kind: "email" }
   | { kind: "code"; email: string }
-  // A new email: the code proved it's theirs, and the account is created
-  // once they've picked a display name.
-  | { kind: "name"; email: string; needsLegal: boolean };
+  // A new email: the code proved it's theirs. The Clerk account is created
+  // only when they press "Create account" with a display name, so closing
+  // the tab here leaves no account behind.
+  // `created`: this step's sign-up exists (a second press after the legal
+  // box appeared adds to it rather than starting over).
+  | { kind: "name"; email: string; needsLegal: boolean; created: boolean };
 
 function clerkErrorCode(error: unknown): string | undefined {
   return isClerkAPIResponseError(error) ? error.errors[0]?.code : undefined;
@@ -81,12 +84,15 @@ interface ClerkSignInProps {
 // emails, so the screen never shows which emails have an account.
 // Google and Apple buttons join the first step in story 169.
 export function ClerkSignIn({ app, children, afterSignOut }: ClerkSignInProps) {
-  const { isAuthenticated, isLoading } = useConvexAuth();
+  const { isLoading } = useConvexAuth();
   const { isSignedIn } = useAuth();
 
-  // Signed in to Clerk but Convex didn't accept the token (e.g. no `convex`
-  // JWT template on the instance, see infinidata/AUTH.md).
-  const unconfirmed = !isLoading && !isAuthenticated && isSignedIn === true;
+  // Signed in to Clerk, yet the app still shows sign-in: Convex didn't accept
+  // the token (e.g. no `convex` JWT template on the instance, see
+  // infinidata/AUTH.md), or the app couldn't set up the account (Yoffs
+  // shows sign-in until its account query answers). The email form can't
+  // help a signed-in person, so offer sign-out.
+  const unconfirmed = !isLoading && isSignedIn === true;
 
   return (
     <div className={c.page}>
@@ -103,6 +109,10 @@ export function ClerkSignIn({ app, children, afterSignOut }: ClerkSignInProps) {
           ) : (
             <SignInSteps app={app} />
           )}
+          {/* Where Clerk puts its bot check, if the instance turns one on.
+              Kept outside the steps so it's there for both the sign-in
+              and the sign-up that follows it. */}
+          <div id="clerk-captcha" />
         </div>
       </main>
     </div>
@@ -162,7 +172,9 @@ function SignInSteps({ app }: { app: SignInApp }) {
       const verified = await signIn.emailCode.verifyCode({ code: value });
       if (verified.error) {
         if (clerkErrorCode(verified.error) === "sign_up_if_missing_transfer") {
-          await startSignUp(step.email);
+          setName("");
+          setLegalAccepted(false);
+          setStep({ kind: "name", email: step.email, needsLegal: false, created: false });
         } else {
           setError(friendlyMessage(verified.error));
         }
@@ -181,23 +193,9 @@ function SignInSteps({ app }: { app: SignInApp }) {
     }
   }
 
-  // The verified email moves into a new sign-up. Nothing is finished (no
-  // session, no users row) until they pick a display name.
-  async function startSignUp(address: string) {
-    const created = await signUp.create({ transfer: true });
-    if (created.error) {
-      setError(friendlyMessage(created.error));
-      return;
-    }
-    setName("");
-    setLegalAccepted(false);
-    setStep({
-      kind: "name",
-      email: address,
-      needsLegal: signUp.missingFields.includes("legal_accepted"),
-    });
-  }
-
+  // The verified email moves into a new sign-up, which Clerk turns into an
+  // account as soon as nothing is missing - so this waits until they've
+  // picked a display name.
   async function submitName(event: FormEvent) {
     event.preventDefault();
     if (busy || step.kind !== "name") return;
@@ -213,13 +211,31 @@ function SignInSteps({ app }: { app: SignInApp }) {
     setError(null);
     setBusy(true);
     try {
+      if (!step.created) {
+        const created = await signUp.create({
+          transfer: true,
+          // Kept on the Clerk user too, in case the hand-off below is lost.
+          unsafeMetadata: { displayName },
+        });
+        if (created.error) {
+          setError(friendlyMessage(created.error));
+          return;
+        }
+      }
+      const current = { ...step, created: true };
+      setStep(current);
       // Clerk only takes a name when the instance asks for one; otherwise
       // the name is ours alone, stored on the users row once the new account
       // is linked (users.ensureCurrentUser).
       const missing = signUp.missingFields;
+      if (missing.includes("legal_accepted") && !legalAccepted) {
+        setStep({ ...current, needsLegal: true });
+        setError("Tick the box to agree to the Terms and Privacy Policy.");
+        return;
+      }
       const updates = {
         ...(missing.includes("first_name") ? { firstName: displayName } : {}),
-        ...(step.needsLegal ? { legalAccepted: true } : {}),
+        ...(missing.includes("legal_accepted") ? { legalAccepted: true } : {}),
       };
       if (Object.keys(updates).length > 0) {
         const updated = await signUp.update(updates);
@@ -237,7 +253,10 @@ function SignInSteps({ app }: { app: SignInApp }) {
       }
       setPendingDisplayName(displayName);
       const finalized = await signUp.finalize();
-      if (finalized.error) setError(friendlyMessage(finalized.error));
+      if (finalized.error) {
+        clearPendingDisplayName();
+        setError(friendlyMessage(finalized.error));
+      }
     } finally {
       setBusy(false);
     }
@@ -303,7 +322,6 @@ function SignInSteps({ app }: { app: SignInApp }) {
               type="text"
               inputMode="numeric"
               autoComplete="one-time-code"
-              maxLength={6}
               // The code is the only thing to do on this step.
               autoFocus
               value={code}
@@ -429,8 +447,6 @@ function SignInSteps({ app }: { app: SignInApp }) {
           <MailIcon />
           Email me a code
         </button>
-        {/* Where Clerk puts its bot check when the instance turns one on. */}
-        <div id="clerk-captcha" />
       </form>
       <p className={c.note} style={{ textAlign: "center" }}>
         <span className={c.mobileOnly}>
@@ -508,7 +524,11 @@ function useCountdown() {
 
   useEffect(() => {
     if (endsAt === null) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    const timer = window.setInterval(() => {
+      const current = Date.now();
+      setNow(current);
+      if (current >= endsAt) setEndsAt(null);
+    }, 1000);
     return () => window.clearInterval(timer);
   }, [endsAt]);
 

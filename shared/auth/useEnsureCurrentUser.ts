@@ -31,13 +31,17 @@ export function useEnsureCurrentUser(app: SignInApp, signedIn: boolean): boolean
     if (!signedIn) return;
     let current = true;
     const displayName = AUTH_PROVIDER === "clerk" ? readPendingDisplayName() : undefined;
+    // Used once either way, so a name typed in this tab can never reach a
+    // later sign-in.
+    if (displayName) clearPendingDisplayName();
     const link = displayName
-      ? ensureUser({ app, displayName })
-          .then(() => clearPendingDisplayName())
+      ? ensureUser({ app, displayName }).catch((error: unknown) => {
           // A Convex deployment older than this bundle refuses the new
           // argument; linking matters more than the name, so try again
           // without it.
-          .catch(() => ensureUser({ app }))
+          console.error("Couldn't save the display name; linking without it", error);
+          return ensureUser({ app });
+        })
       : ensureUser({ app });
     link
       .catch((error: unknown) => {

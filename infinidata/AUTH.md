@@ -113,12 +113,13 @@ of the page they opened, so finishing it leaves them on that page.
 - One flow: email, then a 6-digit code. `signIn.create({ signUpIfMissing:
   true })` keeps those steps the same for new and existing emails. A new
   email gets the `sign_up_if_missing_transfer` error after the code; the
-  screen moves it into a sign-up and asks for a display name (max 40) before
-  finishing.
+  screen asks for a display name (max 40), and only "Create account" moves
+  it into a sign-up, which is when Clerk creates the account.
 - The display name is ours: it rides to `users.ensureCurrentUser` as
   `displayName` (via sessionStorage, `shared/auth/pendingDisplayName.ts`)
   and is stored only on a new Clerk account with no name yet. If an instance
-  is set to require a first name, the screen also gives it to Clerk.
+  is set to require a first name, the screen also gives it to Clerk. It's
+  also saved in the Clerk user's `unsafeMetadata.displayName`.
 - Needs the instance's email code sign-in turned on and sign-up mode
   "Public". If an instance requires other sign-up fields (a last name, a
   phone number), the screen stops with an error: turn those off.
