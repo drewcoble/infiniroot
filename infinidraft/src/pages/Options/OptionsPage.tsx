@@ -19,8 +19,8 @@ import classes from "./Options.module.css";
 
 // Story 473 part 2 (design D16): every setup choice stays editable here
 // after setup. Each row opens that one setup step, which saves and comes
-// back. Draft type and team count lock once a real (non-keeper) pick is in;
-// everything the setup flow doesn't cover lives under All league settings.
+// back. Rows the server won't change right now show as locked; everything
+// the setup flow doesn't cover lives under All league settings.
 export function OptionsPage({ seasonId }: { seasonId: Id<"seasons"> }) {
   const league = useSetupLeague(seasonId);
   if (league === undefined) return <GlassSkeletonList />;
@@ -35,7 +35,7 @@ interface Row {
   value: string;
   // A setup step, or one of the league's own pages.
   step?: SetupStepId;
-  page?: "settings" | "keepers" | "budget";
+  page?: "settings" | "keepers" | "budget" | "reportCard";
   locked?: string;
 }
 
@@ -47,22 +47,36 @@ function OptionsList({ league }: { league: SetupLeague }) {
   const isAuction = (season.draftType ?? "auction") === "auction";
   const kind = leagueKindOf(season);
   const isKeeper = kind === "keeper";
-  const hasRealPick = (picks ?? []).some((pick) => !pick.isKeeper);
-  const lockedNote = hasRealPick ? "Locked after the first pick" : undefined;
   const keeperCount = (picks ?? []).filter((pick) => pick.isKeeper).length;
+  const hasRealPick = (picks ?? []).some((pick) => !pick.isKeeper);
+  // The server locks most setup choices once the draft starts (warnings in
+  // their place come with story 491), so those rows show as locked rather
+  // than opening a step whose Save would be refused.
+  const started = league.isStarted;
+  const startedLock = started ? { locked: "Locked once the draft starts" } : {};
+  // Draft type also locks once any pick is in, keepers included.
+  const draftTypeLock = started
+    ? startedLock
+    : keeperCount > 0
+      ? { locked: "Locked once keepers are set" }
+      : {};
+  // A snake/linear order can be fixed after the start until the first real
+  // pick; an auction's nomination order stays editable.
+  const orderLock =
+    !isAuction && hasRealPick ? { locked: "Locked after the first pick" } : {};
 
   const groups: Array<{ title: string; rows: Row[] }> = [
     {
       title: "League",
       rows: [
-        { label: "League type", value: KIND_LABEL[kind], step: "type" },
+        { label: "League type", value: KIND_LABEL[kind], step: "type", ...startedLock },
+        { label: "Teams", value: String(season.teamCount), step: "teams", ...startedLock },
         {
-          label: "Teams",
-          value: String(season.teamCount),
-          step: "teams",
-          ...(lockedNote ? { locked: lockedNote } : {}),
+          label: "Scoring",
+          value: SCORING_LABEL[season.scoring],
+          step: "scoring",
+          ...startedLock,
         },
-        { label: "Scoring", value: SCORING_LABEL[season.scoring], step: "scoring" },
       ],
     },
     {
@@ -72,12 +86,13 @@ function OptionsList({ league }: { league: SetupLeague }) {
           label: "Draft type",
           value: DRAFT_TYPE_LABEL[season.draftType ?? "auction"],
           step: "draftType",
-          ...(lockedNote ? { locked: lockedNote } : {}),
+          ...draftTypeLock,
         },
         {
           label: isAuction ? "Nomination order" : "Draft order",
           value: summaries.order,
           step: "order",
+          ...orderLock,
         },
         league.isStarted
           ? { label: "Start time", value: "Started", locked: "The draft has started" }
@@ -87,10 +102,15 @@ function OptionsList({ league }: { league: SetupLeague }) {
     {
       title: isAuction ? "Roster and budget" : "Roster",
       rows: [
-        { label: "Roster spots", value: summaries.roster ?? "", step: "roster" },
+        { label: "Roster spots", value: summaries.roster ?? "", step: "roster", ...startedLock },
         ...(isAuction
           ? [
-              { label: "Budget", value: `$${season.salaryCap}`, step: "budget" as const },
+              {
+                label: "Budget",
+                value: `$${season.salaryCap}`,
+                step: "budget" as const,
+                ...startedLock,
+              },
               { label: "Budget plan", value: "Plan by position", page: "budget" as const },
             ]
           : []),
@@ -103,13 +123,21 @@ function OptionsList({ league }: { league: SetupLeague }) {
             rows: [
               ...(isKeeper
                 ? [
-                    { label: "Keeper rules", value: "", step: "keeperRules" as const },
+                    {
+                      label: "Keeper rules",
+                      value: "",
+                      step: "keeperRules" as const,
+                      ...startedLock,
+                    },
                     {
                       label: "Keepers",
                       value: `${keeperCount} set`,
                       step: "pickKeepers" as const,
+                      ...startedLock,
                     },
-                    { label: "Add a keeper by name", value: "", page: "keepers" as const },
+                    ...(started
+                      ? []
+                      : [{ label: "Add a keeper by name", value: "", page: "keepers" as const }]),
                   ]
                 : []),
               ...(isAuction
@@ -127,9 +155,14 @@ function OptionsList({ league }: { league: SetupLeague }) {
           value: "Teams, clock, sharing, sync",
           page: "settings",
         },
+        ...(season.draftStatus === "complete"
+          ? [{ label: "Report Card", value: "", page: "reportCard" as const }]
+          : []),
       ],
     },
   ];
+
+  if (picks === undefined) return <GlassSkeletonList />;
 
   return (
     <Stack gap="lg">
@@ -141,7 +174,8 @@ function OptionsList({ league }: { league: SetupLeague }) {
       </Stack>
       {league.isStarted && (
         <Alert color="yellow" variant="light" icon={<TriangleAlert size={18} />}>
-          The draft has started. Most settings can still change.
+          The draft has started, so most of these are locked. The order, your strategy and
+          the league settings page can still change.
         </Alert>
       )}
       {groups.map((group) => (
@@ -199,6 +233,13 @@ function OptionRow({ leagueId, row }: { leagueId: string; row: Row }) {
   if (row.page === "keepers") {
     return (
       <Link to="/league/$leagueId/keepers" params={{ leagueId }} className={classes.link}>
+        {body(chevron)}
+      </Link>
+    );
+  }
+  if (row.page === "reportCard") {
+    return (
+      <Link to="/reportCard/$leagueId" params={{ leagueId }} className={classes.link}>
         {body(chevron)}
       </Link>
     );

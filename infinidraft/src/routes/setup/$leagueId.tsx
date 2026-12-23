@@ -58,6 +58,8 @@ function SetupRoute() {
             ? navigate({
                 to: "/league/$leagueId/options",
                 params: { leagueId },
+                // Back from Options shouldn't reopen the step.
+                replace: fromOptions,
               })
             : navigate({ to: "/" }))
         }

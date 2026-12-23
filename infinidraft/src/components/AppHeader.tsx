@@ -1,10 +1,9 @@
-import { ActionIcon, Badge, Button, Group, Menu, Text } from "@mantine/core";
+import { Badge, Button, Group, Menu, Text } from "@mantine/core";
 import { Link, useLocation, useNavigate, useParams } from "@tanstack/react-router";
 import { useConvexAuth, useQuery } from "convex/react";
 import {
   Check,
   Database,
-  GraduationCap,
   HeartPulse,
   Plus,
   Settings2,
@@ -14,6 +13,7 @@ import {
 import { useMemo } from "react";
 import { api } from "@infinidata/api";
 import { AppHeader as SharedAppHeader } from "@shared/AppHeader";
+import { glassClasses } from "@shared/glassClasses";
 import { DRAFT_STATUS_META } from "../lib/draftStatus";
 import { groupSeasonsByLeague } from "@shared/leagueGroups";
 import { setStoredLeagueId } from "../lib/leagueStorage";
@@ -164,36 +164,28 @@ export function AppHeader({ hideLeagueControls = false }: AppHeaderProps = {}) {
       </Button>
     </Link>
   ) : inLeague && leagueId ? (
-    // Mobile only (story 473 part 2, design D15): Options, TV Board and,
-    // once the draft is done, Report Card sit here so the bottom nav holds
-    // just the four tabs. Desktop shows them at the end of the tab row.
-    <Group gap={6} wrap="nowrap" hiddenFrom="sm">
-      {selectedLeague?.draftStatus === "complete" && (
-        <Link
-          to="/reportCard/$leagueId"
-          params={{ leagueId }}
-          target="_blank"
-          aria-label="Report Card"
-        >
-          <ActionIcon component="span" variant="default" radius="xl" size="lg">
-            <GraduationCap size={17} />
-          </ActionIcon>
-        </Link>
-      )}
-      <Link to="/board/$leagueId" params={{ leagueId }} target="_blank" aria-label="TV Board">
-        <ActionIcon component="span" variant="default" radius="xl" size="lg">
-          <Tv size={17} />
-        </ActionIcon>
+    // Mobile only (story 473 part 2, design D15): TV Board and Options sit
+    // here, next to the overflow button, so the bottom nav holds just the
+    // four tabs. Desktop shows them at the end of the tab row, and Report
+    // Card is a row in Options once the draft is done.
+    <Group gap="xs" wrap="nowrap" hiddenFrom="sm" ml="auto">
+      <Link
+        to="/board/$leagueId"
+        params={{ leagueId }}
+        target="_blank"
+        aria-label="TV Board"
+        className={glassClasses.iconButton}
+      >
+        <Tv size={17} />
       </Link>
-      <Link to="/league/$leagueId/options" params={{ leagueId }} aria-label="Options">
-        <ActionIcon
-          component="span"
-          variant={location.pathname.endsWith("/options") ? "light" : "default"}
-          radius="xl"
-          size="lg"
-        >
-          <Settings2 size={17} />
-        </ActionIcon>
+      <Link
+        to="/league/$leagueId/options"
+        params={{ leagueId }}
+        aria-label="Options"
+        className={glassClasses.iconButton}
+        aria-current={location.pathname.endsWith("/options") ? "page" : undefined}
+      >
+        <Settings2 size={17} />
       </Link>
     </Group>
   ) : null;
