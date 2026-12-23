@@ -422,6 +422,14 @@ export function KeeperRulesPanel({ settings }: KeeperRulesPanelProps) {
           ...(maxKeepersPerTeam !== undefined ? { maxKeepersPerTeam } : {}),
           ...(maxConsecutiveYears !== undefined ? { maxConsecutiveYears } : {}),
           ...(isSnakeOrLinear ? { roundConflictResolution } : {}),
+          // Set in setup's keeper rule builder (story 473), not edited
+          // here - kept as they are.
+          ...(keeperRules.keeperOrderMultipliers !== undefined
+            ? { keeperOrderMultipliers: keeperRules.keeperOrderMultipliers }
+            : {}),
+          ...(keeperRules.maxCost !== undefined
+            ? { maxCost: keeperRules.maxCost }
+            : {}),
           tiers: tierDrafts.map((draft) => ({
             id: draft.id,
             name: draft.name,

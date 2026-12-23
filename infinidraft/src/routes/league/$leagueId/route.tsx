@@ -2,6 +2,7 @@ import { Box, Button, Group, Stack, Tabs } from "@mantine/core";
 import {
   createFileRoute,
   Link,
+  Navigate,
   Outlet,
   useLocation,
 } from "@tanstack/react-router";
@@ -30,6 +31,7 @@ import { useDraftPhase } from "../../../hooks/useDraftPhase";
 import { useSelfTeam } from "../../../hooks/useSelfTeam";
 import { DraftTopBar } from "../../../pages/DraftRoom/DraftTopBar";
 import { MobileSnakeDraft } from "../../../pages/DraftRoom/components/MobileSnakeDraft";
+import { needsSetup } from "../../../pages/Setup/steps";
 
 export const Route = createFileRoute("/league/$leagueId")({
   component: LeagueLayout,
@@ -161,6 +163,15 @@ function LeagueLayout() {
 
   if (settingsList === undefined) {
     return null;
+  }
+
+  // New leagues start in the guided setup (story 473), and a league that
+  // left setup partway resumes there until it's done or its draft starts.
+  if (isNew) {
+    return <Navigate to="/setup/$leagueId" params={{ leagueId: "new" }} replace />;
+  }
+  if (settings && needsSetup(settings) && !isStarted && phase !== undefined) {
+    return <Navigate to="/setup/$leagueId" params={{ leagueId }} replace />;
   }
 
   // Absent means "auction" (see convex/draftType.ts's resolveDraftType,

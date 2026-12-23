@@ -19,6 +19,7 @@ import { Route as JoinTokenRouteImport } from './routes/join/$token'
 import { Route as LeagueLeagueIdRouteRouteImport } from './routes/league/$leagueId/route'
 import { Route as ReportCardLeagueIdRouteImport } from './routes/reportCard/$leagueId'
 import { Route as SeasonLeagueIdRouteRouteImport } from './routes/season/$leagueId/route'
+import { Route as SetupLeagueIdRouteImport } from './routes/setup/$leagueId'
 import { Route as LeagueLeagueIdIndexRouteImport } from './routes/league/$leagueId/index'
 import { Route as LeagueLeagueIdBudgetRouteImport } from './routes/league/$leagueId/budget'
 import { Route as LeagueLeagueIdDraftRouteImport } from './routes/league/$leagueId/draft'
@@ -78,6 +79,11 @@ const ReportCardLeagueIdRoute = ReportCardLeagueIdRouteImport.update({
 const SeasonLeagueIdRouteRoute = SeasonLeagueIdRouteRouteImport.update({
   id: '/season/$leagueId',
   path: '/season/$leagueId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SetupLeagueIdRoute = SetupLeagueIdRouteImport.update({
+  id: '/setup/$leagueId',
+  path: '/setup/$leagueId',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LeagueLeagueIdIndexRoute = LeagueLeagueIdIndexRouteImport.update({
@@ -142,6 +148,7 @@ export interface FileRoutesByFullPath {
   '/board/$leagueId': typeof BoardLeagueIdRoute
   '/join/$token': typeof JoinTokenRoute
   '/reportCard/$leagueId': typeof ReportCardLeagueIdRoute
+  '/setup/$leagueId': typeof SetupLeagueIdRoute
   '/league/$leagueId/budget': typeof LeagueLeagueIdBudgetRoute
   '/league/$leagueId/draft': typeof LeagueLeagueIdDraftRoute
   '/league/$leagueId/keepers': typeof LeagueLeagueIdKeepersRoute
@@ -162,6 +169,7 @@ export interface FileRoutesByTo {
   '/board/$leagueId': typeof BoardLeagueIdRoute
   '/join/$token': typeof JoinTokenRoute
   '/reportCard/$leagueId': typeof ReportCardLeagueIdRoute
+  '/setup/$leagueId': typeof SetupLeagueIdRoute
   '/league/$leagueId/budget': typeof LeagueLeagueIdBudgetRoute
   '/league/$leagueId/draft': typeof LeagueLeagueIdDraftRoute
   '/league/$leagueId/keepers': typeof LeagueLeagueIdKeepersRoute
@@ -185,6 +193,7 @@ export interface FileRoutesById {
   '/board/$leagueId': typeof BoardLeagueIdRoute
   '/join/$token': typeof JoinTokenRoute
   '/reportCard/$leagueId': typeof ReportCardLeagueIdRoute
+  '/setup/$leagueId': typeof SetupLeagueIdRoute
   '/league/$leagueId/budget': typeof LeagueLeagueIdBudgetRoute
   '/league/$leagueId/draft': typeof LeagueLeagueIdDraftRoute
   '/league/$leagueId/keepers': typeof LeagueLeagueIdKeepersRoute
@@ -209,6 +218,7 @@ export interface FileRouteTypes {
     | '/board/$leagueId'
     | '/join/$token'
     | '/reportCard/$leagueId'
+    | '/setup/$leagueId'
     | '/league/$leagueId/budget'
     | '/league/$leagueId/draft'
     | '/league/$leagueId/keepers'
@@ -229,6 +239,7 @@ export interface FileRouteTypes {
     | '/board/$leagueId'
     | '/join/$token'
     | '/reportCard/$leagueId'
+    | '/setup/$leagueId'
     | '/league/$leagueId/budget'
     | '/league/$leagueId/draft'
     | '/league/$leagueId/keepers'
@@ -251,6 +262,7 @@ export interface FileRouteTypes {
     | '/board/$leagueId'
     | '/join/$token'
     | '/reportCard/$leagueId'
+    | '/setup/$leagueId'
     | '/league/$leagueId/budget'
     | '/league/$leagueId/draft'
     | '/league/$leagueId/keepers'
@@ -274,6 +286,7 @@ export interface RootRouteChildren {
   BoardLeagueIdRoute: typeof BoardLeagueIdRoute
   JoinTokenRoute: typeof JoinTokenRoute
   ReportCardLeagueIdRoute: typeof ReportCardLeagueIdRoute
+  SetupLeagueIdRoute: typeof SetupLeagueIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -346,6 +359,13 @@ declare module '@tanstack/react-router' {
       path: '/season/$leagueId'
       fullPath: '/season/$leagueId'
       preLoaderRoute: typeof SeasonLeagueIdRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/setup/$leagueId': {
+      id: '/setup/$leagueId'
+      path: '/setup/$leagueId'
+      fullPath: '/setup/$leagueId'
+      preLoaderRoute: typeof SetupLeagueIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/league/$leagueId/': {
@@ -470,6 +490,7 @@ const rootRouteChildren: RootRouteChildren = {
   BoardLeagueIdRoute: BoardLeagueIdRoute,
   JoinTokenRoute: JoinTokenRoute,
   ReportCardLeagueIdRoute: ReportCardLeagueIdRoute,
+  SetupLeagueIdRoute: SetupLeagueIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -1,0 +1,297 @@
+import { useMemo, useState } from "react";
+import { useMutation, useQuery } from "convex/react";
+import {
+  Badge,
+  Button,
+  Group,
+  Select,
+  Stack,
+  Text,
+  UnstyledButton,
+} from "@mantine/core";
+import { Check } from "lucide-react";
+import { api } from "@infinidata/api";
+import type { Id } from "@infinidata/dataModel";
+import { getErrorMessage } from "@shared/errors";
+import { positionColorOrDefault } from "@shared/positionColors";
+import { scoringConfigFromSeason } from "@shared/relevantPlayers";
+import glass from "@shared/glass/GlassMatchupCard.module.css";
+import { WEEK } from "../../constants/general";
+import { DEFAULT_KEEPER_RULES } from "../../constants/leagueSettings";
+import { useDraftRoomPlayers } from "../../hooks/useDraftRoomPlayers";
+import {
+  computeKeeperCostRound,
+  roundFormulaForFpid,
+  suggestKeeperCost,
+  valueImpliedRound,
+} from "../../lib/keeperCost";
+import { sortValuesDescending } from "../../lib/valueRank";
+import type { Position } from "../../types";
+import { SetupFooter, StepError } from "./SetupChrome";
+import { type StepProps } from "./stepSave";
+
+// How many of a team's best keeper options show before "+N more" (Drew,
+// Dec 22): order lists show every team, but this list starts short.
+const TOP_COUNT = 5;
+
+interface CandidateRow {
+  fpid: number;
+  name: string;
+  position: Position;
+  // Dollars for an auction, a round for snake/linear; null when the rules
+  // give nothing to go on (the commissioner sets it in Options).
+  cost: number | null;
+  // This season's value: dollars over cost (auction) or rounds gained
+  // (snake/linear); null without a value.
+  gain: number | null;
+  isKept: boolean;
+}
+
+// Keeper leagues only (design S11). The commissioner picks each team's
+// keepers here from that team's roster last season, best value first (the
+// commissioner picks for every team until manager seats exist, story 460).
+// A keeper's cost comes from the league's keeper rules; its number on the
+// team (for "each extra keeper costs more") is the order it's added.
+export function PickKeepersStep({ league, header, onBack, onNext }: StepProps) {
+  const seasonId = league.season._id;
+  const isAuction = (league.season.draftType ?? "auction") === "auction";
+  const rules = league.season.keeperRules ?? DEFAULT_KEEPER_RULES;
+  const maxKeepers = rules.maxKeepersPerTeam;
+
+  const candidates = useQuery(api.infinidraft.draft.setup.getKeeperCandidates, {
+    seasonId,
+  });
+  const picks = useQuery(api.infinidraft.draft.picks.listDraftPicks, { seasonId });
+  const valuesResult = useQuery(api.draftValues.getDraftValues, {
+    seasonId,
+    week: WEEK,
+    scoringConfig: scoringConfigFromSeason(league.season),
+  });
+  const neededPlayers = useMemo(
+    () =>
+      (candidates?.teams ?? []).flatMap((team) =>
+        team.candidates.map((c) => ({ fpid: c.fpid, position: c.position as Position })),
+      ),
+    [candidates],
+  );
+  const { playerByFpid } = useDraftRoomPlayers(WEEK, neededPlayers);
+  const addKeeper = useMutation(api.infinidraft.draft.picks.addKeeper);
+  const removeKeeper = useMutation(api.infinidraft.draft.picks.removeKeeper);
+
+  const selfTeam = league.teams.find((team) => team.isSelf) ?? league.teams[0];
+  const [teamId, setTeamId] = useState<Id<"seasonTeams"> | undefined>(selfTeam?._id);
+  const [showAll, setShowAll] = useState(false);
+  const [busyFpid, setBusyFpid] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const keepers = useMemo(() => (picks ?? []).filter((pick) => pick.isKeeper), [picks]);
+  const keepersByTeam = useMemo(() => {
+    const map = new Map<string, typeof keepers>();
+    for (const pick of keepers) {
+      map.set(pick.teamId, [...(map.get(pick.teamId) ?? []), pick]);
+    }
+    return map;
+  }, [keepers]);
+
+  const valueByFpid = useMemo(() => {
+    const map = new Map<number, number>();
+    for (const row of valuesResult?.values ?? []) map.set(row.fpid, row.dollarValue);
+    for (const row of valuesResult?.keeperValues ?? []) map.set(row.fpid, row.dollarValue);
+    return map;
+  }, [valuesResult]);
+  const sortedValues = useMemo(
+    () => sortValuesDescending(valuesResult?.values ?? []),
+    [valuesResult],
+  );
+
+  const teamKeepers = teamId ? (keepersByTeam.get(teamId) ?? []) : [];
+  const keptFpids = new Set(teamKeepers.map((pick) => pick.fpid));
+  const nextKeeperNumber = teamKeepers.length + 1;
+  const atLimit = maxKeepers !== undefined && teamKeepers.length >= maxKeepers;
+
+  const rows: CandidateRow[] = useMemo(() => {
+    const team = candidates?.teams.find((t) => t.teamId === teamId);
+    if (!team) return [];
+    return team.candidates
+      .map((c) => {
+        const player = playerByFpid.get(c.fpid);
+        const position = (player?.position ?? c.position) as Position;
+        const value = valueByFpid.get(c.fpid);
+        const kept = keptFpids.has(c.fpid);
+        const keptPick = teamKeepers.find((pick) => pick.fpid === c.fpid);
+        if (isAuction) {
+          const cost = kept
+            ? (keptPick?.price ?? null)
+            : suggestKeeperCost(rules, c.fpid, position, c.priorPrice, nextKeeperNumber);
+          return {
+            fpid: c.fpid,
+            name: player?.name ?? `Player ${c.fpid}`,
+            position,
+            cost,
+            gain: cost !== null && value !== undefined ? Math.round(value - cost) : null,
+            isKept: kept,
+          };
+        }
+        const formula = roundFormulaForFpid(rules, c.fpid, position);
+        const cost = kept
+          ? (keptPick?.round ?? null)
+          : formula
+            ? computeKeeperCostRound(formula, c.priorRound)
+            : null;
+        const impliedRound =
+          value !== undefined
+            ? valueImpliedRound(value, sortedValues, league.season.teamCount)
+            : null;
+        return {
+          fpid: c.fpid,
+          name: player?.name ?? `Player ${c.fpid}`,
+          position,
+          cost,
+          gain: cost !== null && impliedRound !== null ? cost - impliedRound : null,
+          isKept: kept,
+        };
+      })
+      .sort((a, b) => {
+        if (a.isKept !== b.isKept) return a.isKept ? -1 : 1;
+        return (b.gain ?? -Infinity) - (a.gain ?? -Infinity);
+      });
+    // keptFpids/teamKeepers derive from keepersByTeam + teamId.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [candidates, teamId, playerByFpid, valueByFpid, sortedValues, keepersByTeam, isAuction, rules, nextKeeperNumber, league.season.teamCount]);
+
+  const visibleRows = showAll ? rows : rows.slice(0, TOP_COUNT);
+  const hiddenCount = rows.length - visibleRows.length;
+
+  const teamsDone = league.teams.filter(
+    (team) =>
+      (keepersByTeam.get(team._id)?.length ?? 0) > 0 &&
+      (maxKeepers === undefined ||
+        (keepersByTeam.get(team._id)?.length ?? 0) >= maxKeepers),
+  ).length;
+
+  const toggle = async (row: CandidateRow) => {
+    if (!teamId) return;
+    setBusyFpid(row.fpid);
+    setError(null);
+    try {
+      if (row.isKept) {
+        const pick = teamKeepers.find((p) => p.fpid === row.fpid);
+        if (pick) await removeKeeper({ pickId: pick._id });
+      } else {
+        await addKeeper({
+          seasonId,
+          teamId,
+          fpid: row.fpid,
+          ...(isAuction
+            ? { price: row.cost ?? 1 }
+            : row.cost !== null
+              ? { round: row.cost }
+              : {}),
+        });
+      }
+    } catch (err) {
+      setError(getErrorMessage(err, "Couldn't change that keeper."));
+    } finally {
+      setBusyFpid(null);
+    }
+  };
+
+  const formatCost = (cost: number | null) =>
+    cost === null ? "Set in Options" : isAuction ? `$${cost}` : `Round ${cost}`;
+  const formatGain = (gain: number | null) => {
+    if (gain === null) return "";
+    if (isAuction) return gain >= 0 ? `+$${gain}` : `−$${Math.abs(gain)}`;
+    return gain >= 0 ? `+${gain} rd` : `−${Math.abs(gain)} rd`;
+  };
+
+  const loading = candidates === undefined || picks === undefined;
+  const subtitle = loading
+    ? undefined
+    : candidates.teams.every((t) => t.candidates.length === 0)
+      ? "There's no roster from last season to pick from. You can add keepers by name in Options."
+      : `We filled these from last season's rosters${candidates.previousYear ? ` (${candidates.previousYear})` : ""}.`;
+
+  return (
+    <Stack gap="lg">
+      {header("Pick keepers", subtitle)}
+      <Select
+        label="Team"
+        value={teamId ?? null}
+        onChange={(value) => {
+          setTeamId((value ?? undefined) as Id<"seasonTeams"> | undefined);
+          setShowAll(false);
+        }}
+        data={league.teams.map((team) => ({
+          value: team._id,
+          label: `${team.name}${team.isSelf ? " (you)" : ""}`,
+        }))}
+        allowDeselect={false}
+      />
+      <Group justify="space-between">
+        <Text size="sm" c="dimmed">
+          {teamsDone} of {league.teams.length} teams done
+        </Text>
+        <Text size="sm" fw={600}>
+          {teamKeepers.length}
+          {maxKeepers !== undefined ? ` of ${maxKeepers}` : ""} picked
+        </Text>
+      </Group>
+      {rows.length > 0 && (
+        <div className={glass.card} style={{ padding: 12, gap: 8 }}>
+          <span className={glass.sectionLabel}>Top recommendations</span>
+          {visibleRows.map((row) => (
+            <UnstyledButton
+              key={row.fpid}
+              onClick={() => void toggle(row)}
+              disabled={busyFpid !== null || (!row.isKept && atLimit)}
+              aria-pressed={row.isKept}
+              style={{ opacity: !row.isKept && atLimit ? 0.5 : 1 }}
+            >
+              <Group justify="space-between" wrap="nowrap" gap="sm" py={6}>
+                <Group gap="sm" wrap="nowrap" style={{ minWidth: 0 }}>
+                  <Badge color={positionColorOrDefault(row.position)} w={44} radius="sm">
+                    {row.position}
+                  </Badge>
+                  <Text size="sm" fw={row.isKept ? 700 : 500} truncate>
+                    {row.name}
+                  </Text>
+                </Group>
+                <Group gap="sm" wrap="nowrap">
+                  <Text size="sm">{formatCost(row.cost)}</Text>
+                  <Text
+                    size="sm"
+                    w={56}
+                    ta="right"
+                    c={row.gain !== null && row.gain < 0 ? "red" : "teal"}
+                  >
+                    {formatGain(row.gain)}
+                  </Text>
+                  {row.isKept ? (
+                    <Check size={18} aria-label="Kept" />
+                  ) : (
+                    <span style={{ width: 18 }} />
+                  )}
+                </Group>
+              </Group>
+            </UnstyledButton>
+          ))}
+          {hiddenCount > 0 && (
+            <Button variant="subtle" size="xs" onClick={() => setShowAll(true)}>
+              + {hiddenCount} more from last season
+            </Button>
+          )}
+          <Group justify="flex-end" gap="lg">
+            <Text size="xs" c="dimmed">
+              keeper cost
+            </Text>
+            <Text size="xs" c="dimmed">
+              value this year
+            </Text>
+          </Group>
+        </div>
+      )}
+      <StepError error={error} />
+      <SetupFooter onBack={onBack} onPrimary={onNext} disabled={busyFpid !== null} />
+    </Stack>
+  );
+}
