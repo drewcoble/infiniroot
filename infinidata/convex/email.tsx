@@ -7,7 +7,7 @@ import { components, internal } from "./_generated/api";
 import { internalAction } from "./_generated/server";
 import { requireAppBaseUrl } from "./infinidraft/yahoo/client";
 import { emailAppValidator, emailMessageValidator, type EmailApp } from "./lib/emailMessages";
-import { normalizeEmailAddress } from "./lib/emailSuppressions";
+import { normalizeEmailAddress, suppressionLogReason } from "./lib/emailSuppressions";
 import { processEnv } from "./lib/env";
 
 // The one way any app sends email (story 177, EMAIL.md). Mutations call it
@@ -19,7 +19,15 @@ import { processEnv } from "./lib/env";
 // Rendering React Email needs Node, hence "use node". The component takes
 // it from there: it queues, batches, retries and dedupes by idempotencyKey.
 // testMode off, or it would only deliver to Resend's test addresses.
-export const resend: Resend = new Resend(components.resend, { testMode: false });
+// onEmailEvent: Resend's delivery events (posted to /resend/webhook in
+// convex/http.ts) reach convex/emailEvents.ts, which puts hard-bouncing and
+// complaining addresses on the do-not-send list (story 179). The component
+// stores these options with each send, so an event only reaches it once
+// this version has sent at least one email.
+export const resend: Resend = new Resend(components.resend, {
+  testMode: false,
+  onEmailEvent: internal.emailEvents.recordResendEvent,
+});
 
 // A local backend (`npx convex dev --local`) runs on this machine; its
 // CONVEX_CLOUD_URL points at localhost.
@@ -50,8 +58,11 @@ export const send = internalAction({
   },
   handler: async (ctx, { to, app, message, idempotencyKey }): Promise<string | null> => {
     const address = normalizeEmailAddress(to);
-    if (await ctx.runQuery(internal.emailSuppressions.isSuppressed, { email: address })) {
-      console.log(`Not sending ${message.template} to a suppressed address (${idempotencyKey}).`);
+    const suppressed = await ctx.runQuery(internal.emailSuppressions.suppressionReason, { email: address });
+    if (suppressed) {
+      console.log(
+        `Not sending ${message.template} (${idempotencyKey}): the address is on the do-not-send list because ${suppressionLogReason(suppressed)}.`,
+      );
       return null;
     }
 

@@ -1,6 +1,6 @@
 import { httpRouter } from "convex/server";
 import { httpAction } from "./_generated/server";
-import { internal } from "./_generated/api";
+import { components, internal } from "./_generated/api";
 import { auth } from "./auth";
 import { exchangeYahooCode, requireAppBaseUrl } from "./infinidraft/yahoo/client";
 import { processEnv } from "./lib/env";
@@ -160,6 +160,55 @@ http.route({
     if (event) {
       await ctx.runMutation(internal.clerkUsers.applyClerkUserEvent, { event });
     }
+    return new Response(null, { status: 200 });
+  }),
+});
+
+// Resend's delivery events (story 179): delivered, bounced and complained,
+// among others Resend may send. Unauthenticated by necessity like the routes
+// above; Resend signs its webhooks the Svix way, checked with
+// RESEND_WEBHOOK_SECRET (Convex env only, see EMAIL.md). This does what the
+// Resend component's own handleResendEventWebhook does (verify, then hand
+// the event to the component, which updates its copy of the email and calls
+// convex/emailEvents.ts's recordResendEvent), but through our Svix check so
+// a bad signature answers 400 instead of a 500 that Resend would retry.
+http.route({
+  path: "/resend/webhook",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const secret = processEnv?.RESEND_WEBHOOK_SECRET;
+    if (!secret) {
+      // Not set up on this deployment yet. A 5xx makes Resend retry later
+      // instead of dropping the event.
+      return new Response("Resend webhook isn't configured", { status: 503 });
+    }
+    const rawBody = await request.text();
+    try {
+      await verifySvixWebhook(
+        secret,
+        {
+          id: request.headers.get("svix-id"),
+          timestamp: request.headers.get("svix-timestamp"),
+          signature: request.headers.get("svix-signature"),
+        },
+        rawBody,
+      );
+    } catch (err) {
+      if (err instanceof SvixVerificationError) {
+        return new Response("Invalid signature", { status: 400 });
+      }
+      throw err;
+    }
+
+    let event: unknown;
+    try {
+      event = JSON.parse(rawBody);
+    } catch {
+      return new Response("Invalid JSON", { status: 400 });
+    }
+    // The component checks the event's shape itself and ignores anything
+    // it doesn't recognise or didn't send, so every signed event gets a 200.
+    await ctx.runMutation(components.resend.lib.handleEmailEvent, { event });
     return new Response(null, { status: 200 });
   }),
 });

@@ -16,6 +16,7 @@ import type * as defenseMatchups from "../defenseMatchups.js";
 import type * as draftType from "../draftType.js";
 import type * as draftValues from "../draftValues.js";
 import type * as email from "../email.js";
+import type * as emailEvents from "../emailEvents.js";
 import type * as emailSuppressions from "../emailSuppressions.js";
 import type * as espn_client from "../espn/client.js";
 import type * as espn_league from "../espn/league.js";
@@ -238,6 +239,7 @@ declare const fullApi: ApiFromModules<{
   draftType: typeof draftType;
   draftValues: typeof draftValues;
   email: typeof email;
+  emailEvents: typeof emailEvents;
   emailSuppressions: typeof emailSuppressions;
   "espn/client": typeof espn_client;
   "espn/league": typeof espn_league;
