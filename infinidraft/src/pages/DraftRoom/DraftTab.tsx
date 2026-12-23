@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { api } from "@infinidata/api";
 import type { Doc, Id } from "@infinidata/dataModel";
 import { PlayerDetailModal } from "../../components/PlayerDetailModal";
+import { DraftStartBanner } from "../../components/DraftStartBanner";
 import {
   filterRelevantPlayers,
   scoringConfigFromSeason,
@@ -297,6 +298,9 @@ export function DraftTab({ seasonId, teams }: DraftTabProps) {
           {actionError}
         </Text>
       )}
+      {!isStarted && (
+        <DraftStartBanner scheduledStartAt={settings?.draftScheduledStartAt} />
+      )}
       {!isStarted && settings?.sleeperDraftScheduledAt !== undefined && (
         <Text size="sm">
           Sleeper draft scheduled for{" "}
@@ -317,7 +321,9 @@ export function DraftTab({ seasonId, teams }: DraftTabProps) {
           })()}
         </Text>
       )}
-      {isStarted && nominationResults && (
+      {/* Before the start too: the first nomination starts the draft
+          (story 490). */}
+      {nominationResults && (
         <GlassRecommendedNominations
           results={nominationResults}
           ctx={cardContext}
