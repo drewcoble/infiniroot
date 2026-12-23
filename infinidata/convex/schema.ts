@@ -86,6 +86,17 @@ const keeperRulesValidator = v.object({
   ),
   maxKeepersPerTeam: v.optional(v.number()),
   maxConsecutiveYears: v.optional(v.number()),
+  // Dollar mode only (story 473's keeper rule builder): "each extra keeper
+  // costs more". Entry i is the multiplier for a team's (i+1)th keeper,
+  // REPLACING defaultFormula.multiplier for that keeper (Drew, Dec 23: they
+  // replace the base, they don't stack). Keepers past the list's end use
+  // the last entry. Absent or empty means every keeper uses the base
+  // multiplier. A team's keepers count in the order they were added. See
+  // src/lib/keeperCost.ts's formulaForKeeperNumber.
+  keeperOrderMultipliers: v.optional(v.array(v.number())),
+  // Dollar mode only: a cap on what any keeper costs, applied after the
+  // minimum. Absent means no cap.
+  maxCost: v.optional(v.number()),
   // Only meaningful when costMode is "round" (SNAKE_DRAFT.md §8) - two of a
   // team's keepers can independently compute to the SAME round (e.g. both
   // drafted round 7 last year, same roundsEarlier). Since a team only has
@@ -994,6 +1005,13 @@ export default defineSchema({
     dailyWaiversHour: v.optional(v.number()),
     useKeepers: v.optional(v.boolean()),
     keeperRules: v.optional(keeperRulesValidator),
+    // InfiniDraft's guided league setup (story 473): the step the
+    // commissioner last reached, so leaving and coming back resumes there,
+    // and when they finished it. A season with neither (every league from
+    // before setup existed) is treated as set up. See
+    // convex/infinidraft/draft/setup.ts.
+    draftSetupStep: v.optional(v.string()),
+    draftSetupCompletedAt: v.optional(v.number()),
     createdAt: v.number(),
   })
     .index("by_league_year", ["leagueId", "year"]),

@@ -23,7 +23,7 @@ export type DraftTypeFormat = "auction" | "snake" | "linear";
 // Mirrors convex/leagueType.ts's LeagueType - same hand-synced convention as
 // DraftTypeFormat above. Independent axis from draft type: a guillotine
 // league still picks auction/snake/linear.
-export type LeagueTypeFormat = "redraft" | "guillotine";
+export type LeagueTypeFormat = "redraft" | "guillotine" | "dynasty";
 
 // The canonical shape of one row from draftValues.getDraftValues - shared by
 // PlayersTable and the Draft Room instead of each declaring it inline.

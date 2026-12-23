@@ -78,19 +78,63 @@ export function roundFormulaForFpid(
 // suggestion. Returns null when there's nothing to suggest - no prior price
 // and no undraftedCost rule configured - so callers fall back to manual
 // entry instead of showing a made-up $0.
+//
+// maxCost (keeperRules.maxCost, story 473) caps the result after the
+// minimum, undrafted cost included.
 export function computeKeeperCost(
   formula: KeeperFormula,
   priorPrice: number | undefined,
+  maxCost?: number,
 ): number | null {
+  const capped = (cost: number) =>
+    maxCost !== undefined ? Math.min(cost, maxCost) : cost;
   if (priorPrice === undefined || priorPrice === 0) {
-    return formula.undraftedCost ?? null;
+    return formula.undraftedCost !== undefined
+      ? capped(formula.undraftedCost)
+      : null;
   }
   const raw = formula.multiplier * priorPrice + formula.flatAdd;
   const floored =
     formula.minimumCost !== undefined
       ? Math.max(raw, formula.minimumCost)
       : raw;
-  return Math.round(floored);
+  return Math.round(capped(floored));
+}
+
+// The multiplier for a team's Nth keeper (1-based) under "each extra
+// keeper costs more" (keeperRules.keeperOrderMultipliers, story 473): it
+// REPLACES the formula's own multiplier, it doesn't stack (Drew, Dec 23).
+// Keepers past the end of the list use its last entry. Undefined when the
+// league has no per-keeper rule or the keeper's number isn't known.
+export function keeperNumberMultiplier(
+  keeperRules: KeeperRules,
+  keeperNumber: number | undefined,
+): number | undefined {
+  const list = keeperRules.keeperOrderMultipliers;
+  if (!list || list.length === 0 || keeperNumber === undefined) return undefined;
+  return list[Math.min(Math.max(keeperNumber, 1), list.length) - 1];
+}
+
+// The dollar cost to suggest for keeping a player: their formula (tier or
+// default), with the per-keeper multiplier swapped in when the league has
+// one and the keeper's number on their team is known (their team's keepers
+// so far + 1 - a team's keepers count in the order they were added), and
+// the league's max cost applied. Null when there's nothing to base a
+// suggestion on (see computeKeeperCost).
+export function suggestKeeperCost(
+  keeperRules: KeeperRules,
+  fpid: number,
+  position: Position,
+  priorPrice: number | undefined,
+  keeperNumber?: number,
+): number | null {
+  const formula = formulaForFpid(keeperRules, fpid, position);
+  const multiplier = keeperNumberMultiplier(keeperRules, keeperNumber);
+  return computeKeeperCost(
+    multiplier !== undefined ? { ...formula, multiplier } : formula,
+    priorPrice,
+    keeperRules.maxCost,
+  );
 }
 
 // Round-formula counterpart to computeKeeperCost above: the suggested round

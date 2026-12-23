@@ -1,0 +1,224 @@
+import { convexTest } from "convex-test";
+import { describe, expect, it } from "vitest";
+import schema from "../../schema";
+import { modules } from "../../test.setup";
+import { api } from "../../_generated/api";
+import type { Id } from "../../_generated/dataModel";
+
+/**
+ * Story 473: the guided setup's own backend - the step to resume at, the
+ * League Type choice, and last season's rosters for the keepers step.
+ */
+
+const newTest = () => convexTest(schema, modules);
+
+const ROSTER = {
+  QB: 1,
+  RB: 1,
+  WR: 0,
+  TE: 0,
+  DST: 0,
+  K: 0,
+  FLEX: 0,
+  SUPERFLEX: 0,
+  BENCH: 0,
+};
+
+async function setup() {
+  const t = newTest();
+  const ids = await t.run(async (ctx) => {
+    const userId = await ctx.db.insert("users", {});
+    const leagueId = await ctx.db.insert("leagues", {
+      ownerId: userId,
+      name: "Setup league",
+      createdAt: 0,
+    });
+    const base = {
+      leagueId,
+      teamCount: 3,
+      salaryCap: 200,
+      scoring: "PPR" as const,
+      rosterSlots: ROSTER,
+      flexPositions: [],
+      superflexPositions: [],
+      createdAt: 0,
+    };
+    const previousSeasonId = await ctx.db.insert("seasons", {
+      ...base,
+      year: "2026",
+    });
+    const seasonId = await ctx.db.insert("seasons", {
+      ...base,
+      year: "2027",
+      useKeepers: false,
+    });
+    const previousDraftId = await ctx.db.insert("drafts", {
+      seasonId: previousSeasonId,
+      kind: "real",
+      name: "2026",
+      status: "complete",
+      createdAt: 0,
+    });
+    const draftId = await ctx.db.insert("drafts", {
+      seasonId,
+      kind: "real",
+      name: "2027",
+      status: "pre_draft",
+      createdAt: 0,
+    });
+    const team = (seasonId: Id<"seasons">, name: string, order: number, isSelf = false) =>
+      ctx.db.insert("seasonTeams", { seasonId, name, isSelf, order, createdAt: 0 });
+    // This season: you, "Tomb", "Moon River".
+    const current = [
+      await team(seasonId, "Champs", 0, true),
+      await team(seasonId, "Tomb", 1),
+      await team(seasonId, "Moon River", 2),
+    ];
+    // Last season: you under another name, "tomb " (same team, other
+    // spelling), and a renamed team that falls back to list order.
+    const previous = [
+      await team(previousSeasonId, "Last Year Champs", 0, true),
+      await team(previousSeasonId, "tomb ", 1),
+      await team(previousSeasonId, "Old Name", 2),
+    ];
+    let sequence = 0;
+    const pick = (teamId: Id<"seasonTeams">, fpid: number, price: number) =>
+      ctx.db.insert("draftPicks", {
+        draftId: previousDraftId,
+        sequence: ++sequence,
+        fpid,
+        position: "RB",
+        teamId,
+        price,
+        createdAt: 0,
+      });
+    await pick(previous[0]!, 1, 30);
+    await pick(previous[1]!, 2, 12);
+    await pick(previous[2]!, 3, 5);
+    return { userId, seasonId, draftId, current };
+  });
+  const owner = t.withIdentity({ subject: `${ids.userId}|session` });
+  return { t, owner, ...ids };
+}
+
+describe("setup progress", () => {
+  it("saves the step to resume at, and when setup was finished", async () => {
+    const s = await setup();
+    await s.owner.mutation(api.infinidraft.draft.setup.setDraftSetupStep, {
+      seasonId: s.seasonId,
+      step: "roster",
+    });
+    let season = await s.t.run(async (ctx) => ctx.db.get(s.seasonId));
+    expect(season?.draftSetupStep).toBe("roster");
+    expect(season?.draftSetupCompletedAt).toBeUndefined();
+
+    await s.owner.mutation(api.infinidraft.draft.setup.setDraftSetupStep, {
+      seasonId: s.seasonId,
+      step: "review",
+      completed: true,
+    });
+    season = await s.t.run(async (ctx) => ctx.db.get(s.seasonId));
+    expect(season?.draftSetupCompletedAt).toBeDefined();
+  });
+
+  it("is owner only", async () => {
+    const s = await setup();
+    const stranger = await s.t.run(async (ctx) => ctx.db.insert("users", {}));
+    await expect(
+      s.t
+        .withIdentity({ subject: `${stranger}|session` })
+        .mutation(api.infinidraft.draft.setup.setDraftSetupStep, {
+          seasonId: s.seasonId,
+          step: "roster",
+        }),
+    ).rejects.toThrow();
+  });
+});
+
+describe("league type", () => {
+  it("stores the four choices as league type plus the keepers switch", async () => {
+    const s = await setup();
+    const cases = [
+      ["keeper", "redraft", true],
+      ["dynasty", "dynasty", false],
+      ["guillotine", "guillotine", false],
+      ["redraft", "redraft", false],
+    ] as const;
+    for (const [kind, leagueType, useKeepers] of cases) {
+      await s.owner.mutation(api.infinidraft.draft.setup.setLeagueKind, {
+        seasonId: s.seasonId,
+        kind,
+      });
+      const season = await s.t.run(async (ctx) => ctx.db.get(s.seasonId));
+      expect(season?.leagueType).toBe(leagueType);
+      expect(season?.useKeepers).toBe(useKeepers);
+    }
+  });
+
+  it("is locked once the draft has started", async () => {
+    const s = await setup();
+    await s.t.run(async (ctx) => {
+      await ctx.db.patch(s.draftId, { startedAt: 1, status: "in_progress" });
+    });
+    await expect(
+      s.owner.mutation(api.infinidraft.draft.setup.setLeagueKind, {
+        seasonId: s.seasonId,
+        kind: "keeper",
+      }),
+    ).rejects.toThrow(/already started/);
+  });
+});
+
+describe("keeper candidates", () => {
+  it("matches last season's teams by your own team, then name, then order", async () => {
+    const s = await setup();
+    const result = await s.owner.query(
+      api.infinidraft.draft.setup.getKeeperCandidates,
+      { seasonId: s.seasonId },
+    );
+    expect(result.previousYear).toBe("2026");
+    const byTeam = new Map(
+      result.teams.map((team) => [team.teamId, team.candidates.map((c) => c.fpid)]),
+    );
+    expect(byTeam.get(s.current[0]!)).toEqual([1]);
+    expect(byTeam.get(s.current[1]!)).toEqual([2]);
+    expect(byTeam.get(s.current[2]!)).toEqual([3]);
+    const first = result.teams.find((team) => team.teamId === s.current[0])!;
+    expect(first.candidates[0]).toMatchObject({ priorPrice: 30, wasKeeper: false });
+  });
+
+  it("is empty for a league with no previous season", async () => {
+    const s = await setup();
+    const loneSeasonId = await s.t.run(async (ctx) => {
+      const leagueId = await ctx.db.insert("leagues", {
+        ownerId: s.userId,
+        name: "New league",
+        createdAt: 0,
+      });
+      const seasonId = await ctx.db.insert("seasons", {
+        leagueId,
+        year: "2027",
+        teamCount: 2,
+        salaryCap: 200,
+        scoring: "PPR",
+        rosterSlots: ROSTER,
+        flexPositions: [],
+        superflexPositions: [],
+        createdAt: 0,
+      });
+      await ctx.db.insert("drafts", {
+        seasonId,
+        kind: "real",
+        name: "Draft",
+        status: "pre_draft",
+        createdAt: 0,
+      });
+      return seasonId;
+    });
+    const result = await s.owner.query(
+      api.infinidraft.draft.setup.getKeeperCandidates,
+      { seasonId: loneSeasonId },
+    );
+    expect(result).toEqual({ previousYear: null, teams: [] });
+  });
+});

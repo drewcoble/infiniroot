@@ -56,6 +56,7 @@ export const LEAGUE_TYPE_OPTIONS: Array<{
   value: LeagueTypeFormat;
 }> = [
   { label: "Redraft", value: "redraft" },
+  { label: "Dynasty", value: "dynasty" },
   { label: "Guillotine", value: "guillotine" },
 ];
 

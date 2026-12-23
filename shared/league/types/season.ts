@@ -38,7 +38,7 @@ export interface LinkedSeason {
   // Absent means "redraft" (see convex/leagueType.ts's resolveLeagueType) -
   // "guillotine" swaps the dashboard's Standings tab for Elimination Watch
   // (see routes/league/$leagueId/index.tsx).
-  leagueType?: "redraft" | "guillotine";
+  leagueType?: "redraft" | "guillotine" | "dynasty";
 }
 
 // Mirrors convex/season/standings.ts's StandingsRow - already sorted by the

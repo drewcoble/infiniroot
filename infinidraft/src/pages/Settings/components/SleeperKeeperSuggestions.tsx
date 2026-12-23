@@ -19,10 +19,9 @@ import { POSITION_COLORS } from "@shared/positionColors";
 import { RookieBadge } from "@shared/RookieBadge";
 import { EditableNumberStepper } from "@shared/NumberStepper";
 import {
-  computeKeeperCost,
   computeKeeperCostRound,
-  formulaForFpid,
   keeperPairKey,
+  suggestKeeperCost,
   roundFormulaForFpid,
   type KeeperPriceHistoryEntry,
   type KeeperRules,
@@ -48,6 +47,8 @@ interface SleeperKeeperSuggestionsProps {
   // needing to track that locally (this component's own `suggestions` state
   // never changes; only the filter over it does, on every keepers update).
   existingKeeperKeys: Set<string>;
+  // Keepers per team so far, for "each extra keeper costs more".
+  keeperCountByTeam: Map<string, number>;
   rookieFpids: Set<number>;
   // A snake/linear league's keeper cost is a draft-slot round, not a
   // dollar price (SNAKE_DRAFT.md §8) - branches the suggested-cost formula
@@ -77,6 +78,7 @@ export function SleeperKeeperSuggestions({
   priceHistory,
   keeperRules,
   existingKeeperKeys,
+  keeperCountByTeam,
   rookieFpids,
   isSnakeOrLinear,
   onAddKeeper,
@@ -142,10 +144,12 @@ export function SleeperKeeperSuggestions({
                 )
               : null;
           } else {
-            const formula = formulaForFpid(keeperRules, s.fpid, player.position);
-            suggestedCost = computeKeeperCost(
-              formula,
+            suggestedCost = suggestKeeperCost(
+              keeperRules,
+              s.fpid,
+              player.position,
               priceHistory?.[s.fpid]?.price,
+              (keeperCountByTeam.get(s.teamId) ?? 0) + 1,
             );
           }
         }
@@ -156,6 +160,7 @@ export function SleeperKeeperSuggestions({
   }, [
     suggestions,
     existingKeeperKeys,
+    keeperCountByTeam,
     teamById,
     projectionByFpid,
     keeperRules,
