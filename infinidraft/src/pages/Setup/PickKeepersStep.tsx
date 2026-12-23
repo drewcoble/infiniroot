@@ -67,8 +67,9 @@ function KeeperCostInput({
   isAuction: boolean;
   max?: number | undefined;
   label: string;
-  // Resolves false when the save was refused, so the box goes back.
-  onSave: (value: number) => Promise<boolean>;
+  // Resolves to the value that was saved (a different round when they
+  // picked one), or null when it wasn't, so the box shows what's saved.
+  onSave: (value: number) => Promise<number | null>;
 }) {
   const [draft, setDraft] = useState<string | number>(value);
   useEffect(() => setDraft(value), [value]);
@@ -82,9 +83,7 @@ function KeeperCostInput({
     const clean = Math.min(Math.max(Math.round(n), min), max ?? Number.MAX_SAFE_INTEGER);
     setDraft(clean);
     if (clean !== value) {
-      void onSave(clean).then((saved) => {
-        if (!saved) setDraft(value);
-      });
+      void onSave(clean).then((saved) => setDraft(saved ?? value));
     }
   };
   return (
@@ -93,7 +92,9 @@ function KeeperCostInput({
       onChange={setDraft}
       onBlur={commit}
       onKeyDown={(event) => {
-        if (event.key === "Enter") commit();
+        // Saves through onBlur, so a question that takes focus can't save
+        // twice.
+        if (event.key === "Enter") event.currentTarget.blur();
       }}
       min={min}
       {...(max !== undefined ? { max } : {})}
@@ -302,13 +303,13 @@ export function PickKeepersStep({ league, header, onBack, onNext }: StepProps) {
 
   const formatCost = (cost: number) => (isAuction ? `$${cost}` : `Round ${cost}`);
 
-  const changeCost = async (row: CandidateRow, value: number): Promise<boolean> => {
-    if (!row.pickId || value === row.cost) return true;
+  const changeCost = async (row: CandidateRow, value: number): Promise<number | null> => {
+    if (!row.pickId || value === row.cost) return value;
     setError(null);
     try {
       if (isAuction) {
         await setKeeperPrice({ pickId: row.pickId, price: value });
-        return true;
+        return value;
       }
       const pickId = row.pickId;
       return await withRoundChoice((round) => setKeeperRound({ pickId, round }), value, {
@@ -318,7 +319,7 @@ export function PickKeepersStep({ league, header, onBack, onNext }: StepProps) {
       });
     } catch (err) {
       setError(getErrorMessage(err, "Couldn't change that keeper's cost."));
-      return false;
+      return null;
     }
   };
   const formatGain = (gain: number | null) => {

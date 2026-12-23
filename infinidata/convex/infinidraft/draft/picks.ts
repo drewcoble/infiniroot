@@ -27,9 +27,10 @@ import {
   countForfeitedByRound,
   countRealSlotsThroughRound,
   filledPositions,
-  forfeitedPositions,
-  forfeitedRoundsForTeam,
-  resolveRoundConflict,
+  loadSlotOverrides,
+  slotKey,
+  teamPickCountInRound,
+  teamPositionsInRound,
 } from "./pickSlots";
 
 export const listDraftPicks = query({
@@ -452,139 +453,132 @@ function clampKeeperRound(round: number, season: Doc<"seasons">): number {
   return Math.min(Math.max(Math.round(round), 1), maxRound);
 }
 
+// Where a team's snake/linear keepers can go. A team may keep as many
+// players in a round as it has picks there (Drew, Dec 23): two when it
+// traded for another team's pick, none when it traded or forfeited its own.
 // Story 473: keepers can be set before the draft order is (a platform
 // league often only shares it when its lobby opens). With no order a
-// keeper takes its round only; its pick within the round is filled in when
-// the order is set (draftOrder.ts's reconcileKeeperSlots). Without an order
-// only this team's own keepers and its own forfeited slots can collide, so
-// the round conflict is resolved among those, walking the league's
-// configured direction like resolveRoundConflict.
-async function teamTakenRoundsWithoutOrder(
-  ctx: MutationCtx,
-  draftId: Doc<"drafts">["_id"],
-  teamId: Doc<"seasonTeams">["_id"],
-  excludePickId?: Doc<"draftPicks">["_id"],
-): Promise<Set<number>> {
-  const picks = await ctx.db
-    .query("draftPicks")
-    .withIndex("by_draft_sequence", (q) => q.eq("draftId", draftId))
-    .collect();
-  const taken = new Set(
-    picks
-      .filter((p) => p._id !== excludePickId && p.teamId === teamId && p.round !== undefined)
-      .map((p) => p.round!),
-  );
-  for (const r of await forfeitedRoundsForTeam(ctx, draftId, teamId)) taken.add(r);
-  return taken;
+// keeper takes its round only and its pick within the round is filled in
+// when the order is set (draftOrder.ts's reconcileKeeperSlots); with one it
+// takes the first of the team's picks in that round that's still open.
+interface KeeperSlots {
+  // Null when every pick the team has in `round` is used. position is the
+  // pick within the round, undefined while there's no order.
+  openIn(round: number): { position: number | undefined } | null;
+  maxRound: number;
 }
 
-async function keeperRoundWithoutOrder(
+async function loadKeeperSlots(
   ctx: MutationCtx,
   season: Doc<"seasons">,
-  draftId: Doc<"drafts">["_id"],
+  draft: Doc<"drafts">,
+  draftType: "linear" | "snake",
   teamId: Doc<"seasonTeams">["_id"],
-  requestedRound: number,
   excludePickId?: Doc<"draftPicks">["_id"],
-): Promise<number> {
-  requestedRound = clampKeeperRound(requestedRound, season);
-  const taken = await teamTakenRoundsWithoutOrder(ctx, draftId, teamId, excludePickId);
-  const maxRound = expandRosterSlots(season.rosterSlots).length;
+): Promise<KeeperSlots> {
+  const picks = (
+    await ctx.db
+      .query("draftPicks")
+      .withIndex("by_draft_sequence", (q) => q.eq("draftId", draft._id))
+      .collect()
+  ).filter((p) => p._id !== excludePickId);
+  const overrides = await loadSlotOverrides(ctx, draft._id);
+  const maxRound = Math.max(expandRosterSlots(season.rosterSlots).length, 1);
+  const order = draft.draftOrder ?? [];
+  if (order.length === 0) {
+    return {
+      maxRound,
+      openIn: (round) => {
+        const used = picks.filter((p) => p.teamId === teamId && p.round === round).length;
+        return used < teamPickCountInRound(overrides, round, teamId)
+          ? { position: undefined }
+          : null;
+      },
+    };
+  }
+  const reversalRounds = draft.reversalRounds ?? [];
+  const filled = filledPositions(picks);
+  return {
+    maxRound,
+    openIn: (round) => {
+      const position = teamPositionsInRound(
+        order,
+        draftType,
+        reversalRounds,
+        overrides,
+        round,
+        teamId,
+      ).find((pos) => !filled.has(slotKey(round, pos)));
+      return position === undefined ? null : { position };
+    },
+  };
+}
+
+// For a round worked out from a rule (not hand-picked): the requested
+// round if the team has an open pick there, otherwise the nearest one in
+// the league's configured direction.
+function walkKeeperRound(
+  slots: KeeperSlots,
+  season: Doc<"seasons">,
+  requestedRound: number,
+): { round: number; position: number | undefined } {
+  const start = clampKeeperRound(requestedRound, season);
   const step = (season.keeperRules?.roundConflictResolution ?? "earlier") === "earlier" ? -1 : 1;
-  for (let r = requestedRound; r >= 1 && r <= maxRound; r += step) {
-    if (!taken.has(r)) return r;
+  for (let r = start; r >= 1 && r <= slots.maxRound; r += step) {
+    const open = slots.openIn(r);
+    if (open) return { round: r, position: open.position };
   }
   throw new Error(
     "This team has no open round near the requested one - remove or move another keeper first.",
   );
 }
 
-// Drew (Dec 23): when a keeper lands in a round its team already has, ask
-// instead of moving it quietly - a round earlier, a round later, or cancel.
-// This finds the nearest open round on each side for that choice. With an
-// order it checks the team's real slot in each round (traded and forfeited
-// picks count as taken); without one, the team's own keepers and forfeits.
-async function keeperRoundChoices(
-  ctx: MutationCtx,
+// Drew (Dec 23): when every pick a team has in a round is already used,
+// ask instead of moving the keeper quietly - a round earlier, a round
+// later, or cancel. The client turns this error into that question (see
+// infinidraft/src/components/KeeperRoundConflict.tsx), using the nearest
+// open round on each side.
+function assertKeeperRoundOpen(
+  slots: KeeperSlots,
   season: Doc<"seasons">,
-  draft: Doc<"drafts">,
-  draftType: "linear" | "snake",
-  teamId: Doc<"seasonTeams">["_id"],
   requestedRound: number,
-  excludePickId?: Doc<"draftPicks">["_id"],
-): Promise<{ round: number; open: boolean; earlier: number | null; later: number | null }> {
+): void {
   const round = clampKeeperRound(requestedRound, season);
-  const maxRound = expandRosterSlots(season.rosterSlots).length;
-  let isOpen: (r: number) => boolean;
-  if (!draft.draftOrder || draft.draftOrder.length === 0) {
-    const taken = await teamTakenRoundsWithoutOrder(ctx, draft._id, teamId, excludePickId);
-    isOpen = (r) => !taken.has(r);
-  } else {
-    const order = draft.draftOrder;
-    const reversalRounds = draft.reversalRounds ?? [];
-    const allPicks = await ctx.db
-      .query("draftPicks")
-      .withIndex("by_draft_sequence", (q) => q.eq("draftId", draft._id))
-      .collect();
-    const filled = filledPositions(allPicks.filter((p) => p._id !== excludePickId));
-    const forfeited = await forfeitedPositions(ctx, draft._id, order, draftType, reversalRounds);
-    isOpen = (r) =>
-      resolveRoundConflict(
-        r,
-        "earlier",
-        maxRound,
-        teamId,
-        order,
-        draftType,
-        reversalRounds,
-        filled,
-        forfeited,
-      )?.round === r;
-  }
+  if (slots.openIn(round)) return;
   let earlier: number | null = null;
   for (let r = round - 1; r >= 1; r--) {
-    if (isOpen(r)) {
+    if (slots.openIn(r)) {
       earlier = r;
       break;
     }
   }
   let later: number | null = null;
-  for (let r = round + 1; r <= maxRound; r++) {
-    if (isOpen(r)) {
+  for (let r = round + 1; r <= slots.maxRound; r++) {
+    if (slots.openIn(r)) {
       later = r;
       break;
     }
   }
-  return { round, open: isOpen(round), earlier, later };
-}
-
-// The error the client turns into that question (see
-// infinidraft/src/components/KeeperRoundConflict.tsx).
-async function assertKeeperRoundOpen(
-  ctx: MutationCtx,
-  season: Doc<"seasons">,
-  draft: Doc<"drafts">,
-  draftType: "linear" | "snake",
-  teamId: Doc<"seasonTeams">["_id"],
-  requestedRound: number,
-  excludePickId?: Doc<"draftPicks">["_id"],
-): Promise<void> {
-  const choices = await keeperRoundChoices(
-    ctx,
-    season,
-    draft,
-    draftType,
-    teamId,
-    requestedRound,
-    excludePickId,
-  );
-  if (choices.open) return;
   throw new ConvexError({
     code: "keeperRoundTaken",
-    message: `This team already has a keeper in round ${choices.round}, or doesn't hold that pick.`,
-    round: choices.round,
-    earlier: choices.earlier,
-    later: choices.later,
+    message: `This team has no open pick left in round ${round}.`,
+    round,
+    earlier,
+    later,
   });
+}
+
+async function keeperOverallPick(
+  ctx: MutationCtx,
+  draft: Doc<"drafts">,
+  round: number,
+  position: number,
+): Promise<number> {
+  const forfeitedByRound = await countForfeitedByRound(ctx, draft._id);
+  return (
+    countRealSlotsThroughRound(round - 1, draft.draftOrder?.length ?? 0, forfeitedByRound) +
+    position
+  );
 }
 
 export const addKeeper = mutation({
@@ -674,65 +668,18 @@ export const addKeeper = mutation({
       }
     }
 
-    if (
-      draftType !== "auction" &&
-      args.askOnRoundConflict &&
-      (!draft.draftOrder?.length || draft.draftOrder.includes(args.teamId))
-    ) {
-      await assertKeeperRoundOpen(ctx, season, draft, draftType, args.teamId, args.round!);
-    }
-
-    if (draftType !== "auction" && (!draft.draftOrder || draft.draftOrder.length === 0)) {
-      round = await keeperRoundWithoutOrder(ctx, season, draft._id, args.teamId, args.round!);
-    } else if (draftType !== "auction" && draft.draftOrder) {
-      if (args.round === undefined) {
-        throw new Error("A round is required for this keeper.");
-      }
-      if (!draft.draftOrder.includes(args.teamId)) {
+    if (draftType !== "auction") {
+      if (draft.draftOrder?.length && !draft.draftOrder.includes(args.teamId)) {
         throw new Error("Team not found in the draft order.");
       }
-      const reversalRounds = draft.reversalRounds ?? [];
-      const allPicks = await ctx.db
-        .query("draftPicks")
-        .withIndex("by_draft_sequence", (q) => q.eq("draftId", draft._id))
-        .collect();
-      const forfeited = await forfeitedPositions(
-        ctx,
-        draft._id,
-        draft.draftOrder,
-        draftType,
-        reversalRounds,
-      );
-      // Another keeper on this same team may already occupy args.round
-      // (two players can independently compute to the same round -
-      // SNAKE_DRAFT.md §8) - resolveRoundConflict walks toward the
-      // configured direction to find this team's nearest actually-open
-      // round instead of just rejecting the request.
-      const resolved = resolveRoundConflict(
-        clampKeeperRound(args.round, season),
-        season.keeperRules?.roundConflictResolution ?? "earlier",
-        expandRosterSlots(season.rosterSlots).length,
-        args.teamId,
-        draft.draftOrder,
-        draftType,
-        reversalRounds,
-        filledPositions(allPicks),
-        forfeited,
-      );
-      if (resolved === null) {
-        throw new Error(
-          "This team has no open round near the requested one - remove or move another keeper first.",
-        );
+      const slots = await loadKeeperSlots(ctx, season, draft, draftType, args.teamId);
+      if (args.askOnRoundConflict) assertKeeperRoundOpen(slots, season, args.round!);
+      const placed = walkKeeperRound(slots, season, args.round!);
+      round = placed.round;
+      pickInRound = placed.position;
+      if (pickInRound !== undefined) {
+        overallPick = await keeperOverallPick(ctx, draft, round, pickInRound);
       }
-      round = resolved.round;
-      pickInRound = resolved.position;
-      const forfeitedByRound = await countForfeitedByRound(ctx, draft._id);
-      overallPick =
-        countRealSlotsThroughRound(
-          round - 1,
-          draft.draftOrder.length,
-          forfeitedByRound,
-        ) + pickInRound;
     }
 
     const pickId = await ctx.db.insert("draftPicks", {
@@ -886,55 +833,17 @@ export const setKeeperRound = mutation({
     if (draft.draftOrder?.length && !draft.draftOrder.includes(pick.teamId)) {
       throw new Error("Team not found in the draft order.");
     }
-    // A hand-picked round doesn't move: if the team already has it, the
-    // client asks whether to go a round earlier or later instead.
-    await assertKeeperRoundOpen(ctx, season, draft, draftType, pick.teamId, args.round, pick._id);
-    const requested = clampKeeperRound(args.round, season);
-    if (!draft.draftOrder || draft.draftOrder.length === 0) {
-      await ctx.db.patch(args.pickId, {
-        round: requested,
-        pickInRound: undefined,
-        overallPick: undefined,
-      });
-      return null;
-    }
-    const reversalRounds = draft.reversalRounds ?? [];
-    const otherPicks = await ctx.db
-      .query("draftPicks")
-      .withIndex("by_draft_sequence", (q) => q.eq("draftId", draft._id))
-      .collect();
-    const forfeited = await forfeitedPositions(
-      ctx,
-      draft._id,
-      draft.draftOrder,
-      draftType,
-      reversalRounds,
-    );
-    const resolved = resolveRoundConflict(
-      requested,
-      season.keeperRules?.roundConflictResolution ?? "earlier",
-      expandRosterSlots(season.rosterSlots).length,
-      pick.teamId,
-      draft.draftOrder,
-      draftType,
-      reversalRounds,
-      filledPositions(otherPicks.filter((p) => p._id !== pick._id)),
-      forfeited,
-    );
-    if (resolved === null || resolved.round !== requested) {
-      throw new Error(`Round ${requested} isn't open for this team.`);
-    }
-    const forfeitedByRound = await countForfeitedByRound(ctx, draft._id);
-    const overallPick =
-      countRealSlotsThroughRound(
-        resolved.round - 1,
-        draft.draftOrder.length,
-        forfeitedByRound,
-      ) + resolved.position;
+    // A hand-picked round doesn't move: if the team has no open pick
+    // there, the client asks whether to go a round earlier or later.
+    const slots = await loadKeeperSlots(ctx, season, draft, draftType, pick.teamId, pick._id);
+    assertKeeperRoundOpen(slots, season, args.round);
+    const round = clampKeeperRound(args.round, season);
+    const position = slots.openIn(round)!.position;
     await ctx.db.patch(args.pickId, {
-      round: resolved.round,
-      pickInRound: resolved.position,
-      overallPick,
+      round,
+      pickInRound: position,
+      overallPick:
+        position === undefined ? undefined : await keeperOverallPick(ctx, draft, round, position),
     });
     return null;
   },
@@ -1012,72 +921,20 @@ export const setKeeperTeam = mutation({
       pick.round !== undefined && args.round !== undefined
         ? clampKeeperRound(args.round, season)
         : pick.round;
-    if (
-      targetRound !== undefined &&
-      draftType !== "auction" &&
-      args.askOnRoundConflict &&
-      (!draft.draftOrder?.length || draft.draftOrder.includes(args.teamId))
-    ) {
-      await assertKeeperRoundOpen(ctx, season, draft, draftType, args.teamId, targetRound, pick._id);
-    }
-    if (
-      targetRound !== undefined &&
-      draftType !== "auction" &&
-      (!draft.draftOrder || draft.draftOrder.length === 0)
-    ) {
-      // No order yet: resolve against the new team's own keepers and
-      // forfeits; the slot fills in when the order is set.
-      roundPatch = {
-        round: await keeperRoundWithoutOrder(
-          ctx,
-          season,
-          draft._id,
-          args.teamId,
-          targetRound,
-          pick._id,
-        ),
-        pickInRound: undefined,
-        overallPick: undefined,
-      };
-    } else if (targetRound !== undefined && draft.draftOrder && draftType !== "auction") {
-      if (!draft.draftOrder.includes(args.teamId)) {
+    if (targetRound !== undefined && draftType !== "auction") {
+      if (draft.draftOrder?.length && !draft.draftOrder.includes(args.teamId)) {
         throw new Error("Team not found in the draft order.");
       }
-      const reversalRounds = draft.reversalRounds ?? [];
-      const forfeited = await forfeitedPositions(
-        ctx,
-        draft._id,
-        draft.draftOrder,
-        draftType,
-        reversalRounds,
-      );
-      const resolved = resolveRoundConflict(
-        targetRound,
-        season.keeperRules?.roundConflictResolution ?? "earlier",
-        expandRosterSlots(season.rosterSlots).length,
-        args.teamId,
-        draft.draftOrder,
-        draftType,
-        reversalRounds,
-        filledPositions(teamPicks.filter((p) => p._id !== pick._id)),
-        forfeited,
-      );
-      if (resolved === null) {
-        throw new Error(
-          "This team has no open round near this keeper's round - remove or move another keeper first.",
-        );
-      }
-      const forfeitedByRound = await countForfeitedByRound(ctx, draft._id);
-      const overallPick =
-        countRealSlotsThroughRound(
-          resolved.round - 1,
-          draft.draftOrder.length,
-          forfeitedByRound,
-        ) + resolved.position;
+      const slots = await loadKeeperSlots(ctx, season, draft, draftType, args.teamId, pick._id);
+      if (args.askOnRoundConflict) assertKeeperRoundOpen(slots, season, targetRound);
+      const placed = walkKeeperRound(slots, season, targetRound);
       roundPatch = {
-        round: resolved.round,
-        pickInRound: resolved.position,
-        overallPick,
+        round: placed.round,
+        pickInRound: placed.position,
+        overallPick:
+          placed.position === undefined
+            ? undefined
+            : await keeperOverallPick(ctx, draft, placed.round, placed.position),
       };
     }
 

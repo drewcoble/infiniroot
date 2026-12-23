@@ -5,8 +5,10 @@ import { Button, Group, Modal, Stack, Text } from "@mantine/core";
 // Drew (Dec 23): when a snake/linear keeper lands in a round its team
 // already has (another keeper, or a pick that was traded or forfeited), ask
 // whether it goes a round earlier, a round later, or not at all, instead of
-// moving it quietly. The server refuses with the nearest open round on each
-// side (picks.ts's assertKeeperRoundOpen); this asks and tries again.
+// moving it quietly. A team can keep one player per pick it holds in a
+// round, so this only comes up once all of them are used. The server
+// refuses with the nearest open round on each side (picks.ts's
+// assertKeeperRoundOpen); this asks and tries again.
 
 export interface KeeperRoundTaken {
   round: number;
@@ -47,7 +49,13 @@ export function useKeeperRoundConflict(preferred: "earlier" | "later" = "earlier
 
   const choose = useCallback(
     (taken: KeeperRoundTaken, details: KeeperRoundAskDetails) =>
-      new Promise<number | null>((resolve) => setAsk({ ...details, taken, resolve })),
+      new Promise<number | null>((resolve) =>
+        setAsk((previous) => {
+          // Only one question at a time: an older one counts as cancelled.
+          previous?.resolve(null);
+          return { ...details, taken, resolve };
+        }),
+      ),
     [],
   );
 
@@ -57,24 +65,24 @@ export function useKeeperRoundConflict(preferred: "earlier" | "later" = "earlier
   };
 
   // Runs attempt(round). If that round is taken, asks which round to use
-  // and runs it again with that one. Resolves false when they cancel; any
-  // other error is thrown to the caller as usual.
+  // and runs it again with that one. Resolves to the round that was saved,
+  // or null when they cancel; any other error is thrown to the caller.
   const withRoundChoice = useCallback(
     async (
       attempt: (round: number) => Promise<unknown>,
       round: number,
       details: KeeperRoundAskDetails,
-    ): Promise<boolean> => {
+    ): Promise<number | null> => {
       try {
         await attempt(round);
-        return true;
+        return round;
       } catch (err) {
         const taken = keeperRoundTakenFrom(err);
         if (!taken) throw err;
         const chosen = await choose(taken, details);
-        if (chosen === null) return false;
+        if (chosen === null) return null;
         await attempt(chosen);
-        return true;
+        return chosen;
       }
     },
     [choose],
@@ -102,8 +110,7 @@ export function useKeeperRoundConflict(preferred: "earlier" | "later" = "earlier
       {ask && (
         <Stack gap="md">
           <Text size="sm">
-            {ask.teamName ?? "This team"} already has a keeper in round {ask.taken.round}, or
-            doesn&apos;t hold that pick.{" "}
+            {ask.teamName ?? "This team"} has no open pick left in round {ask.taken.round}.{" "}
             {options.length > 0
               ? `Where should ${ask.playerName} go?`
               : `There's no open round for ${ask.playerName}. Remove or move another keeper first.`}
@@ -127,5 +134,5 @@ export function useKeeperRoundConflict(preferred: "earlier" | "later" = "earlier
     </Modal>
   );
 
-  return { withRoundChoice, modal };
+  return { withRoundChoice, modal, asking: ask !== null };
 }

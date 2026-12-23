@@ -65,7 +65,11 @@ export function KeepersTab({ seasonId }: KeepersTabProps) {
   const setKeeperRoundMutation = useMutation(api.infinidraft.draft.picks.setKeeperRound);
   const setKeeperTeamMutation = useMutation(api.infinidraft.draft.picks.setKeeperTeam);
   // A round the team already has asks: a round earlier, later, or cancel.
-  const { withRoundChoice, modal: roundConflictModal } = useKeeperRoundConflict(
+  const {
+    withRoundChoice,
+    modal: roundConflictModal,
+    asking: askingRound,
+  } = useKeeperRoundConflict(
     settings?.keeperRules?.roundConflictResolution ?? "earlier",
   );
   const teamNameOf = (teamId: Id<"seasonTeams">) =>
@@ -263,7 +267,7 @@ export function KeepersTab({ seasonId }: KeepersTabProps) {
           cost,
           { playerName: playerNameOf(fpid), teamName: teamNameOf(teamId), action: "add" },
         );
-        if (!added) return;
+        if (added === null) return;
       } else {
         await addKeeper({
           seasonId,
@@ -520,6 +524,7 @@ export function KeepersTab({ seasonId }: KeepersTabProps) {
           settings.keeperRules?.maxConsecutiveYears !== undefined
         }
         onClose={() => setEditingPickId(null)}
+        closeOnEscape={!askingRound}
         onSetPrice={handleSetPrice}
         onSetRound={handleSetRound}
         onSetTeam={handleSetTeam}

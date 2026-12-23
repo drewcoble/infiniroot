@@ -14,6 +14,7 @@ import {
 import { resolveTeamPositionInRound } from "./pickOrder";
 import { resolveDraftType } from "../../draftType";
 import { expandRosterSlots } from "../../lib/rosterSlots";
+import { reconcileKeeperSlots } from "./draftOrder";
 
 // Traded/forfeited draft-slot ownership (SNAKE_DRAFT.md §9) - see
 // schema.ts's draftPickSlots comment for the full data-model reasoning.
@@ -77,6 +78,43 @@ export function slotOwner(
   if (!originalTeamId) return null;
   const key = `${round}:${originalTeamId}`;
   return overrides.has(key) ? overrides.get(key)! : originalTeamId;
+}
+
+// The positions a team picks at in `round` after trades and forfeits, in
+// pick order - more than one when it traded for another team's pick there,
+// none when it traded or forfeited its own.
+export function teamPositionsInRound(
+  draftOrder: readonly Id<"seasonTeams">[],
+  mode: "linear" | "snake",
+  reversalRounds: readonly number[],
+  overrides: ReadonlyMap<string, Id<"seasonTeams"> | null>,
+  round: number,
+  teamId: Id<"seasonTeams">,
+): number[] {
+  const positions: number[] = [];
+  for (let position = 1; position <= draftOrder.length; position++) {
+    if (slotOwner(draftOrder, mode, reversalRounds, overrides, round, position) === teamId) {
+      positions.push(position);
+    }
+  }
+  return positions;
+}
+
+// The same count without a draft order (story 473 keepers set before it):
+// the team's own pick unless traded or forfeited, plus any picks in that
+// round traded to it from other teams.
+export function teamPickCountInRound(
+  overrides: ReadonlyMap<string, Id<"seasonTeams"> | null>,
+  round: number,
+  teamId: Id<"seasonTeams">,
+): number {
+  const ownKey = `${round}:${teamId}`;
+  let count = !overrides.has(ownKey) || overrides.get(ownKey) === teamId ? 1 : 0;
+  for (const [key, owner] of overrides) {
+    if (owner !== teamId || key === ownKey) continue;
+    if (key.startsWith(`${round}:`)) count += 1;
+  }
+  return count;
 }
 
 // How many of this round's teamCount slots are forfeited - the only thing
@@ -489,7 +527,7 @@ export const tradePickSlot = mutation({
     note: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { draft } = await requireDraftNotStarted(ctx, args.seasonId);
+    const { season, draft } = await requireDraftNotStarted(ctx, args.seasonId);
     if (!draft.draftOrder?.includes(args.originalTeamId)) {
       throw new Error("That team isn't part of this draft's order.");
     }
@@ -500,6 +538,10 @@ export const tradePickSlot = mutation({
       currentTeamId: args.newTeamId,
       ...(args.note !== undefined ? { note: args.note } : {}),
     });
+    // Keepers sit on their team's picks: follow the pick that moved.
+    if (draft.draftOrder?.length) {
+      await reconcileKeeperSlots(ctx, season, draft, draft.draftOrder, draft.reversalRounds ?? []);
+    }
     return null;
   },
 });
@@ -513,7 +555,7 @@ export const forfeitPickSlot = mutation({
     note: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { draft } = await requireDraftNotStarted(ctx, args.seasonId);
+    const { season, draft } = await requireDraftNotStarted(ctx, args.seasonId);
     if (!draft.draftOrder?.includes(args.originalTeamId)) {
       throw new Error("That team isn't part of this draft's order.");
     }
@@ -521,6 +563,10 @@ export const forfeitPickSlot = mutation({
       currentTeamId: null,
       ...(args.note !== undefined ? { note: args.note } : {}),
     });
+    // Keepers sit on their team's picks: follow the pick that moved.
+    if (draft.draftOrder?.length) {
+      await reconcileKeeperSlots(ctx, season, draft, draft.draftOrder, draft.reversalRounds ?? []);
+    }
     return null;
   },
 });
@@ -535,7 +581,7 @@ export const restorePickSlot = mutation({
     originalTeamId: v.id("seasonTeams"),
   },
   handler: async (ctx, args) => {
-    const { draft } = await requireDraftNotStarted(ctx, args.seasonId);
+    const { season, draft } = await requireDraftNotStarted(ctx, args.seasonId);
     const existing = await ctx.db
       .query("draftPickSlots")
       .withIndex("by_draft_round", (q) =>
@@ -545,6 +591,10 @@ export const restorePickSlot = mutation({
       .first();
     if (existing) {
       await ctx.db.delete(existing._id);
+    }
+    // Keepers sit on their team's picks: follow the pick that moved.
+    if (draft.draftOrder?.length) {
+      await reconcileKeeperSlots(ctx, season, draft, draft.draftOrder, draft.reversalRounds ?? []);
     }
     return null;
   },

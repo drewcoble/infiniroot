@@ -7,7 +7,12 @@ import {
   requireRealDraft,
 } from "../../lib/access";
 import { resolveTeamPositionInRound } from "./pickOrder";
-import { countForfeitedByRound, countRealSlotsThroughRound } from "./pickSlots";
+import {
+  countForfeitedByRound,
+  countRealSlotsThroughRound,
+  loadSlotOverrides,
+  teamPositionsInRound,
+} from "./pickSlots";
 import { resolveDraftType } from "../../draftType";
 import { restartDraftClock } from "./pickClock";
 
@@ -92,19 +97,12 @@ export const setReversalRounds = mutation({
 });
 
 // Recomputes pickInRound/overallPick for every existing round-based keeper
-// after draftOrder or reversalRounds changes. A keeper's `round` is chosen
-// by the cost formula (addKeeper's resolveRoundConflict) and never depends
-// on team order, but pickInRound (this team's position *within* that
-// round) and overallPick (a denormalization of it) both come from
-// resolveTeamPositionInRound(draftOrder, ...) at the moment the keeper was
-// set - so left untouched, they'd silently point at the wrong slot (and
-// potentially the wrong team's column on the board) the instant the order
-// changes under them. Safe to recompute pickInRound alone without rerunning
-// resolveRoundConflict: for a fixed round, resolveTeamPositionInRound is a
-// bijection between teams and positions, so reordering can never create a
-// *new* same-round collision between two teams - only a same-team,
-// same-round collision could do that, and that's determined by `round`
-// itself, which this leaves untouched.
+// after draftOrder, reversalRounds or pick ownership (trades, forfeits)
+// changes. A keeper's `round` is chosen by the cost formula or by hand and
+// never depends on team order, but pickInRound (which of its team's picks
+// in that round it uses) and overallPick (a denormalization of it) do, so
+// left untouched they'd point at the wrong slot the instant the order
+// changes under them. `round` itself is left as it is.
 export async function reconcileKeeperSlots(
   ctx: MutationCtx,
   season: Doc<"seasons">,
@@ -125,22 +123,55 @@ export async function reconcileKeeperSlots(
   if (roundBasedKeepers.length === 0) return;
 
   const forfeitedByRound = await countForfeitedByRound(ctx, draft._id);
+  const overrides = await loadSlotOverrides(ctx, draft._id);
   const teamCount = draftOrder.length;
-  for (const pick of roundBasedKeepers) {
-    const round = pick.round!;
-    const position = resolveTeamPositionInRound(
+  // A team may hold more than one pick in a round (a traded pick), so its
+  // keepers in that round share out its picks there, earliest-added first.
+  // A keeper already on one of those picks keeps it.
+  const groups = new Map<string, typeof roundBasedKeepers>();
+  for (const pick of [...roundBasedKeepers].sort((a, b) => a.sequence - b.sequence)) {
+    const key = `${pick.teamId}:${pick.round}`;
+    groups.set(key, [...(groups.get(key) ?? []), pick]);
+  }
+  for (const group of groups.values()) {
+    const { teamId } = group[0]!;
+    const round = group[0]!.round!;
+    const owned = teamPositionsInRound(
       draftOrder,
       draftType,
       reversalRounds,
+      overrides,
       round,
-      pick.teamId,
+      teamId,
     );
-    if (position === null) continue;
-    const overallPick =
-      countRealSlotsThroughRound(round - 1, teamCount, forfeitedByRound) +
-      position;
-    if (pick.pickInRound !== position || pick.overallPick !== overallPick) {
-      await ctx.db.patch(pick._id, { pickInRound: position, overallPick });
+    const taken = new Set<number>();
+    const assigned = new Map<string, number>();
+    for (const pick of group) {
+      const current = pick.pickInRound;
+      if (current !== undefined && owned.includes(current) && !taken.has(current)) {
+        taken.add(current);
+        assigned.set(pick._id, current);
+      }
+    }
+    for (const pick of group) {
+      if (assigned.has(pick._id)) continue;
+      // No pick of its own left (a trade since it was kept): its team's
+      // usual spot in the round, as before trades were counted here.
+      const position =
+        owned.find((pos) => !taken.has(pos)) ??
+        resolveTeamPositionInRound(draftOrder, draftType, reversalRounds, round, teamId);
+      if (position === null) continue;
+      taken.add(position);
+      assigned.set(pick._id, position);
+    }
+    for (const pick of group) {
+      const position = assigned.get(pick._id);
+      if (position === undefined) continue;
+      const overallPick =
+        countRealSlotsThroughRound(round - 1, teamCount, forfeitedByRound) + position;
+      if (pick.pickInRound !== position || pick.overallPick !== overallPick) {
+        await ctx.db.patch(pick._id, { pickInRound: position, overallPick });
+      }
     }
   }
 }

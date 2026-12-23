@@ -521,6 +521,51 @@ describe("snake keepers before the draft order: moves, forfeits, late order", ()
     });
   });
 
+  it("lets a team keep one player per pick it holds in a round", async () => {
+    const s = await snakeSetup();
+    const [t0, t1] = [s.current[0]!, s.current[1]!];
+    await s.owner.mutation(api.infinidraft.draft.draftOrder.setDraftOrder, {
+      seasonId: s.seasonId,
+      teamIds: s.current,
+    });
+    await s.owner.mutation(api.infinidraft.draft.pickSlots.tradePickSlot, {
+      seasonId: s.seasonId,
+      round: 3,
+      originalTeamId: t0,
+      newTeamId: t1,
+    });
+    const keep = (fpid: number) =>
+      s.owner.mutation(api.infinidraft.draft.picks.addKeeper, {
+        seasonId: s.seasonId,
+        teamId: t1,
+        fpid,
+        round: 3,
+        askOnRoundConflict: true,
+      });
+    const a = await keep(10);
+    const b = await keep(11);
+    const positions = async () =>
+      (await s.t.run((ctx) => Promise.all([ctx.db.get(a), ctx.db.get(b)]))).map((p) => [
+        p?.round,
+        p?.pickInRound,
+      ]);
+    // Round 3 runs forward: team 1's traded-in pick is 1st, its own is 2nd.
+    expect(await positions()).toEqual([
+      [3, 1],
+      [3, 2],
+    ]);
+    // Both picks are used now, so a third asks.
+    await expect(keep(12)).rejects.toThrow(/no open pick left in round 3/);
+
+    // A new order moves both keepers onto the team's picks in that order.
+    await s.owner.mutation(api.infinidraft.draft.draftOrder.setDraftOrder, {
+      seasonId: s.seasonId,
+      teamIds: [...s.current].reverse(),
+    });
+    // (A keeper already on one of them stays put.)
+    expect((await positions()).map(([, pos]) => pos).sort()).toEqual([2, 3]);
+  });
+
   it("lets the order be set or fixed after the start until a real pick", async () => {
     const s = await snakeSetup();
     await s.add(s.current[1]!, 10, 3);
