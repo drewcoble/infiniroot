@@ -168,7 +168,7 @@ function OptionsList({ league }: { league: SetupLeague }) {
       </Stack>
       {started && (
         <Alert color="yellow" variant="light" icon={<TriangleAlert size={18} />}>
-          The draft has started. Most settings can still change, and each one tells you what it will do first.
+          The draft has started. Most settings can still change, and the ones that affect the live draft tell you what they'll do first.
         </Alert>
       )}
       {groups.map((group) => (

@@ -125,7 +125,8 @@ export async function assertTeamHasOpenSpot(
 }
 
 // Roster spots can't drop below the most players any team already has, or
-// (snake/linear) below a round that has a traded or forfeited pick.
+// (snake/linear) below a round that has a traded or forfeited pick or a
+// keeper.
 export async function assertRosterFitsPicks(
   ctx: MutationCtx,
   draft: Doc<"drafts">,
@@ -143,6 +144,18 @@ export async function assertRosterFitsPicks(
   if (highestRound > total) {
     throw new Error(
       `Round ${highestRound} has a traded or forfeited pick, so roster spots can't go below ${highestRound}.`,
+    );
+  }
+  const picks = await ctx.db
+    .query("draftPicks")
+    .withIndex("by_draft_sequence", (q) => q.eq("draftId", draft._id))
+    .collect();
+  const keeperRound = picks
+    .filter((p) => p.isKeeper === true)
+    .reduce((max, p) => Math.max(max, p.round ?? 0), 0);
+  if (keeperRound > total) {
+    throw new Error(
+      `A keeper is in round ${keeperRound}, so roster spots can't go below ${keeperRound}.`,
     );
   }
 }

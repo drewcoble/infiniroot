@@ -86,7 +86,9 @@ export function LeagueDetails({
     api.infinidraft.draft.picks.listDraftPicks,
     selectedLeagueId ? { seasonId: selectedLeagueId } : "skip",
   );
-  const hasRealPick = (draftPicks ?? []).some((pick) => !pick.isKeeper);
+  // Locked while picks load, so the controls never flash open.
+  const hasRealPick =
+    draftPicks === undefined || draftPicks.some((pick) => !pick.isKeeper);
   const linkSleeperDraft = useAction(api.sleeper.draftSync.linkSleeperDraft);
   const disableSleeperLiveSync = useMutation(api.sleeper.draftSync.disableLiveSync);
   const linkYahooDraft = useAction(api.infinidraft.yahoo.draftSync.linkYahooDraft);

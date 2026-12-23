@@ -44,9 +44,22 @@ export function AfterStartNotice({
   switch (step) {
     case "roster": {
       const top = most(countByTeam);
-      detail = `Adding a spot adds a round for every team, and the clock and autopick keep going.${
-        top ? ` Roster spots can go down to ${top[1]}, the most players ${teamName(top[0])} has.` : ""
-      }`;
+      // Snake/linear: a round with a keeper also sets a floor (traded or
+      // forfeited picks do too; the server names the round if so).
+      const keeperRound = picks
+        .filter((pick) => pick.isKeeper)
+        .reduce((max, pick) => Math.max(max, pick.round ?? 0), 0);
+      const lead = isAuction
+        ? "Adding a spot gives every team one more player to buy."
+        : "Adding a spot adds a round for every team, and the clock and autopick keep going.";
+      const floor = top
+        ? ` Roster spots can go down to ${top[1]}, the most players ${teamName(top[0])} has.`
+        : "";
+      const keeperFloor =
+        !isAuction && keeperRound > (top?.[1] ?? 0)
+          ? ` A keeper is in round ${keeperRound}, so not below ${keeperRound}.`
+          : "";
+      detail = `${lead}${floor}${keeperFloor}`;
       break;
     }
     case "budget": {
@@ -68,7 +81,9 @@ export function AfterStartNotice({
       detail = "Keepers already set stay as they are.";
       break;
     case "teams":
-      detail = "Teams can change until the first pick. Who's up first may change.";
+      detail = isAuction
+        ? "Teams can change until the first pick."
+        : "Teams can change until the first pick. Who's up first may change.";
       break;
     case "draftType":
       detail = "Draft type can change until the first pick, and only before any keepers are set.";
@@ -79,7 +94,7 @@ export function AfterStartNotice({
     case "pickKeepers":
       detail = isAuction
         ? "Each keeper has to fit its team's roster and what it has left to spend."
-        : "Each keeper has to fit its team's roster.";
+        : "Each keeper has to fit its team's roster. Keepers in rounds the draft has reached stay where they are.";
       break;
     case "order":
       detail = isAuction

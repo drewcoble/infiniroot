@@ -14,6 +14,7 @@ import {
 } from "./pickSlots";
 import { resolveDraftType } from "../../draftType";
 import { restartDraftClock } from "./pickClock";
+import { syncDraftStatus } from "./status";
 
 // Snake/linear counterpart to nominationOrder.ts's setNominationOrder/
 // getNominationConfig - same validation shape (teamIds must be exactly the
@@ -406,6 +407,7 @@ export const clearDraftOrder = mutation({
     if (existingTurn) {
       await ctx.db.delete(existingTurn._id);
     }
+    if (draft.startedAt !== undefined) await syncDraftStatus(ctx, draft._id);
     return null;
   },
 });

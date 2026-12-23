@@ -264,3 +264,43 @@ describe("keepers after the start", () => {
     expect(await s.t.run(async (ctx) => ctx.db.get(pickId))).toBeNull();
   });
 });
+
+describe("review fixes", () => {
+  it("won't keep the player who is on the auction block", async () => {
+    const s = await setup();
+    await s.t.run(async (ctx) =>
+      ctx.db.insert("draftNominations", {
+        draftId: s.draftId,
+        fpid: 101,
+        position: "QB",
+        nominatingTeamId: s.teams[0]!,
+        currentBid: 1,
+        createdAt: 0,
+      }),
+    );
+    await expect(
+      s.owner.mutation(api.infinidraft.draft.picks.addKeeper, {
+        seasonId: s.seasonId,
+        teamId: s.teams[1]!,
+        fpid: 101,
+        price: 10,
+      }),
+    ).rejects.toThrow(/on the block/);
+  });
+
+  it("can't drop roster spots below a snake keeper's round", async () => {
+    const s = await setup("snake");
+    await s.updateSeason({ bench: 2 });
+    await s.addPick(s.teams[0]!, 101, { round: 3, isKeeper: true });
+    await expect(s.updateSeason({ bench: 1 })).rejects.toThrow(/A keeper is in round 3/);
+  });
+
+  it("keeps a snake keeper in a round the draft has reached", async () => {
+    const s = await setup("snake");
+    const keeperId = await s.addPick(s.teams[0]!, 101, { round: 1, pickInRound: 1, isKeeper: true });
+    await s.addPick(s.teams[1]!, 102, { round: 1, pickInRound: 2 });
+    await expect(
+      s.owner.mutation(api.infinidraft.draft.picks.removeKeeper, { pickId: keeperId }),
+    ).rejects.toThrow(/keepers in round 1 stay where they are/);
+  });
+});

@@ -119,7 +119,7 @@ export async function requireDraftOwner(
 }
 
 // Guards the few mutations that only make sense before the draft starts
-// (its start time, creating the first set of teams). Most league settings
+// (its start time). Most league settings
 // stay editable after the start (story 491, requireNoRealPick below) - see
 // convex/infinidraft/draft/lifecycle.ts for what starts a draft (story 490).
 export async function requireDraftNotStarted(

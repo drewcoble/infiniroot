@@ -299,6 +299,17 @@ export const resolvePick = mutation({
     if (!nomination || nomination.fpid !== args.fpid) {
       throw new Error("This player isn't currently on the block.");
     }
+    // A keeper added while the player was on the block (story 491 opened
+    // keepers after the start) already holds this player.
+    const alreadyDrafted = await ctx.db
+      .query("draftPicks")
+      .withIndex("by_draft_fpid", (q) =>
+        q.eq("draftId", draft._id).eq("fpid", args.fpid),
+      )
+      .first();
+    if (alreadyDrafted) {
+      throw new Error("This player has already been drafted.");
+    }
 
     const lastPick = await ctx.db
       .query("draftPicks")
@@ -616,6 +627,15 @@ export const addKeeper = mutation({
     if (alreadyPicked) {
       throw new Error("This player has already been drafted.");
     }
+    if (started) {
+      const onBlock = await ctx.db
+        .query("draftNominations")
+        .withIndex("by_draft", (q) => q.eq("draftId", draft._id))
+        .first();
+      if (onBlock?.fpid === args.fpid) {
+        throw new Error("This player is on the block right now, so they can't be kept.");
+      }
+    }
 
     const player = await ctx.db
       .query("players")
@@ -712,6 +732,29 @@ export const addKeeper = mutation({
   },
 });
 
+// Story 491: a snake/linear keeper in a round the draft has already reached
+// stays put - moving it out (or removing it) would open a slot behind the
+// clock and send the draft back to it. Auction keepers have no round.
+async function assertKeeperRoundNotPassed(
+  ctx: MutationCtx,
+  draft: Doc<"drafts">,
+  round: number | undefined,
+): Promise<void> {
+  if (draft.startedAt === undefined || round === undefined) return;
+  const picks = await ctx.db
+    .query("draftPicks")
+    .withIndex("by_draft_sequence", (q) => q.eq("draftId", draft._id))
+    .collect();
+  const latestRound = picks
+    .filter((p) => p.isKeeper !== true)
+    .reduce((max, p) => Math.max(max, p.round ?? 0), 0);
+  if (round <= latestRound) {
+    throw new Error(
+      `The draft has reached round ${latestRound}, so keepers in round ${round} stay where they are.`,
+    );
+  }
+}
+
 async function requireSeasonForPick(ctx: MutationCtx, pick: Doc<"draftPicks">) {
   const draft = await ctx.db.get(pick.draftId);
   if (!draft) {
@@ -731,11 +774,13 @@ export const removeKeeper = mutation({
     if (!pick) {
       throw new Error("Pick not found.");
     }
-    await requireSeasonForPick(ctx, pick);
+    const draft = await requireSeasonForPick(ctx, pick);
     if (!pick.isKeeper) {
       throw new Error("This pick isn't a keeper.");
     }
-    // Still allowed after the start (story 491): the roster spot reopens.
+    // Still allowed after the start (story 491): the roster spot reopens -
+    // unless the draft has passed the keeper's round.
+    await assertKeeperRoundNotPassed(ctx, draft, pick.round);
     await ctx.db.delete(args.pickId);
     await invalidateDraftValues(ctx, pick.draftId);
     await syncDraftStatus(ctx, pick.draftId);
@@ -823,6 +868,8 @@ export const setKeeperRound = mutation({
     if (draftType === "auction") {
       throw new Error("This league's keepers use a dollar price, not a round.");
     }
+    await assertKeeperRoundNotPassed(ctx, draft, pick.round);
+    await assertKeeperRoundNotPassed(ctx, draft, args.round);
     if (draft.draftOrder?.length && !draft.draftOrder.includes(pick.teamId)) {
       throw new Error("Team not found in the draft order.");
     }
@@ -881,7 +928,9 @@ export const setKeeperTeam = mutation({
     if (!season) {
       throw new Error("Season not found.");
     }
-    // After the start the keeper has to fit its new team's roster and budget.
+    // After the start the keeper has to fit its new team's roster and budget,
+    // and can't leave a round the draft has passed.
+    await assertKeeperRoundNotPassed(ctx, draft, pick.round);
     if (draft.startedAt !== undefined) {
       await assertTeamHasOpenSpot(ctx, season, draft, args.teamId);
       await assertTeamCanAfford(ctx, season, draft, args.teamId, pick.price ?? 0);
@@ -956,10 +1005,12 @@ export const removePick = mutation({
     if (!pick) {
       throw new Error("Pick not found.");
     }
-    await requireSeasonForPick(ctx, pick);
+    const draft = await requireSeasonForPick(ctx, pick);
     // Any pick, keeper or not, can be removed any time (story 491 unlocked
     // keepers after the start) - that's this mutation's whole purpose for
-    // the Draft Room's roster-correction views.
+    // the Draft Room's roster-correction views - except a snake keeper in a
+    // round the draft has passed, which would send the clock back to it.
+    if (pick.isKeeper) await assertKeeperRoundNotPassed(ctx, draft, pick.round);
     await ctx.db.delete(args.pickId);
     // Taking back an autopick means the host wants to make that pick, so
     // the team comes off autopick instead of autopicking again (story 459).
