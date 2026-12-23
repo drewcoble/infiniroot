@@ -13,6 +13,7 @@ import { categoryForSlot } from "../../lib/budgetCategories";
 import { expandRosterSlots, type RosterSlotCounts } from "../../lib/rosterSlots";
 import { resolveTeamSalaryCap } from "../../lib/teamBudget";
 import {
+  offeredSnakePreset,
   snakePresetRounds,
   snakePresetsFor,
   type LeanPosition,
@@ -177,16 +178,18 @@ function AuctionStrategyStep({ league, header, onBack, onNext }: StepProps) {
 // (design S13), so a preset reads as a shape instead of a list.
 export function RoundStrip({ rounds }: { rounds: LeanPosition[] }) {
   return (
-    <Group gap={2} wrap="nowrap" mt={8} aria-hidden="true">
+    // Spans, since this sits inside the choice's button.
+    <Box component="span" mt={8} aria-hidden="true" style={{ display: "flex", gap: 2 }}>
       {rounds.map((position, index) => (
         <Box
+          component="span"
           key={index}
           h={12}
           bg={positionColorOrDefault(position)}
-          style={{ flex: 1, minWidth: 4, borderRadius: 3 }}
+          style={{ display: "block", flex: 1, minWidth: 3, borderRadius: 3 }}
         />
       ))}
-    </Group>
+    </Box>
   );
 }
 
@@ -203,7 +206,9 @@ function SnakeStrategyStep({ league, header, onBack, onNext }: StepProps) {
   const [choice, setChoice] = useState<SnakePreset | null>(null);
   const slots = league.season.rosterSlots;
   const options = snakePresetsFor(slots);
-  const selected: SnakePreset = choice ?? saved ?? "balanced";
+  // A saved preset this roster no longer offers counts as not picked.
+  const offered = saved === undefined ? undefined : offeredSnakePreset(saved, slots);
+  const selected: SnakePreset = choice ?? offered ?? "balanced";
   const roundCount = expandRosterSlots(slots).length;
   const used = new Set(options.flatMap((o) => snakePresetRounds(o.value, slots)));
 
@@ -250,7 +255,7 @@ function SnakeStrategyStep({ league, header, onBack, onNext }: StepProps) {
         disabled={saved === undefined}
         onPrimary={() =>
           void run(async () => {
-            if (selected === saved) return;
+            if (selected === offered) return;
             await setSnakeStrategy({ seasonId, strategy: selected });
           })
         }

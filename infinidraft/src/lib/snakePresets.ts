@@ -72,11 +72,17 @@ export function snakePresetRounds(
     need[flexLean[i % flexLean.length]!] += 1;
   }
 
+  // Bench rounds only lean toward positions the league starts.
+  const started = new Set<LeanPosition>(
+    (["QB", "RB", "WR", "TE"] as const).filter((position) => need[position] > 0),
+  );
+
   const rounds: LeanPosition[] = [];
   const pattern = STARTER_PATTERN[preset];
   const starterTotal = need.QB + need.RB + need.WR + need.TE;
   // Walk the pattern until every QB/RB/WR/TE starter spot has a round.
-  for (let step = 0; rounds.length < starterTotal && step < pattern.length * 20; step++) {
+  // Every pattern holds all four positions, so this always finishes.
+  for (let step = 0; rounds.length < starterTotal; step++) {
     const position = pattern[step % pattern.length]!;
     if (need[position] > 0) {
       rounds.push(position);
@@ -85,18 +91,30 @@ export function snakePresetRounds(
   }
 
   // Bench depth, then kickers and defenses in the last rounds.
-  const benchPattern = BENCH_PATTERN[preset];
+  const benchPattern = BENCH_PATTERN[preset].filter((position) => started.has(position));
+  const bench = benchPattern.length > 0 ? benchPattern : (["RB", "WR"] as LeanPosition[]);
   for (let i = 0; i < slots.BENCH; i++) {
-    rounds.push(benchPattern[i % benchPattern.length]!);
+    rounds.push(bench[i % bench.length]!);
   }
   for (let i = 0; i < need.DST; i++) rounds.push("DST");
   for (let i = 0; i < need.K; i++) rounds.push("K");
   return rounds;
 }
 
-// Only superflex leagues get the superflex preset.
+// Only leagues that start two QBs (a superflex spot, or 2QB) get the
+// superflex preset.
 export function snakePresetsFor(slots: RosterSlotCounts) {
   return SNAKE_PRESETS.filter(
-    (preset) => preset.value !== "superflexHeavy" || slots.SUPERFLEX > 0,
+    (preset) => preset.value !== "superflexHeavy" || slots.SUPERFLEX > 0 || slots.QB >= 2,
   );
+}
+
+// The saved preset, if this roster still offers it (a league that drops
+// its superflex spot falls back to Balanced instead of a hidden choice).
+export function offeredSnakePreset(
+  saved: SnakePreset | null | undefined,
+  slots: RosterSlotCounts,
+): SnakePreset | null {
+  if (!saved) return null;
+  return snakePresetsFor(slots).some((preset) => preset.value === saved) ? saved : null;
 }

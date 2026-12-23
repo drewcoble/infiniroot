@@ -6,7 +6,7 @@ import {
   type BudgetPreset,
 } from "../../lib/budgetPresets";
 import { formatDraftStart } from "../../lib/draftStart";
-import { SNAKE_PRESETS } from "../../lib/snakePresets";
+import { SNAKE_PRESETS, offeredSnakePreset } from "../../lib/snakePresets";
 import { resolveTeamSalaryCap } from "../../lib/teamBudget";
 import { leagueKindOf, type SetupSectionId } from "./steps";
 import type { SetupLeague } from "./useSetupLeague";
@@ -112,7 +112,7 @@ export function useSetupSummaries(
         : plan
           ? "Your own plan"
           : "Not picked"
-      : snakeStrategy
+      : offeredSnakePreset(snakeStrategy, slots)
         ? (SNAKE_PRESETS.find((p) => p.value === snakeStrategy)?.label ?? "")
         : "Not picked",
     order: orderSet
