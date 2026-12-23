@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import { mutation, query } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
-import { requireDraftNotStarted, requireSeasonOwner } from "../../lib/access";
+import { requireSeasonOwner } from "../../lib/access";
 import { getPreviousSeason } from "./history";
 
 // Story 473: InfiniDraft's guided league setup. One question per screen;
@@ -59,12 +59,12 @@ export type LeagueKind = "redraft" | "keeper" | "dynasty" | "guillotine";
 // The League Type step's four choices (Drew, Dec 22), stored as the
 // existing seasons.leagueType plus the keepers switch: Keeper is a redraft
 // league with keepers on; the others have keepers off. Only Keeper shows
-// the keepers steps. Before the draft starts only, since turning keepers on
-// or off is locked after the start (setUseKeepers).
+// the keepers steps. Still editable after the start (story 491); existing
+// keepers stay where they are.
 export const setLeagueKind = mutation({
   args: { seasonId: v.id("seasons"), kind: leagueKindValidator },
   handler: async (ctx, args) => {
-    await requireDraftNotStarted(ctx, args.seasonId);
+    await requireSeasonOwner(ctx, args.seasonId);
     await ctx.db.patch(args.seasonId, {
       leagueType: args.kind === "keeper" ? "redraft" : args.kind,
       useKeepers: args.kind === "keeper",

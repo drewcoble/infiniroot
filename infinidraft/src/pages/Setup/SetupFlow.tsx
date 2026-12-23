@@ -19,6 +19,7 @@ import { ReviewStep } from "./ReviewStep";
 import { RosterStep } from "./RosterStep";
 import { SetupRail, SetupStepHeader } from "./SetupChrome";
 import { SetupEditingContext } from "./setupEditing";
+import { AfterStartNotice } from "./AfterStartNotice";
 import { StartStep } from "./StartStep";
 import { StrategyStep } from "./StrategyStep";
 import {
@@ -249,7 +250,12 @@ function LeagueSetup({
   if (editing) {
     return (
       <SetupEditingContext.Provider value>
-        <SetupPage>{body}</SetupPage>
+        <SetupPage>
+          <Stack gap="md">
+            <AfterStartNotice league={league} step={step} />
+            {body}
+          </Stack>
+        </SetupPage>
       </SetupEditingContext.Provider>
     );
   }

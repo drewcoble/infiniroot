@@ -3,7 +3,6 @@ import { mutation, query, type MutationCtx } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
 import {
   requireDraftOwner,
-  requireDraftNotStarted,
   requireRealDraft,
 } from "../../lib/access";
 import {
@@ -15,6 +14,7 @@ import {
 } from "./pickSlots";
 import { resolveDraftType } from "../../draftType";
 import { restartDraftClock } from "./pickClock";
+import { syncDraftStatus } from "./status";
 
 // Snake/linear counterpart to nominationOrder.ts's setNominationOrder/
 // getNominationConfig - same validation shape (teamIds must be exactly the
@@ -25,7 +25,7 @@ import { restartDraftClock } from "./pickClock";
 // draftNominationTurns generically enough to serve a snake/linear draft's
 // "whose turn" too.
 //
-// Locked to pre-draft (requireDraftNotStarted), unlike setNominationOrder
+// Locked at the first real pick (requireOrderEditable), unlike setNominationOrder
 // (requireDraftOwner, reconfigurable anytime): auction's nomination order is
 // only ever a soft suggestion, but a real snake/linear draft's order is
 // meant to be authoritative (see schema.ts's comment on draftOrder) -
@@ -60,9 +60,9 @@ export const getDraftOrderConfigPublic = query({
 // e.g. 3rd-round reversal: reversalRounds: [3]) - a listed round repeats the
 // PREVIOUS round's direction instead of alternating, rather than the usual
 // bounce-and-flip (see pickOrder.ts's rawStep/resolveTeamPositionInRound for
-// the actual mechanics). Locked to pre-draft same as setDraftOrder -
-// changing this after picks exist would retroactively change which
-// direction an already-recorded round "should" have gone. Round 1 can't be
+// the actual mechanics). Editable until the first real pick, same as
+// setDraftOrder - changing this after picks exist would retroactively
+// change which direction an already-recorded round "should" have gone. Round 1 can't be
 // a reversal (there's no previous direction to repeat), so it's rejected
 // same as a non-positive round.
 export const setReversalRounds = mutation({
@@ -71,7 +71,7 @@ export const setReversalRounds = mutation({
     reversalRounds: v.array(v.number()),
   },
   handler: async (ctx, args) => {
-    const { season, draft } = await requireDraftNotStarted(ctx, args.seasonId);
+    const { season, draft } = await requireOrderEditable(ctx, args.seasonId);
     if (
       args.reversalRounds.some((round) => !Number.isInteger(round) || round < 2)
     ) {
@@ -92,6 +92,7 @@ export const setReversalRounds = mutation({
       draft.draftOrder ?? [],
       deduped,
     );
+    if (draft.startedAt !== undefined) await restartDraftClock(ctx, draft._id);
     return null;
   },
 });
@@ -307,7 +308,7 @@ function validateTeamIds(
 // The draft order can still be set or fixed after the start (a set time
 // passed before anyone set it, story 473) until the first real pick:
 // keepers are re-placed and the clock restarts for the new first team.
-// After a real pick it's locked like the rest of the league settings.
+// After a real pick it stays as it is (story 491's hard stops).
 async function requireOrderEditable(
   ctx: MutationCtx,
   seasonId: Id<"seasons">,
@@ -322,7 +323,7 @@ async function requireOrderEditable(
       .collect()
   ).some((p) => p.isKeeper !== true);
   if (realPick) {
-    throw new Error("This draft has already started, so league settings are locked.");
+    throw new Error("The first pick has been made, so the draft order can't change now.");
   }
   return result;
 }
@@ -384,7 +385,7 @@ export const randomizeDraftOrder = mutation({
 export const clearDraftOrder = mutation({
   args: { seasonId: v.id("seasons") },
   handler: async (ctx, args) => {
-    const { draft } = await requireDraftNotStarted(ctx, args.seasonId);
+    const { draft } = await requireOrderEditable(ctx, args.seasonId);
     await ctx.db.patch(draft._id, { draftOrder: undefined });
     // Keepers keep their round; their pick within it waits for the next
     // order (reconcileKeeperSlots), rather than pointing at a stale slot.
@@ -406,6 +407,7 @@ export const clearDraftOrder = mutation({
     if (existingTurn) {
       await ctx.db.delete(existingTurn._id);
     }
+    if (draft.startedAt !== undefined) await syncDraftStatus(ctx, draft._id);
     return null;
   },
 });

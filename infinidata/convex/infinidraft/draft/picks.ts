@@ -4,7 +4,6 @@ import type { Doc } from "../../_generated/dataModel";
 import type { MutationCtx } from "../../_generated/server";
 import {
   requireDraftOwner,
-  requireDraftNotStarted,
   requireDraftStarted,
   requireSeasonOwner,
   requireRealDraft,
@@ -16,6 +15,7 @@ import { expandRosterSlots } from "../../lib/rosterSlots";
 import { getPreviousSeason } from "./history";
 import { invalidateDraftValues } from "../../draftValues";
 import { syncDraftStatus } from "./status";
+import { assertTeamCanAfford, assertTeamHasOpenSpot } from "./settingsChecks";
 import {
   requireDraftOwnerAndStart,
   revertFirstPickStartIfEmpty,
@@ -298,6 +298,17 @@ export const resolvePick = mutation({
       .first();
     if (!nomination || nomination.fpid !== args.fpid) {
       throw new Error("This player isn't currently on the block.");
+    }
+    // A keeper added while the player was on the block (story 491 opened
+    // keepers after the start) already holds this player.
+    const alreadyDrafted = await ctx.db
+      .query("draftPicks")
+      .withIndex("by_draft_fpid", (q) =>
+        q.eq("draftId", draft._id).eq("fpid", args.fpid),
+      )
+      .first();
+    if (alreadyDrafted) {
+      throw new Error("This player has already been drafted.");
     }
 
     const lastPick = await ctx.db
@@ -595,13 +606,17 @@ export const addKeeper = mutation({
     askOnRoundConflict: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
-    const { season, draft } = await requireDraftNotStarted(ctx, args.seasonId);
+    // Keepers stay editable after the start (story 491), as long as the
+    // keeper fits the team's roster and budget.
+    const { season, draft } = await requireDraftOwner(ctx, args.seasonId);
     const draftType = resolveDraftType(season, draft);
 
     const team = await ctx.db.get(args.teamId);
     if (!team || team.seasonId !== args.seasonId) {
       throw new Error("Team not found in this draft.");
     }
+    const started = draft.startedAt !== undefined;
+    if (started) await assertTeamHasOpenSpot(ctx, season, draft, args.teamId);
 
     const alreadyPicked = await ctx.db
       .query("draftPicks")
@@ -611,6 +626,15 @@ export const addKeeper = mutation({
       .first();
     if (alreadyPicked) {
       throw new Error("This player has already been drafted.");
+    }
+    if (started) {
+      const onBlock = await ctx.db
+        .query("draftNominations")
+        .withIndex("by_draft", (q) => q.eq("draftId", draft._id))
+        .first();
+      if (onBlock?.fpid === args.fpid) {
+        throw new Error("This player is on the block right now, so they can't be kept.");
+      }
     }
 
     const player = await ctx.db
@@ -662,6 +686,7 @@ export const addKeeper = mutation({
         throw new Error("A price is required for this keeper.");
       }
       price = normalizeKeeperPrice(args.price);
+      if (started) await assertTeamCanAfford(ctx, season, draft, args.teamId, price);
     } else {
       if (args.round === undefined) {
         throw new Error("A round is required for this keeper.");
@@ -707,6 +732,29 @@ export const addKeeper = mutation({
   },
 });
 
+// Story 491: a snake/linear keeper in a round the draft has already reached
+// stays put - moving it out (or removing it) would open a slot behind the
+// clock and send the draft back to it. Auction keepers have no round.
+async function assertKeeperRoundNotPassed(
+  ctx: MutationCtx,
+  draft: Doc<"drafts">,
+  round: number | undefined,
+): Promise<void> {
+  if (draft.startedAt === undefined || round === undefined) return;
+  const picks = await ctx.db
+    .query("draftPicks")
+    .withIndex("by_draft_sequence", (q) => q.eq("draftId", draft._id))
+    .collect();
+  const latestRound = picks
+    .filter((p) => p.isKeeper !== true)
+    .reduce((max, p) => Math.max(max, p.round ?? 0), 0);
+  if (round <= latestRound) {
+    throw new Error(
+      `The draft has reached round ${latestRound}, so keepers in round ${round} stay where they are.`,
+    );
+  }
+}
+
 async function requireSeasonForPick(ctx: MutationCtx, pick: Doc<"draftPicks">) {
   const draft = await ctx.db.get(pick.draftId);
   if (!draft) {
@@ -730,11 +778,9 @@ export const removeKeeper = mutation({
     if (!pick.isKeeper) {
       throw new Error("This pick isn't a keeper.");
     }
-    if (draft.startedAt !== undefined) {
-      throw new Error(
-        "This draft has already started, so keepers are locked.",
-      );
-    }
+    // Still allowed after the start (story 491): the roster spot reopens -
+    // unless the draft has passed the keeper's round.
+    await assertKeeperRoundNotPassed(ctx, draft, pick.round);
     await ctx.db.delete(args.pickId);
     await invalidateDraftValues(ctx, pick.draftId);
     await syncDraftStatus(ctx, pick.draftId);
@@ -755,14 +801,9 @@ export const setKeeperStreak = mutation({
     if (!pick) {
       throw new Error("Pick not found.");
     }
-    const draft = await requireSeasonForPick(ctx, pick);
+    await requireSeasonForPick(ctx, pick);
     if (!pick.isKeeper) {
       throw new Error("This pick isn't a keeper.");
-    }
-    if (draft.startedAt !== undefined) {
-      throw new Error(
-        "This draft has already started, so keepers are locked.",
-      );
     }
     await ctx.db.patch(args.pickId, {
       keeperStreak: Math.max(Math.round(args.streak), 1),
@@ -788,10 +829,12 @@ export const setKeeperPrice = mutation({
     if (!pick.isKeeper) {
       throw new Error("This pick isn't a keeper.");
     }
+    // After the start a higher price still has to fit the team's budget.
     if (draft.startedAt !== undefined) {
-      throw new Error(
-        "This draft has already started, so keepers are locked.",
-      );
+      const season = await ctx.db.get(draft.seasonId);
+      if (season) {
+        await assertTeamCanAfford(ctx, season, draft, pick.teamId, price - (pick.price ?? 0));
+      }
     }
     await ctx.db.patch(args.pickId, { price });
     await invalidateDraftValues(ctx, pick.draftId);
@@ -817,11 +860,6 @@ export const setKeeperRound = mutation({
     if (!pick.isKeeper) {
       throw new Error("This pick isn't a keeper.");
     }
-    if (draft.startedAt !== undefined) {
-      throw new Error(
-        "This draft has already started, so keepers are locked.",
-      );
-    }
     const season = await ctx.db.get(draft.seasonId);
     if (!season) {
       throw new Error("Season not found.");
@@ -830,6 +868,8 @@ export const setKeeperRound = mutation({
     if (draftType === "auction") {
       throw new Error("This league's keepers use a dollar price, not a round.");
     }
+    await assertKeeperRoundNotPassed(ctx, draft, pick.round);
+    await assertKeeperRoundNotPassed(ctx, draft, args.round);
     if (draft.draftOrder?.length && !draft.draftOrder.includes(pick.teamId)) {
       throw new Error("Team not found in the draft order.");
     }
@@ -845,6 +885,8 @@ export const setKeeperRound = mutation({
       overallPick:
         position === undefined ? undefined : await keeperOverallPick(ctx, draft, round, position),
     });
+    // After the start, the moved keeper can change who's up next.
+    if (draft.startedAt !== undefined) await syncDraftStatus(ctx, draft._id);
     return null;
   },
 });
@@ -875,11 +917,6 @@ export const setKeeperTeam = mutation({
     if (!pick.isKeeper) {
       throw new Error("This pick isn't a keeper.");
     }
-    if (draft.startedAt !== undefined) {
-      throw new Error(
-        "This draft has already started, so keepers are locked.",
-      );
-    }
     if (args.teamId === pick.teamId) return null;
 
     const team = await ctx.db.get(args.teamId);
@@ -890,6 +927,13 @@ export const setKeeperTeam = mutation({
     const season = await ctx.db.get(draft.seasonId);
     if (!season) {
       throw new Error("Season not found.");
+    }
+    // After the start the keeper has to fit its new team's roster and budget,
+    // and can't leave a round the draft has passed.
+    await assertKeeperRoundNotPassed(ctx, draft, pick.round);
+    if (draft.startedAt !== undefined) {
+      await assertTeamHasOpenSpot(ctx, season, draft, args.teamId);
+      await assertTeamCanAfford(ctx, season, draft, args.teamId, pick.price ?? 0);
     }
     const teamPicks = await ctx.db
       .query("draftPicks")
@@ -943,6 +987,7 @@ export const setKeeperTeam = mutation({
       planSlotKey: undefined,
       ...roundPatch,
     });
+    if (draft.startedAt !== undefined) await syncDraftStatus(ctx, draft._id);
     return null;
   },
 });
@@ -961,16 +1006,11 @@ export const removePick = mutation({
       throw new Error("Pick not found.");
     }
     const draft = await requireSeasonForPick(ctx, pick);
-    // Only keepers are locked once the draft starts - this is the one path
-    // (besides removeKeeper) that can delete a keeper row, and without this
-    // check it would silently bypass that lock. A real auction pick can
-    // still be removed any time (that's this mutation's whole purpose for
-    // the Draft Room's roster-correction views).
-    if (pick.isKeeper && draft.startedAt !== undefined) {
-      throw new Error(
-        "This draft has already started, so keepers are locked.",
-      );
-    }
+    // Any pick, keeper or not, can be removed any time (story 491 unlocked
+    // keepers after the start) - that's this mutation's whole purpose for
+    // the Draft Room's roster-correction views - except a snake keeper in a
+    // round the draft has passed, which would send the clock back to it.
+    if (pick.isKeeper) await assertKeeperRoundNotPassed(ctx, draft, pick.round);
     await ctx.db.delete(args.pickId);
     // Taking back an autopick means the host wants to make that pick, so
     // the team comes off autopick instead of autopicking again (story 459).
@@ -1005,7 +1045,8 @@ export const undoLastPick = mutation({
     if (!lastPick) {
       throw new Error("No picks to undo.");
     }
-    // Keepers are locked once the draft starts (same lock as removePick's).
+    // Undo during the draft never takes back a keeper - keepers are
+    // removed on purpose from the keeper views instead.
     if (lastPick.isKeeper && draft.startedAt !== undefined) {
       throw new Error("No picks to undo since the draft started.");
     }

@@ -90,9 +90,9 @@ const toBottomNavItem = (value: TabValue, leagueId: string) => ({
 
 // Single merged layout for the whole season lifecycle - previously two
 // separate trees (/setup and /draft) that let a user be "in" both at once.
-// Every tab is always reachable; individual tabs/fields lock themselves once
-// the draft starts (see LeagueDetails.tsx's isStarted-driven locks) rather
-// than this layout hiding anything structural.
+// Every tab is always reachable; after the start, settings warn before they
+// change and only draft type and team count lock at the first real pick
+// (story 491), rather than this layout hiding anything structural.
 function LeagueLayout() {
   const { leagueId } = Route.useParams();
   const location = useLocation();

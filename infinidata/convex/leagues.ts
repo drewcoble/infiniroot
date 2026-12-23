@@ -27,8 +27,15 @@ import { scheduleEnsureSeasonRosVor } from "./rosVor";
 import {
   requireSeasonOwner,
   requireRealDraft,
-  requireDraftNotStarted,
+  requireDraftOwner,
+  requireNoRealPick,
+  draftHasRealPick,
 } from "./lib/access";
+import {
+  assertBudgetFitsSpend,
+  assertRosterFitsPicks,
+} from "./infinidraft/draft/settingsChecks";
+import { syncDraftStatus } from "./infinidraft/draft/status";
 import { insertSeasonTeams } from "./lib/seasonTeams";
 import { deleteTeamRosterData } from "./rosterSync";
 import { clearSeasonJobHealth } from "./infinileague/auction/jobHealth";
@@ -589,28 +596,23 @@ export const updateSeason = mutation({
       );
     }
 
-    // Every field here except `name` is locked once the draft has started
-    // (see requireDraftNotStarted's comment) - compared field-by-field
-    // rather than rejecting the whole call so a rename still goes through
-    // mid-draft instead of needing its own dedicated mutation.
-    if (draft.startedAt !== undefined) {
-      const configUnchanged =
-        fields.teamCount === season.teamCount &&
-        fields.salaryCap === season.salaryCap &&
-        fields.scoring === season.scoring &&
-        fields.teScoring === (season.teScoring ?? "NONE") &&
-        fields.sixPointPassTds === (season.sixPointPassTds ?? false) &&
-        JSON.stringify(fields.rosterSlots) ===
-          JSON.stringify(season.rosterSlots) &&
-        JSON.stringify(fields.flexPositions) ===
-          JSON.stringify(season.flexPositions) &&
-        JSON.stringify(fields.superflexPositions) ===
-          JSON.stringify(season.superflexPositions);
-      if (!configUnchanged) {
+    // Story 491 (warn, not lock): after the start these settings still
+    // change (the app warns first), except where the picks already made
+    // can't fit - the budget can't drop below a team's spend, roster spots
+    // can't drop below a team's player count, and the team count stops at
+    // the first real pick (settingsChecks.ts).
+    const started = draft.startedAt !== undefined;
+    if (started) {
+      if (
+        fields.teamCount !== season.teamCount &&
+        (await draftHasRealPick(ctx, draft._id))
+      ) {
         throw new Error(
-          "This draft has already started, so league settings are locked.",
+          "The first pick has been made, so the team count can't change now.",
         );
       }
+      await assertBudgetFitsSpend(ctx, season, draft, fields.salaryCap);
+      await assertRosterFitsPicks(ctx, draft, fields.rosterSlots);
     }
 
     await ctx.db.patch(id, fields);
@@ -624,6 +626,9 @@ export const updateSeason = mutation({
     // These fields are also the league's shape (lib/leagueShape.ts), so
     // its rest-of-season board may need building for the new shape.
     await scheduleEnsureSeasonRosVor(ctx, id);
+    // More or fewer roster spots can finish or reopen a started draft, and
+    // move the pick clock (syncDraftStatus re-checks both).
+    if (started) await syncDraftStatus(ctx, draft._id);
     return await ctx.db.get(id);
   },
 });
@@ -792,7 +797,9 @@ export const setUseKeepers = mutation({
     useKeepers: v.boolean(),
   },
   handler: async (ctx, args) => {
-    await requireDraftNotStarted(ctx, args.id);
+    // Still editable after the start (story 491) - existing keepers stay
+    // where they are either way.
+    await requireDraftOwner(ctx, args.id);
     await ctx.db.patch(args.id, { useKeepers: args.useKeepers });
     return await ctx.db.get(args.id);
   },
@@ -805,7 +812,7 @@ export const setUseKeepers = mutation({
 // for the case where the initial pick was simply wrong (e.g. a Sleeper
 // import that couldn't detect the linked league's draft type, or guessed
 // before the league's own draft settings existed) and nothing has actually
-// happened yet - guarded on requireDraftNotStarted AND zero existing
+// happened yet - guarded on requireNoRealPick AND zero existing
 // draftPicks (a pre-draft keeper is still a draftPicks row), not just the
 // former, since a keeper added under the old format would otherwise be left
 // with a price but no round (or vice versa).
@@ -815,7 +822,9 @@ export const setDraftType = mutation({
     draftType: draftTypeValidator,
   },
   handler: async (ctx, args) => {
-    const { season, draft } = await requireDraftNotStarted(ctx, args.id);
+    // A hard stop at the first real pick (story 491); keepers already block
+    // it below, since their cost is in that draft type's terms.
+    const { season, draft } = await requireNoRealPick(ctx, args.id, "the draft type");
     if (args.draftType === (season.draftType ?? "auction")) {
       return await ctx.db.get(args.id);
     }
@@ -829,13 +838,16 @@ export const setDraftType = mutation({
       );
     }
     await ctx.db.patch(args.id, { draftType: args.draftType });
+    // A started draft with no picks yet: snake/linear gets a pick clock,
+    // auction doesn't.
+    if (draft.startedAt !== undefined) await syncDraftStatus(ctx, draft._id);
     return await ctx.db.get(args.id);
   },
 });
 
 // Corrects a season's guillotine/redraft status after creation - unlike
 // setDraftType/setUseKeepers above, this is never locked to pre-draft (no
-// requireDraftNotStarted, no Pro gate): nothing about leagueType is tied to
+// requireNoRealPick, no Pro gate): nothing about leagueType is tied to
 // already-recorded picks or keeper prices, and a commissioner fixing a wrong
 // provider-import guess (see convex/sleeper/league.ts's isSleeperGuillotine
 // and yahoo/league.ts's scoring_type read) is exactly as likely to need

@@ -15,8 +15,8 @@ import { clearDraftAutopick } from "./autopick";
 // Live-synced Sleeper/Yahoo drafts also start when the platform does
 // (startDraftForSyncInternal). Keepers never start a draft.
 //
-// startedAt locks league configuration (requireDraftNotStarted's callers)
-// and is what the pick clock and autopick key off.
+// startedAt locks the start time and turns on the pick clock and autopick;
+// most league settings stay editable after it (story 491).
 
 type StartedBy = NonNullable<Doc<"drafts">["startedBy"]>;
 
