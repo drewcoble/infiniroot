@@ -160,6 +160,48 @@ describe("ensureCurrentUser linking a Clerk sign-in", () => {
     });
   });
 
+  it("stores the display name typed on the shared sign-in for a new account (story 168)", async () => {
+    const s = await setup();
+    const as = s.asClerk("user_named", { email: "named@example.com", emailVerified: true });
+    const profile = await as.mutation(api.users.ensureCurrentUser, {
+      app: "infiniyoffs",
+      displayName: "  Commish Kim  ",
+    });
+
+    const users = await s.allUsers();
+    expect(users).toHaveLength(1);
+    expect(users[0]).toMatchObject({ name: "Commish Kim", createdVia: "clerk" });
+    // Commissioners see this name in Yoffs.
+    expect(profile?.name).toBe("Commish Kim");
+  });
+
+  it("caps the display name at 40 characters", async () => {
+    const s = await setup();
+    const as = s.asClerk("user_long", { email: "long@example.com", emailVerified: true });
+    await as.mutation(api.users.ensureCurrentUser, { displayName: "x".repeat(60) });
+    const [user] = await s.allUsers();
+    expect(user?.name).toBe("x".repeat(40));
+  });
+
+  it("never renames an account through displayName", async () => {
+    const s = await setup();
+    // Clerk already had a name for them.
+    const named = s.asClerk("user_has_name", {
+      email: "hasname@example.com",
+      emailVerified: true,
+      name: "Clerk Name",
+    });
+    await named.mutation(api.users.ensureCurrentUser, { displayName: "Other" });
+    // An existing (Convex Auth) person linked by email.
+    const existing = await s.insertUser({ email: "existing@example.com" });
+    const linked = s.asClerk("user_existing", { email: "existing@example.com", emailVerified: true });
+    await linked.mutation(api.users.ensureCurrentUser, { displayName: "Someone Else" });
+
+    const users = await s.allUsers();
+    expect(users.find((u) => u.clerkUserId === "user_has_name")?.name).toBe("Clerk Name");
+    expect((await s.getUser(existing))?.name).toBeUndefined();
+  });
+
   it("links by Clerk externalId (an imported account)", async () => {
     const s = await setup();
     const existing = await s.insertUser({ email: "old@example.com" });

@@ -4,7 +4,6 @@ import {
   useLocation,
   useNavigate,
 } from "@tanstack/react-router";
-import { Stack, Text } from "@mantine/core";
 // convex/react's useConvexAuth, NOT @convex-dev/auth/react's - the latter's
 // isAuthenticated only means "we have some token value in local state"
 // (tokenState !== null), true the instant a token is read from storage or a
@@ -14,11 +13,9 @@ import { Stack, Text } from "@mantine/core";
 // ConvexAuthState.d.ts) - the reliable signal for "is it safe to run an
 // authenticated query," which is exactly what gates <Outlet/> below.
 import { useConvexAuth } from "convex/react";
-import { AuthPanel } from "@shared/AuthPanel";
+import { SignInScreen } from "@shared/SignInScreen";
 import { useEnsureCurrentUser } from "@shared/auth/useEnsureCurrentUser";
-import { PageContainer } from "@shared/PageContainer";
 import { RouteErrorFallback } from "@shared/RouteErrorFallback";
-import { SignedOutHeader } from "@shared/SignedOutHeader";
 import { LoadingSplash, useLoadingSplash } from "@shared/LoadingSplash";
 
 export const Route = createRootRoute({
@@ -84,15 +81,11 @@ function RootContent({
 
   if (!isAuthenticated) {
     return (
-      <PageContainer>
-        <Stack gap="md">
-          <SignedOutHeader wordmark="draft" />
-          <Stack gap="md" maw={420} mx="auto">
-            <Text c="dimmed">Sign in to view projections and draft.</Text>
-            <AuthPanel afterAuthChange={onAuthChange} />
-          </Stack>
-        </Stack>
-      </PageContainer>
+      <SignInScreen
+        app="infinidraft"
+        intro="Sign in to view projections and draft."
+        afterAuthChange={onAuthChange}
+      />
     );
   }
 
