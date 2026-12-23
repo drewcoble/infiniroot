@@ -30,7 +30,7 @@ We use Convex's Resend component (`@convex-dev/resend`, registered in `convex/co
 - retries with backoff on 429 and 5xx
 - enqueue-time dedupe by idempotency key
 
-The rest of the codebase calls providers with raw `fetch`, and so does the older `convex/lib/email.ts`, which still sends Convex Auth's password-reset code and the Yahoo reconnect alert. Rebuilding the queue and retries by hand would be more code than the component.
+The rest of the codebase calls providers with raw `fetch`, and so does the older `convex/lib/email.ts`, which still sends Convex Auth's password-reset code (it goes away at the Clerk cutover). The Yahoo reconnect alert moved to `internal.email.send` in story 513. Rebuilding the queue and retries by hand would be more code than the component.
 
 The component keeps every email it sends in its own tables. Nothing cleans them up yet. Story 175 (auth and email usage check) should decide on a cleanup cron.
 

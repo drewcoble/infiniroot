@@ -3,6 +3,7 @@ import resendTest from "@convex-dev/resend/test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
+import { resolveAlerts } from "./infinidraft/yahoo/alerts";
 import schema from "./schema";
 import { modules } from "./test.setup";
 
@@ -178,6 +179,87 @@ describe("internal.email.send", () => {
     vi.stubEnv("CONVEX_CLOUD_URL", "http://127.0.0.1:3210");
     const { t, deliver } = setup();
     expect(await t.action(internal.email.send, welcomeTo("drew@example.com"))).toBeNull();
+    await deliver();
+
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("Yahoo reconnect alert", () => {
+  // Story 513: the dead-token email goes through internal.email.send, so it
+  // gets the do-not-send check. fetch only answers Resend's batch endpoint,
+  // so a send through the old convex/lib/email.ts sender would fail here.
+  const tokenFailed = (t: ReturnType<typeof setup>["t"], userId: Id<"users">) =>
+    t.action(internal.infinidraft.yahoo.alerts.notifyTokenFailure, { userId });
+
+  it("emails the commissioner the reconnect link", async () => {
+    const { t, insertUser, deliver } = setup();
+    const userId = await insertUser({ email: "commish@example.com" });
+    await tokenFailed(t, userId);
+    await deliver();
+
+    expect(sent).toHaveLength(1);
+    const [email] = sent;
+    expect(email).toMatchObject({
+      from: "InfiniFantasy <hello@mail.infinifantasy.com>",
+      to: ["commish@example.com"],
+      subject: "Reconnect Yahoo to keep InfiniFaab running",
+    });
+    expect(email!.html).toContain('href="https://faab.example.com/?yahooReconnect=1"');
+    expect(email!.text).toContain(
+      "Your Yahoo connection stopped working, so InfiniFaab can't read your league until you reconnect.",
+    );
+    expect(email!.text).toContain("Reconnect Yahoo");
+  });
+
+  it("sends once per failure, and again after a reconnect and a new failure", async () => {
+    const { t, insertUser, deliver } = setup();
+    const userId = await insertUser({ email: "commish@example.com" });
+    await tokenFailed(t, userId);
+    await tokenFailed(t, userId);
+    await deliver();
+    expect(sent).toHaveLength(1);
+
+    await t.run(async (ctx) => resolveAlerts(ctx, userId, { kind: "token_failed" }));
+    await tokenFailed(t, userId);
+    await deliver();
+    expect(sent).toHaveLength(2);
+  });
+
+  it("skips an address on the do-not-send list and logs why, but still raises the alert", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const { t, insertUser, deliver } = setup();
+    await t.run(async (ctx) =>
+      ctx.db.insert("emailSuppressions", { email: "commish@example.com", reason: "complained", createdAt: 0 }),
+    );
+    const userId = await insertUser({ email: "Commish@Example.com" });
+    await tokenFailed(t, userId);
+    await deliver();
+
+    expect(fetch).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("Not sending yahooReconnect (yahooReconnect:"));
+    expect(log).toHaveBeenCalledWith(
+      expect.stringContaining("is on the do-not-send list because its owner marked our mail as spam."),
+    );
+    const alerts = await t.run(async (ctx) => ctx.db.query("yahooAlerts").collect());
+    expect(alerts.map((row) => row.kind)).toEqual(["token_failed"]);
+    log.mockRestore();
+  });
+
+  it("goes out without the button when the app's base URL isn't set", async () => {
+    vi.stubEnv("APP_BASE_URL_INFINIFAAB", "");
+    const { t, insertUser, deliver } = setup();
+    await tokenFailed(t, await insertUser({ email: "commish@example.com" }));
+    await deliver();
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.html).not.toContain("yahooReconnect=1");
+    expect(sent[0]!.text).not.toContain("Reconnect Yahoo");
+  });
+
+  it("sends nothing when the commissioner has no email", async () => {
+    const { t, insertUser, deliver } = setup();
+    await tokenFailed(t, await insertUser({}));
     await deliver();
 
     expect(fetch).not.toHaveBeenCalled();

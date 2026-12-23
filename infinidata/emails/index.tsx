@@ -2,6 +2,7 @@ import { render } from "react-email";
 import type { ReactElement } from "react";
 import type { EmailApp, EmailMessage } from "../convex/lib/emailMessages";
 import WelcomeEmail, { welcomeSubject } from "./welcome";
+import YahooReconnectEmail, { YAHOO_RECONNECT_SUBJECT } from "./yahooReconnect";
 
 export interface EmailContext {
   app: EmailApp;
@@ -22,6 +23,11 @@ function build(message: EmailMessage, context: EmailContext): { subject: string;
       return {
         subject: welcomeSubject(context.app),
         element: <WelcomeEmail {...context} name={message.data.name} />,
+      };
+    case "yahooReconnect":
+      return {
+        subject: YAHOO_RECONNECT_SUBJECT,
+        element: <YahooReconnectEmail link={message.data.link} />,
       };
   }
 }

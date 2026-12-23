@@ -8,8 +8,9 @@ import { emailEventOutcome } from "./lib/emailSuppressions";
 // (convex/http.ts), the Resend component updates its own copy of the email,
 // then calls recordResendEvent through its callback queue (the onEmailEvent
 // option in convex/email.tsx). Events for email the component didn't send
-// (the older convex/lib/email.ts sender, or another deployment's mail on the
-// same Resend account) are dropped by the component before they reach us.
+// (the older convex/lib/email.ts password-reset sender, or another
+// deployment's mail on the same Resend account) are dropped by the component
+// before they reach us.
 
 export const EMAIL_EVENT_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 const PURGE_BATCH = 100;
