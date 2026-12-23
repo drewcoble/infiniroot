@@ -55,6 +55,11 @@ interface MobileNominationProps {
 
   teams: Doc<"seasonTeams">[];
   selfTeamId: Id<"seasonTeams">;
+  // Your roster still has an empty spot. The server's nomination turn can
+  // sit on a full team (it doesn't skip past one while its last player is
+  // on the block, and stays put after the draft's last pick), so the
+  // "your turn" pill also needs this.
+  selfHasOpenSpot: boolean;
 
   activeNomination: Doc<"draftNominations"> | undefined;
   nominatedPlayer: { name: string; team: string | null } | undefined;
@@ -130,6 +135,7 @@ export function MobileNomination({
   onSetTurnTeam,
   teams,
   selfTeamId,
+  selfHasOpenSpot,
   activeNomination,
   nominatedPlayer,
   nominatedValue,
@@ -207,6 +213,7 @@ export function MobileNomination({
     nominationOrderEnabled &&
     !hasActiveNomination &&
     !!selfTeamId &&
+    selfHasOpenSpot &&
     turnTeamId === selfTeamId;
 
   return (

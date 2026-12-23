@@ -262,7 +262,7 @@ function LeagueLayout() {
       // (DRAFT_FAB_CLEARANCE, about 133px) and a minimized sheet's peek
       // card, so the last rows of a list can scroll out from under them.
       pb={{
-        base: `calc(${hasPickButton ? Math.max(230, DRAFT_FAB_CLEARANCE + 24) : 116}px + env(safe-area-inset-bottom))`,
+        base: `calc(${hasPickButton ? Math.max(230, DRAFT_FAB_CLEARANCE + 24) /* keeps 230 unless the button grows */ : 116}px + env(safe-area-inset-bottom))`,
         sm: "xl",
       }}
     >
