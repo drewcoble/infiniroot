@@ -11,7 +11,7 @@ export const YAHOO_RECONNECT_SUBJECT = "Reconnect Yahoo to keep InfiniFaab runni
 
 // Story 513: the email half of a dead Yahoo token alert
 // (convex/infinidraft/yahoo/alerts.ts notifyTokenFailure), moved off the old
-// convex/lib/email.ts sender so it goes through internal.email.send and its
+// raw-fetch sender (since deleted) so it goes through internal.email.send and its
 // do-not-send check. Same subject, words and link as before.
 export default function YahooReconnectEmail({ link }: YahooReconnectEmailProps) {
   return (
