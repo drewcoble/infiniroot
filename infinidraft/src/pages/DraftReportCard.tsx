@@ -37,6 +37,7 @@ import { scoringConfigFromSeason } from "@shared/relevantPlayers";
 import { WEEK } from "../constants/general";
 import { useRookieFpids } from "../hooks/useRookieFpids";
 import { InfiniLeagueCard } from "../components/InfiniLeagueCard";
+import { YourGradeCard } from "../components/YourGradeCard";
 import { Share2 } from "lucide-react";
 
 interface DraftReportCardProps {
@@ -289,6 +290,14 @@ export function DraftReportCard({ seasonId, inApp = false }: DraftReportCardProp
         <Title order={2}>{settings.name} Report Card</Title>
         {inApp && <ShareReportCardButton seasonId={seasonId} />}
       </Group>
+      {inApp && selfTeam && (
+        <YourGradeCard
+          team={selfTeam}
+          rank={teams.indexOf(selfTeam) + 1}
+          totalTeams={teams.length}
+          isAuction={isAuction}
+        />
+      )}
       {inApp && (
         <InfiniLeagueCard
           seasonId={seasonId}
