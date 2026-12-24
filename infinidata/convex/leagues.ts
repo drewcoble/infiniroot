@@ -73,7 +73,7 @@ export interface SeasonWithLeagueName extends Doc<"seasons"> {
   // convex/infinidraft/draft/lifecycle.ts's setDraftStartTime).
   draftScheduledStartAt?: number;
   // Set when the commissioner ended the draft early (story 492); drives the
-  // Reopen banner on the end-of-draft screen.
+  // Reopen row in Options.
   draftEndedAt?: number;
   // Live-sync-from-Sleeper fields, joined from the same real draft doc (see
   // schema.ts's drafts.sleeper* fields and convex/sleeper/draftSync.ts) -

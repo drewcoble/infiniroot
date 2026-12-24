@@ -233,6 +233,23 @@ export const endDraft = mutation({
     if (draft.status === "complete") {
       throw new Error("This draft is already complete.");
     }
+    // A draft mirrored live from Sleeper or Yahoo keeps getting the
+    // platform's picks, which would land after the report card was built.
+    if (isLiveSynced(draft)) {
+      throw new Error(
+        "This draft follows your league's live draft. Turn off live sync in league settings to end it here.",
+      );
+    }
+    // isKeeper is optional (absent means a real pick), so this can't use
+    // by_draft_keeper's eq(false).
+    const realPick = await ctx.db
+      .query("draftPicks")
+      .withIndex("by_draft_sequence", (q) => q.eq("draftId", draft._id))
+      .filter((q) => q.neq(q.field("isKeeper"), true))
+      .first();
+    if (!realPick) {
+      throw new Error("No picks have been made yet, so there's nothing to grade.");
+    }
     const nomination = await ctx.db
       .query("draftNominations")
       .withIndex("by_draft", (q) => q.eq("draftId", draft._id))
@@ -288,6 +305,12 @@ export const reopenDraft = mutation({
     if (laterPick) {
       throw new Error("A pick was added after the draft ended, so it can't reopen.");
     }
+    await ctx.db.patch(draft._id, { endedAt: undefined, endedAtSequence: undefined });
+    await syncDraftStatus(ctx, draft._id);
+    // A roster that filled up meanwhile (say the bench shrank) keeps the
+    // draft complete, and its report card stands.
+    const after = await ctx.db.get(draft._id);
+    if (after?.status === "complete") return null;
     const snapshots = await ctx.db
       .query("draftReportCardSnapshots")
       .withIndex("by_draft_week_scoring", (q) => q.eq("draftId", draft._id))
@@ -298,14 +321,13 @@ export const reopenDraft = mutation({
       .withIndex("by_draft_week_scoring", (q) => q.eq("draftId", draft._id))
       .collect();
     for (const row of summaries) await ctx.db.delete(row._id);
-    await ctx.db.patch(draft._id, { endedAt: undefined, endedAtSequence: undefined });
-    await syncDraftStatus(ctx, draft._id);
     return null;
   },
 });
 
 // What the End draft confirm shows: spots filled out of the total, and how
-// many teams still have an empty spot. Read only when the confirm opens.
+// many teams still have an empty spot. Read while the confirm is open, and
+// for an ended draft's Reopen row.
 export const getEndDraftPreview = query({
   args: { seasonId: v.id("seasons") },
   handler: async (ctx, args) => {
@@ -331,11 +353,13 @@ export const getEndDraftPreview = query({
       const key = pick.teamId as string;
       picksByTeam.set(key, (picksByTeam.get(key) ?? 0) + 1);
     }
-    let total = 0;
+    // Same total the "complete" check uses (rosterSlots x teamCount, less
+    // forfeited slots).
+    const forfeitedTotal = [...forfeitedByTeam.values()].reduce((sum, n) => sum + n, 0);
+    const total = Math.max(0, rosterSize * season.teamCount - forfeitedTotal);
     let teamsWithEmptySpots = 0;
     for (const team of teams) {
       const needed = Math.max(0, rosterSize - (forfeitedByTeam.get(team._id) ?? 0));
-      total += needed;
       if ((picksByTeam.get(team._id) ?? 0) < needed) teamsWithEmptySpots++;
     }
     const filled = Math.min(picks.length, total);

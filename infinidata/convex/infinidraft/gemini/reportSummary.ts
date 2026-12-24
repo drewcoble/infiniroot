@@ -208,8 +208,23 @@ export const saveSummary = internalMutation({
       v.object({ teamId: v.id("seasonTeams"), summary: v.string() }),
     ),
     model: v.string(),
+    // When the recap's snapshot was in hand. A Reopen (story 492) clears
+    // the snapshot, and ending again builds a newer one, so a recap that
+    // finishes after either is about picks that may have changed: skip it.
+    requestedAt: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
+    if (args.requestedAt !== undefined) {
+      const draft = await ctx.db.get(args.draftId);
+      if (!draft || draft.status !== "complete") return;
+      const snapshot = await ctx.db
+        .query("draftReportCardSnapshots")
+        .withIndex("by_draft_week_scoring", (q) =>
+          q.eq("draftId", args.draftId).eq("week", args.week).eq("scoring", args.scoring),
+        )
+        .first();
+      if (!snapshot || snapshot.generatedAt > args.requestedAt) return;
+    }
     const existing = await ctx.db
       .query("draftReportSummaries")
       .withIndex("by_draft_week_scoring", (q) =>
@@ -267,6 +282,7 @@ export const generateReportSummary = internalAction({
     // a separate live computation of its own (see draftReportCardSnapshots'
     // schema comment on why those two can drift).
     await ctx.runMutation(internal.infinidraft.draft.reportCard.snapshotReportCard, args);
+    const requestedAt = Date.now();
 
     const data = await ctx.runQuery(
       internal.infinidraft.draft.reportCard.getReportCardDataForSummary,
@@ -324,6 +340,7 @@ export const generateReportSummary = internalAction({
       summary: parsed.leagueRecap,
       teamSummaries,
       model: MODEL,
+      requestedAt,
     });
   },
 });

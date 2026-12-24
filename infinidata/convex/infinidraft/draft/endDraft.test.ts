@@ -2,7 +2,7 @@ import { convexTest } from "convex-test";
 import { describe, expect, it } from "vitest";
 import schema from "../../schema";
 import { modules } from "../../test.setup";
-import { api } from "../../_generated/api";
+import { api, internal } from "../../_generated/api";
 import type { Id } from "../../_generated/dataModel";
 
 /**
@@ -150,6 +150,7 @@ describe("End draft (story 492)", () => {
 
   it("takes the player off the auction block and gives the nominator the turn back", async () => {
     const s = await setup();
+    await s.addPick(s.teams[0]!, 101, { price: 10 });
     await s.t.run(async (ctx) => {
       await ctx.db.insert("draftNominations", {
         draftId: s.draftId,
@@ -175,8 +176,9 @@ describe("End draft (story 492)", () => {
     expect(left.turn?.currentTeamId).toBe(s.teams[1]);
   });
 
-  it("refuses a keeper while ended", async () => {
+  it("refuses a keeper or a pick change while ended", async () => {
     const s = await setup();
+    const pickId = await s.addPick(s.teams[0]!, 101, { price: 10 });
     await s.owner.mutation(api.infinidraft.draft.lifecycle.endDraft, { seasonId: s.seasonId });
     await expect(
       s.owner.mutation(api.infinidraft.draft.picks.addKeeper, {
@@ -186,6 +188,29 @@ describe("End draft (story 492)", () => {
         price: 5,
       }),
     ).rejects.toThrow(/draft has ended/);
+    await expect(
+      s.owner.mutation(api.infinidraft.draft.picks.removePick, { pickId }),
+    ).rejects.toThrow(/draft has ended/);
+    await expect(
+      s.owner.mutation(api.infinidraft.draft.picks.undoLastPick, { seasonId: s.seasonId }),
+    ).rejects.toThrow(/draft has ended/);
+  });
+
+  it("refuses a draft with no real pick yet", async () => {
+    const s = await setup();
+    await s.addPick(s.teams[0]!, 101, { price: 10, isKeeper: true });
+    await expect(
+      s.owner.mutation(api.infinidraft.draft.lifecycle.endDraft, { seasonId: s.seasonId }),
+    ).rejects.toThrow(/No picks have been made/);
+  });
+
+  it("refuses a draft that follows a live Sleeper draft", async () => {
+    const s = await setup();
+    await s.addPick(s.teams[0]!, 101, { price: 10 });
+    await s.t.run(async (ctx) => ctx.db.patch(s.draftId, { sleeperSyncEnabled: true }));
+    await expect(
+      s.owner.mutation(api.infinidraft.draft.lifecycle.endDraft, { seasonId: s.seasonId }),
+    ).rejects.toThrow(/live draft/);
   });
 });
 
@@ -233,6 +258,47 @@ describe("Reopen (story 492)", () => {
       s.owner.mutation(api.infinidraft.draft.lifecycle.reopenDraft, { seasonId: s.seasonId }),
     ).rejects.toThrow(/pick was added after/);
     expect((await s.draft())?.status).toBe("complete");
+  });
+
+  it("keeps the report card when the roster filled up meanwhile", async () => {
+    const s = await setup();
+    await s.addPick(s.teams[0]!, 101, { price: 10 });
+    await s.addPick(s.teams[1]!, 102, { price: 10 });
+    await s.addPick(s.teams[2]!, 103, { price: 10 });
+    await s.owner.mutation(api.infinidraft.draft.lifecycle.endDraft, { seasonId: s.seasonId });
+    await s.t.run(async (ctx) => {
+      const season = (await ctx.db.get(s.seasonId))!;
+      await ctx.db.patch(s.seasonId, { rosterSlots: { ...season.rosterSlots, BENCH: 0 } });
+      await ctx.db.insert("draftReportCardSnapshots", {
+        draftId: s.draftId,
+        week: "0",
+        scoring: "PPR",
+        data: {},
+        generatedAt: 0,
+      });
+    });
+    await s.owner.mutation(api.infinidraft.draft.lifecycle.reopenDraft, { seasonId: s.seasonId });
+    expect((await s.draft())?.status).toBe("complete");
+    const snapshots = await s.t.run(async (ctx) => ctx.db.query("draftReportCardSnapshots").collect());
+    expect(snapshots).toHaveLength(1);
+  });
+
+  it("skips an AI recap that finishes after a Reopen", async () => {
+    const s = await setup();
+    await s.addPick(s.teams[0]!, 101, { price: 10 });
+    await s.owner.mutation(api.infinidraft.draft.lifecycle.endDraft, { seasonId: s.seasonId });
+    await s.owner.mutation(api.infinidraft.draft.lifecycle.reopenDraft, { seasonId: s.seasonId });
+    await s.t.mutation(internal.infinidraft.gemini.reportSummary.saveSummary, {
+      draftId: s.draftId,
+      week: "0",
+      scoring: "PPR",
+      summary: "Stale",
+      teamSummaries: [],
+      model: "test",
+      requestedAt: 1,
+    });
+    const summaries = await s.t.run(async (ctx) => ctx.db.query("draftReportSummaries").collect());
+    expect(summaries).toHaveLength(0);
   });
 
   it("has nothing to reopen for a draft that filled up", async () => {

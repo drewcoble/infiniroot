@@ -131,7 +131,13 @@ export function EndDraftSection({
               </Alert>
             )}
             <Group justify="flex-end" gap="sm">
-              <Button variant="default" onClick={() => setConfirming(false)}>
+              <Button
+                variant="default"
+                onClick={() => {
+                  setConfirming(false);
+                  setError(null);
+                }}
+              >
                 Keep drafting
               </Button>
               <Button

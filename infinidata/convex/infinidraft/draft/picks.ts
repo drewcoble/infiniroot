@@ -33,6 +33,14 @@ import {
   teamPositionsInRound,
 } from "./pickSlots";
 
+// While the commissioner has the draft ended (story 492), its picks stay
+// as the report card has them: Reopen first to change any.
+function assertNotEnded(draft: { endedAt?: number }, what = "change picks"): void {
+  if (draft.endedAt !== undefined) {
+    throw new Error(`The draft has ended. Reopen it to ${what}.`);
+  }
+}
+
 export const listDraftPicks = query({
   args: { seasonId: v.id("seasons") },
   handler: async (ctx, args) => {
@@ -609,9 +617,7 @@ export const addKeeper = mutation({
     // Keepers stay editable after the start (story 491), as long as the
     // keeper fits the team's roster and budget.
     const { season, draft } = await requireDraftOwner(ctx, args.seasonId);
-    if (draft.endedAt !== undefined) {
-      throw new Error("The draft has ended. Reopen it to add a keeper.");
-    }
+    assertNotEnded(draft, "add a keeper");
     const draftType = resolveDraftType(season, draft);
 
     const team = await ctx.db.get(args.teamId);
@@ -778,6 +784,7 @@ export const removeKeeper = mutation({
       throw new Error("Pick not found.");
     }
     const draft = await requireSeasonForPick(ctx, pick);
+    assertNotEnded(draft);
     if (!pick.isKeeper) {
       throw new Error("This pick isn't a keeper.");
     }
@@ -829,6 +836,7 @@ export const setKeeperPrice = mutation({
       throw new Error("Pick not found.");
     }
     const draft = await requireSeasonForPick(ctx, pick);
+    assertNotEnded(draft);
     if (!pick.isKeeper) {
       throw new Error("This pick isn't a keeper.");
     }
@@ -860,6 +868,7 @@ export const setKeeperRound = mutation({
       throw new Error("Pick not found.");
     }
     const draft = await requireSeasonForPick(ctx, pick);
+    assertNotEnded(draft);
     if (!pick.isKeeper) {
       throw new Error("This pick isn't a keeper.");
     }
@@ -917,6 +926,7 @@ export const setKeeperTeam = mutation({
       throw new Error("Pick not found.");
     }
     const draft = await requireSeasonForPick(ctx, pick);
+    assertNotEnded(draft);
     if (!pick.isKeeper) {
       throw new Error("This pick isn't a keeper.");
     }
@@ -1009,6 +1019,7 @@ export const removePick = mutation({
       throw new Error("Pick not found.");
     }
     const draft = await requireSeasonForPick(ctx, pick);
+    assertNotEnded(draft);
     // Any pick, keeper or not, can be removed any time (story 491 unlocked
     // keepers after the start) - that's this mutation's whole purpose for
     // the Draft Room's roster-correction views - except a snake keeper in a
@@ -1040,6 +1051,7 @@ export const undoLastPick = mutation({
   args: { seasonId: v.id("seasons") },
   handler: async (ctx, args) => {
     const { draft } = await requireDraftOwner(ctx, args.seasonId);
+    assertNotEnded(draft);
     const lastPick = await ctx.db
       .query("draftPicks")
       .withIndex("by_draft_sequence", (q) => q.eq("draftId", draft._id))
