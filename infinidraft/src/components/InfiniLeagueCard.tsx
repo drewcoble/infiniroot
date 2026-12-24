@@ -12,7 +12,7 @@ const INFINILEAGUE_URL = "https://league.infinifantasy.com";
 // to change easily.
 const INFINILEAGUE_HEADLINE = {
   A: "Continue your dominance",
-  B: "Solid draft. Let's turn it into a title run.",
+  B: "Not too shabby",
   C: "It's all uphill from here.",
 } as const;
 
