@@ -69,6 +69,7 @@ export function InfiniLeagueCard({
             <List.Item>Lineups</List.Item>
             <List.Item>Matchups</List.Item>
             <List.Item>Trades</List.Item>
+            <List.Item>Waivers/FAAB</List.Item>
           </List>
           {synced && (
             <Text size="sm" c="dimmed">
