@@ -16,6 +16,7 @@ import {
 } from "../Setup/summaries";
 import { useSetupLeague, type SetupLeague } from "../Setup/useSetupLeague";
 import classes from "./Options.module.css";
+import { EndDraftSection } from "./EndDraft";
 
 // Story 473 part 2 (design D16): every setup choice stays editable here
 // after setup. Each row opens that one setup step, which saves and comes
@@ -177,6 +178,11 @@ function OptionsList({ league }: { league: SetupLeague }) {
           </div>
         </Stack>
       ))}
+      <EndDraftSection
+        seasonId={seasonId}
+        draftStatus={season.draftStatus}
+        endedAt={season.draftEndedAt}
+      />
     </Stack>
   );
 }

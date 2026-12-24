@@ -1106,6 +1106,13 @@ export default defineSchema({
     // added before the draft starts must not flip status away from
     // "pre_draft", since keepers are just draftPicks rows with isKeeper: true.
     startedAt: v.optional(v.number()),
+    // Story 492: the commissioner ended the draft early with empty spots
+    // (End draft in Options). While set, status is "complete" whatever the
+    // roster count. endedAtSequence is the highest pick sequence at the
+    // end, so Reopen can tell whether a pick was added after (only a
+    // live-synced platform pick can be; in-app picks are refused).
+    endedAt: v.optional(v.number()),
+    endedAtSequence: v.optional(v.number()),
     // What started it. A "first_pick" start goes back to not started if
     // that pick is taken back with no other real pick left (see
     // lifecycle.ts's revertFirstPickStartIfEmpty).
