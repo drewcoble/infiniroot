@@ -32,7 +32,7 @@ interface LeagueImportWizardProps {
 // "Import from Sleeper" branch of the "+ New League" flow (see Part 4 of the
 // plan doc, and LeagueCreateChoice.tsx for the fork into this vs. Custom
 // Setup). Three steps: find leagues by Sleeper username (same picker pattern
-// as the Yahoo connect flow - see SeasonSettingsTab.tsx), pick one to load
+// as the Yahoo connect flow - see YahooLeagueImportWizard.tsx), pick one to load
 // its preview, then review/edit the mapped settings (reusing SettingsForm
 // as-is) plus team names/self-selection and an optional prior-season
 // keeper-history import, before creating the league.

@@ -42,9 +42,8 @@ export function BillingPage() {
   const [isReconciling, setIsReconciling] = useState(false);
 
   // Right after a successful Stripe Checkout, reconcile immediately instead
-  // of waiting on the webhook - same "read window.location.search once,
-  // clear it, react" pattern SeasonSettingsTab.tsx uses for the Yahoo OAuth
-  // redirect.
+  // of waiting on the webhook: read window.location.search once, clear it,
+  // react.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const checkout = params.get("checkout");
