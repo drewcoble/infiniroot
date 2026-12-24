@@ -7,6 +7,7 @@ import { DraftTab } from "../../../pages/DraftRoom/DraftTab";
 import { SnakeDraftTab } from "../../../pages/DraftRoom/SnakeDraftTab";
 import { useSelfTeam } from "../../../hooks/useSelfTeam";
 import { GlassSkeletonList } from "../../../components/cards/GlassSkeletonList";
+import { DraftEndScreen } from "../../../pages/DraftEnd/DraftEndScreen";
 
 export const Route = createFileRoute("/league/$leagueId/draft")({
   component: DraftRouteLeaf,
@@ -34,6 +35,13 @@ function DraftRouteLeaf() {
   }
   if (!selfTeamResult) {
     return <GlassSkeletonList />;
+  }
+
+  // Story 493: once the draft is over (every spot filled, or the
+  // commissioner's End draft), this tab is the report card and the
+  // InfiniLeague hand-off.
+  if (settings?.draftStatus === "complete") {
+    return <DraftEndScreen season={settings} scoringSource={settings} />;
   }
 
   // Absent means "auction" (see convex/draftType.ts's resolveDraftType).
