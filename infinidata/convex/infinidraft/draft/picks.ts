@@ -609,6 +609,9 @@ export const addKeeper = mutation({
     // Keepers stay editable after the start (story 491), as long as the
     // keeper fits the team's roster and budget.
     const { season, draft } = await requireDraftOwner(ctx, args.seasonId);
+    if (draft.endedAt !== undefined) {
+      throw new Error("The draft has ended. Reopen it to add a keeper.");
+    }
     const draftType = resolveDraftType(season, draft);
 
     const team = await ctx.db.get(args.teamId);

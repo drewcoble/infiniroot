@@ -58,7 +58,8 @@ export async function syncDraftStatus(
       picks.length,
       forfeitedSlotsCount,
     );
-    newStatus = complete ? "complete" : "in_progress";
+    // Ended early by the commissioner (story 492): complete with empty spots.
+    newStatus = complete || draft.endedAt !== undefined ? "complete" : "in_progress";
   }
 
   if (draft.status !== newStatus) {

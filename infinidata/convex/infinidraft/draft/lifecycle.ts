@@ -1,11 +1,13 @@
 import { v } from "convex/values";
-import { internalMutation, mutation } from "../../_generated/server";
+import { internalMutation, mutation, query } from "../../_generated/server";
 import type { MutationCtx } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { internal } from "../../_generated/api";
 import { requireDraftNotStarted, requireDraftOwner } from "../../lib/access";
 import { syncDraftStatus } from "./status";
 import { clearDraftAutopick } from "./autopick";
+import { expandRosterSlots } from "../../lib/rosterSlots";
+import { listTouchedSlots } from "./pickSlots";
 
 // Story 490: there's no Start Draft button. A draft starts at whichever
 // comes first:
@@ -212,5 +214,131 @@ export const startDraftForSyncInternal = internalMutation({
     if (!draft) return null;
     await startDraftNow(ctx, draft, "platform");
     return null;
+  },
+});
+
+// Story 492: the commissioner ends the draft with spots still empty (the
+// league's real draft is over, or the bench count here was off). Ending
+// marks it complete, which stops the pick clock and autopick (both only
+// run while status is "in_progress") and builds the report card from the
+// picks made. A player on the auction block is taken off it, and the
+// nominating team gets its turn back for a reopen. Reopen undoes it.
+export const endDraft = mutation({
+  args: { seasonId: v.id("seasons") },
+  handler: async (ctx, args) => {
+    const { draft } = await requireDraftOwner(ctx, args.seasonId);
+    if (draft.startedAt === undefined) {
+      throw new Error("The draft hasn't started yet.");
+    }
+    if (draft.status === "complete") {
+      throw new Error("This draft is already complete.");
+    }
+    const nomination = await ctx.db
+      .query("draftNominations")
+      .withIndex("by_draft", (q) => q.eq("draftId", draft._id))
+      .first();
+    if (nomination) {
+      await ctx.db.delete(nomination._id);
+      if (nomination.nominatingTeamId) {
+        const turn = await ctx.db
+          .query("draftNominationTurns")
+          .withIndex("by_draft", (q) => q.eq("draftId", draft._id))
+          .first();
+        if (turn) {
+          await ctx.db.patch(turn._id, {
+            currentTeamId: nomination.nominatingTeamId,
+            direction: 1,
+            updatedAt: Date.now(),
+          });
+        }
+      }
+    }
+    const lastPick = await ctx.db
+      .query("draftPicks")
+      .withIndex("by_draft_sequence", (q) => q.eq("draftId", draft._id))
+      .order("desc")
+      .first();
+    await ctx.db.patch(draft._id, {
+      endedAt: Date.now(),
+      endedAtSequence: lastPick?.sequence ?? 0,
+    });
+    await syncDraftStatus(ctx, draft._id);
+    return null;
+  },
+});
+
+// Puts an ended draft back in progress, as long as no pick was added after
+// it ended. The report card built at the end (its frozen numbers and AI
+// recap) is cleared, so ending again builds a fresh one from the picks
+// then. A draft whose roster filled up stays complete.
+export const reopenDraft = mutation({
+  args: { seasonId: v.id("seasons") },
+  handler: async (ctx, args) => {
+    const { draft } = await requireDraftOwner(ctx, args.seasonId);
+    if (draft.endedAt === undefined) {
+      throw new Error("This draft wasn't ended early, so there's nothing to reopen.");
+    }
+    const endedAtSequence = draft.endedAtSequence ?? 0;
+    const laterPick = await ctx.db
+      .query("draftPicks")
+      .withIndex("by_draft_sequence", (q) =>
+        q.eq("draftId", draft._id).gt("sequence", endedAtSequence),
+      )
+      .first();
+    if (laterPick) {
+      throw new Error("A pick was added after the draft ended, so it can't reopen.");
+    }
+    const snapshots = await ctx.db
+      .query("draftReportCardSnapshots")
+      .withIndex("by_draft_week_scoring", (q) => q.eq("draftId", draft._id))
+      .collect();
+    for (const row of snapshots) await ctx.db.delete(row._id);
+    const summaries = await ctx.db
+      .query("draftReportSummaries")
+      .withIndex("by_draft_week_scoring", (q) => q.eq("draftId", draft._id))
+      .collect();
+    for (const row of summaries) await ctx.db.delete(row._id);
+    await ctx.db.patch(draft._id, { endedAt: undefined, endedAtSequence: undefined });
+    await syncDraftStatus(ctx, draft._id);
+    return null;
+  },
+});
+
+// What the End draft confirm shows: spots filled out of the total, and how
+// many teams still have an empty spot. Read only when the confirm opens.
+export const getEndDraftPreview = query({
+  args: { seasonId: v.id("seasons") },
+  handler: async (ctx, args) => {
+    const { season, draft } = await requireDraftOwner(ctx, args.seasonId);
+    const rosterSize = expandRosterSlots(season.rosterSlots).length;
+    const picks = await ctx.db
+      .query("draftPicks")
+      .withIndex("by_draft_sequence", (q) => q.eq("draftId", draft._id))
+      .collect();
+    const teams = await ctx.db
+      .query("seasonTeams")
+      .withIndex("by_season", (q) => q.eq("seasonId", args.seasonId))
+      .collect();
+    const forfeitedByTeam = new Map<string, number>();
+    for (const row of await listTouchedSlots(ctx, draft._id)) {
+      if (row.currentTeamId === null) {
+        const key = row.originalTeamId as string;
+        forfeitedByTeam.set(key, (forfeitedByTeam.get(key) ?? 0) + 1);
+      }
+    }
+    const picksByTeam = new Map<string, number>();
+    for (const pick of picks) {
+      const key = pick.teamId as string;
+      picksByTeam.set(key, (picksByTeam.get(key) ?? 0) + 1);
+    }
+    let total = 0;
+    let teamsWithEmptySpots = 0;
+    for (const team of teams) {
+      const needed = Math.max(0, rosterSize - (forfeitedByTeam.get(team._id) ?? 0));
+      total += needed;
+      if ((picksByTeam.get(team._id) ?? 0) < needed) teamsWithEmptySpots++;
+    }
+    const filled = Math.min(picks.length, total);
+    return { filled, total, empty: total - filled, teamsWithEmptySpots };
   },
 });

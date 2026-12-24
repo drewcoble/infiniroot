@@ -72,6 +72,9 @@ export interface SeasonWithLeagueName extends Doc<"seasons"> {
   // The real draft's set start time, if any (story 490, see
   // convex/infinidraft/draft/lifecycle.ts's setDraftStartTime).
   draftScheduledStartAt?: number;
+  // Set when the commissioner ended the draft early (story 492); drives the
+  // Reopen banner on the end-of-draft screen.
+  draftEndedAt?: number;
   // Live-sync-from-Sleeper fields, joined from the same real draft doc (see
   // schema.ts's drafts.sleeper* fields and convex/sleeper/draftSync.ts) -
   // lets SeasonSettingsTab and the Draft Room read sync state off the same
@@ -209,6 +212,7 @@ export const listLinkedSeasons = query({
           ...season,
           name: league.name,
           draftStatus: draft?.status ?? "pre_draft",
+          ...(draft?.endedAt !== undefined ? { draftEndedAt: draft.endedAt } : {}),
           ...(draft?.scheduledStartAt !== undefined
             ? { draftScheduledStartAt: draft.scheduledStartAt }
             : {}),
@@ -246,6 +250,7 @@ async function seasonWithLeagueName(
     ...season,
     name: league.name,
     draftStatus: draft?.status ?? "pre_draft",
+    ...(draft?.endedAt !== undefined ? { draftEndedAt: draft.endedAt } : {}),
     ...(draft?.scheduledStartAt !== undefined
       ? { draftScheduledStartAt: draft.scheduledStartAt }
       : {}),
@@ -405,6 +410,7 @@ export const getSeasonPublic = query({
       ...season,
       name: league.name,
       draftStatus: draft?.status ?? "pre_draft",
+      ...(draft?.endedAt !== undefined ? { draftEndedAt: draft.endedAt } : {}),
       ...(draft?.scheduledStartAt !== undefined
         ? { draftScheduledStartAt: draft.scheduledStartAt }
         : {}),
