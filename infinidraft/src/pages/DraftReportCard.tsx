@@ -276,13 +276,9 @@ export function DraftReportCard({ seasonId, inApp = false }: DraftReportCardProp
   const teams = [...data.teams].sort((a, b) => b.gradeScore - a.gradeScore);
 
   const selfTeam = data.teams.find((team) => team.isSelf);
-  const syncedFrom = settings.sleeperLeagueId
-    ? "Sleeper"
-    : settings.yahooLeagueKey
-      ? "Yahoo"
-      : settings.espnLeagueId
-        ? "ESPN"
-        : null;
+  const synced = Boolean(
+    settings.sleeperLeagueId || settings.yahooLeagueKey || settings.espnLeagueId,
+  );
 
   return (
     <Stack gap="lg">
@@ -303,7 +299,7 @@ export function DraftReportCard({ seasonId, inApp = false }: DraftReportCardProp
           seasonId={seasonId}
           leagueName={settings.name}
           selfLetter={selfTeam?.letter}
-          syncedFrom={syncedFrom}
+          synced={synced}
         />
       )}
       <Card padding="md">

@@ -1,19 +1,19 @@
-import { Button, Group, Stack, Text } from "@mantine/core";
+import { Button, Group, List, Stack, Text } from "@mantine/core";
 import { ArrowRight, ExternalLink } from "lucide-react";
 import glass from "@shared/glass/GlassMatchupCard.module.css";
 
-// Where "Connect InfiniLeague" goes: this league in InfiniLeague's own app
+// Where "Continue on InfiniLeague" goes: this league in InfiniLeague's own app
 // (same seasons, same account).
 const INFINILEAGUE_URL = "https://league.infinifantasy.com";
 
-// The headline, by the viewer's grade (Drew, Dec 23: A = "Continue your
-// dominance"). The B and C lines are the ones proposed on the design and
-// still waiting on Drew's OK (story 74), so they live here, in one place,
-// to change easily.
+// The headline, by the viewer's grade (Drew, Dec 24). Light on purpose:
+// the body under it says what InfiniLeague is for.
 const INFINILEAGUE_HEADLINE = {
-  A: "Continue your dominance",
+  A: "Let's gooooooo",
   B: "Not too shabby",
   C: "It's all uphill from here.",
+  D: "Maybe the other teams will get hurt?",
+  F: "yikes.",
 } as const;
 
 function headlineFor(letter: string | undefined): string {
@@ -21,7 +21,9 @@ function headlineFor(letter: string | undefined): string {
   if (letter === undefined) return "Take your league into the season";
   if (letter.startsWith("A")) return INFINILEAGUE_HEADLINE.A;
   if (letter.startsWith("B")) return INFINILEAGUE_HEADLINE.B;
-  return INFINILEAGUE_HEADLINE.C;
+  if (letter.startsWith("C")) return INFINILEAGUE_HEADLINE.C;
+  if (letter.startsWith("D")) return INFINILEAGUE_HEADLINE.D;
+  return INFINILEAGUE_HEADLINE.F;
 }
 
 function Wordmark({ suffix }: { suffix: string }) {
@@ -41,12 +43,12 @@ export function InfiniLeagueCard({
   seasonId,
   leagueName,
   selfLetter,
-  syncedFrom,
+  synced,
 }: {
   seasonId: string;
   leagueName: string;
   selfLetter: string | undefined;
-  syncedFrom: string | null;
+  synced: boolean;
 }) {
   return (
     <div className={glass.card} style={{ padding: 16 }}>
@@ -59,10 +61,21 @@ export function InfiniLeagueCard({
         <Text fw={700} fz="lg" lh={1.25}>
           {headlineFor(selfLetter)}
         </Text>
-        <Text size="sm" c="dimmed">
-          Lineups, matchups and trades for {leagueName}
-          {syncedFrom ? `, already synced from ${syncedFrom}.` : "."}
-        </Text>
+        <Stack gap={4}>
+          <Text size="sm" c="dimmed">
+            Continue on InfiniLeague for in-season tools.
+          </Text>
+          <List size="sm" c="dimmed">
+            <List.Item>Lineups</List.Item>
+            <List.Item>Matchups</List.Item>
+            <List.Item>Trades</List.Item>
+          </List>
+          {synced && (
+            <Text size="sm" c="dimmed">
+              {leagueName} is already synced
+            </Text>
+          )}
+        </Stack>
         <Button
           component="a"
           href={`${INFINILEAGUE_URL}/league/${seasonId}`}
@@ -70,10 +83,10 @@ export function InfiniLeagueCard({
           rel="noopener noreferrer"
           color="saddlebrown"
           rightSection={<ExternalLink size={14} aria-hidden="true" />}
-          aria-label="Connect InfiniLeague (opens in a new tab)"
+          aria-label="Continue on InfiniLeague (opens in a new tab)"
           fullWidth
         >
-          Connect InfiniLeague
+          Continue on InfiniLeague
         </Button>
       </Stack>
     </div>
