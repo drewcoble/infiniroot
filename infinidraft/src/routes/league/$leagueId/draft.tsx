@@ -41,7 +41,14 @@ function DraftRouteLeaf() {
   // commissioner's End draft), this tab is the report card and the
   // InfiniLeague hand-off.
   if (settings?.draftStatus === "complete") {
-    return <DraftEndScreen season={settings} scoringSource={settings} />;
+    return (
+      <DraftEndScreen
+        seasonId={settings._id}
+        endedAt={settings.draftEndedAt}
+        // listSeasons lists only leagues you run (owner or co-manager).
+        canManage
+      />
+    );
   }
 
   // Absent means "auction" (see convex/draftType.ts's resolveDraftType).
