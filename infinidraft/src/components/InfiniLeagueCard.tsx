@@ -13,7 +13,7 @@ const INFINILEAGUE_URL = "https://league.infinifantasy.com";
 const INFINILEAGUE_HEADLINE = {
   A: "Continue your dominance",
   B: "Solid draft. Let's turn it into a title run.",
-  C: "Drafts don't win titles. Waivers and trades do. Let's get to work.",
+  C: "It's all uphill from here.",
 } as const;
 
 function headlineFor(letter: string | undefined): string {
