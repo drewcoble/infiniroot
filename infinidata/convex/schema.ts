@@ -2844,6 +2844,8 @@ export default defineSchema({
         dollarValue: v.number(),
         // Dynasty leagues only - see draftValues.ts's DraftValueRow.
         redraftDollarValue: v.optional(v.number()),
+        redraftValueOverReplacement: v.optional(v.number()),
+        redraftPositionRank: v.optional(v.number()),
         dynastyValue: v.optional(v.union(v.number(), v.null())),
       }),
     ),

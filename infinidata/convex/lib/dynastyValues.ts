@@ -58,9 +58,10 @@ interface ValueRow {
 // Turns a draft's redraft value rows into dynasty ones, in the same shape,
 // so every screen that reads dollarValue, valueOverReplacement or
 // positionRank (the board, ranks, My Team, the report card) follows dynasty
-// order with no change of its own. The redraft dollars stay on each row as
-// redraftDollarValue (the player popover and the Players tab's Win now
-// switch read it), and FantasyCalc's own number as dynastyValue.
+// order with no change of its own. The redraft numbers stay on each row as
+// redraftDollarValue, redraftValueOverReplacement and redraftPositionRank
+// (the player popover and the Players tab's Win now switch read them), and
+// FantasyCalc's own number as dynastyValue.
 //
 // The same idea as the redraft VBD engine, on FantasyCalc's value instead
 // of projected points: the player just outside the draftable spots sets the
@@ -79,7 +80,12 @@ export function applyDynastyValues<Row extends ValueRow>(
     totalDraftDollars: number;
     draftableSpots: number;
   },
-): (Row & { redraftDollarValue: number; dynastyValue: number | null })[] {
+): (Row & {
+  redraftDollarValue: number;
+  redraftValueOverReplacement: number;
+  redraftPositionRank: number;
+  dynastyValue: number | null;
+})[] {
   const priced = rows.filter((row) => !DYNASTY_UNPRICED_POSITIONS.has(row.position));
   const unpriced = rows.filter((row) => DYNASTY_UNPRICED_POSITIONS.has(row.position));
   const valueOf = (row: Row) => dynastyByFpid.get(row.fpid) ?? 0;
@@ -118,8 +124,13 @@ export function applyDynastyValues<Row extends ValueRow>(
   }
 
   return rows.map((row) => {
+    const redraft = {
+      redraftDollarValue: row.dollarValue,
+      redraftValueOverReplacement: row.valueOverReplacement,
+      redraftPositionRank: row.positionRank,
+    };
     if (DYNASTY_UNPRICED_POSITIONS.has(row.position)) {
-      return { ...row, redraftDollarValue: row.dollarValue, dynastyValue: null };
+      return { ...row, ...redraft, dynastyValue: null };
     }
     const value = valueOf(row);
     const weight = Math.max(value - replacement, 0);
@@ -128,7 +139,7 @@ export function applyDynastyValues<Row extends ValueRow>(
       positionRank: positionRankByFpid.get(row.fpid) ?? row.positionRank,
       valueOverReplacement: value - replacement,
       dollarValue: totalWeight > 0 ? 1 + (weight / totalWeight) * surplus : 1,
-      redraftDollarValue: row.dollarValue,
+      ...redraft,
       dynastyValue: value,
     };
   });

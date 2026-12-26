@@ -42,6 +42,8 @@ export interface TierInput {
   position: Position;
   points: number;
   dollarValue: number;
+  // Dynasty leagues (story 477): FantasyCalc's value, null for K/DST.
+  dynastyValue?: number | null;
 }
 
 export interface TierResult {
@@ -85,10 +87,16 @@ function normalize(values: number[]): number[] {
  * dumped into one trailing tier, the same way today's rank-cutoff scheme
  * implicitly collapsed everyone past its last breakpoint into one tier.
  */
+//
+// dynasty (story 477): a dynasty league's board tiers on its dynasty
+// dollars alone - redraft points and ADP would pull it back toward this
+// season - and a player counts as relevant when FantasyCalc values them
+// (rookies with no ADP yet included) rather than by ADP.
 export function computeTiers(
   rows: TierInput[],
   adpByFpid: Map<number, AdpRow>,
   scoring: Scoring,
+  options: { dynasty?: boolean } = {},
 ): Map<number, TierResult> {
   const result = new Map<number, TierResult>();
 
@@ -108,6 +116,9 @@ export function computeTiers(
         relevant.push({ row, adp: undefined });
       } else if (position === "K") {
         if (row.points > 0) relevant.push({ row, adp: undefined });
+        else irrelevant.push(row);
+      } else if (options.dynasty) {
+        if ((row.dynastyValue ?? 0) > 0) relevant.push({ row, adp: undefined });
         else irrelevant.push(row);
       } else {
         const adpRow = adpByFpid.get(row.fpid);
@@ -138,6 +149,7 @@ export function computeTiers(
       // `relevant`, so they're guaranteed to have exactly relevant.length
       // entries - the non-null assertions below are safe by construction.
       const composite = relevant.map((_, i) => {
+        if (options.dynasty) return dollarNorm[i]!;
         const parts = [pointsNorm[i]!, dollarNorm[i]!];
         if (adpNorm) parts.push(adpNorm[i]!);
         return parts.reduce((sum, v) => sum + v, 0) / parts.length;

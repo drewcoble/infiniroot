@@ -390,6 +390,43 @@ describe("dynasty values", () => {
     expect(row(203).redraftDollarValue).toBeGreaterThan(row(204).redraftDollarValue!);
   });
 
+  it("tiers the board on dynasty value, with this season's numbers kept for Win now", async () => {
+    const s = await setup();
+    await s.t.run(async (ctx) => {
+      await ctx.db.insert("fantasyCalcValues", {
+        key: fantasyCalcKey({ teams: 2, qbs: 1, ppr: 1, dynasty: true }),
+        fetchedAt: Date.now(),
+        values: [
+          { fpid: 203, value: 1000 },
+          { fpid: 204, value: 4000 },
+          { fpid: 205, value: 3500 },
+        ],
+      });
+    });
+    const { rows } = await s.owner.query(api.infinidraft.draft.board.getDraftBoard, {
+      seasonId: s.seasonId,
+      week: "0",
+      scoringConfig: SCORING,
+    });
+    const backs = rows.filter((row) => row.position === "RB");
+    // Dynasty order: the deep back first, the waiver back (no ADP, but
+    // FantasyCalc values him) second.
+    expect(backs.map((row) => row.fpid)).toEqual([204, 205, 203]);
+    const mid = backs.find((row) => row.fpid === 203)!;
+    expect(mid.winNow?.dollarValue).toBe(mid.redraftDollarValue);
+    expect(mid.winNow?.positionRank).toBe(1);
+  });
+
+  it("has no Win now numbers in a redraft league", async () => {
+    const s = await setup("redraft");
+    const { rows } = await s.owner.query(api.infinidraft.draft.board.getDraftBoard, {
+      seasonId: s.seasonId,
+      week: "0",
+      scoringConfig: SCORING,
+    });
+    expect(rows.every((row) => !("winNow" in row))).toBe(true);
+  });
+
   it("uses the redraft values until the first dynasty pull lands", async () => {
     const s = await setup();
     const { values } = await s.owner.query(api.draftValues.getDraftValues, {

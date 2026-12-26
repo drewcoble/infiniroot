@@ -38,6 +38,12 @@ export interface DraftValueRow {
   usedFallback: boolean;
   valueOverReplacement: number;
   dollarValue: number;
+  // Dynasty leagues only (story 477): the redraft numbers behind the
+  // dynasty ones above, and FantasyCalc's own value (null for K/DST).
+  redraftDollarValue?: number;
+  redraftValueOverReplacement?: number;
+  redraftPositionRank?: number;
+  dynastyValue?: number | null;
 }
 
 // One row from draft.board.getDraftBoard - draftValues.getDraftValues plus
@@ -52,6 +58,16 @@ export interface DraftTierRow extends DraftValueRow {
   // getDraftBoard returns rows in, and what consumers should sort by to keep
   // tiers contiguous (see PlayersLeftTab.tsx's groupByTier).
   tierRank: number;
+  // Dynasty leagues only (story 477): this season's redraft numbers and
+  // tiers, which the Players tab's Win now switch swaps in.
+  winNow?: {
+    dollarValue: number;
+    valueOverReplacement: number;
+    positionRank: number;
+    tier: number;
+    tierLabel: string;
+    tierRank: number;
+  };
 }
 
 // DraftTierRow + live drafted status, joined client-side from a

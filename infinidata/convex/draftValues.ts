@@ -40,6 +40,8 @@ export interface DraftValueRow {
   // dynasty values, and these keep the redraft dollars and FantasyCalc's
   // own number (null for K/DST, which it doesn't value).
   redraftDollarValue?: number;
+  redraftValueOverReplacement?: number;
+  redraftPositionRank?: number;
   dynastyValue?: number | null;
 }
 
