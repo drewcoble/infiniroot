@@ -8,7 +8,7 @@ import {
   useNavigate,
 } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
-import { useQuery } from "convex/react";
+import { useAction, useQuery } from "convex/react";
 import {
   CircleUserRound,
   DollarSign,
@@ -125,6 +125,19 @@ function LeagueLayout() {
       void navigate({ to: "/league/$leagueId/draft", params: { leagueId: seasonId } });
     }
   }, [phase?.phase, activeTab, seasonId, navigate]);
+
+  // A dynasty league drafts on FantasyCalc's dynasty values (story 477):
+  // opening the league refreshes them when they're over 12 hours old (the
+  // server checks, so this is cheap). Best effort - the redraft values
+  // stand in until the first pull lands.
+  const ensureDynastyValues = useAction(
+    api.infinidraft.draft.dynastyValues.ensureDynastyValues,
+  );
+  const isDynasty = settings?.leagueType === "dynasty";
+  useEffect(() => {
+    if (!isDynasty || !seasonId) return;
+    ensureDynastyValues({ seasonId }).catch(() => {});
+  }, [isDynasty, seasonId, ensureDynastyValues]);
 
   // The splash covers the page until the league list (and so this
   // league's settings and draft phase) and your team are in - so the tabs,

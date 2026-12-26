@@ -41,6 +41,7 @@ import type * as infinidraft_draft_consistency from "../infinidraft/draft/consis
 import type * as infinidraft_draft_customPlayers from "../infinidraft/draft/customPlayers.js";
 import type * as infinidraft_draft_draftOrder from "../infinidraft/draft/draftOrder.js";
 import type * as infinidraft_draft_draftSyncShared from "../infinidraft/draft/draftSyncShared.js";
+import type * as infinidraft_draft_dynastyValues from "../infinidraft/draft/dynastyValues.js";
 import type * as infinidraft_draft_fetchHelpers from "../infinidraft/draft/fetchHelpers.js";
 import type * as infinidraft_draft_history from "../infinidraft/draft/history.js";
 import type * as infinidraft_draft_insights from "../infinidraft/draft/insights.js";
@@ -151,6 +152,7 @@ import type * as lib_dataFetch from "../lib/dataFetch.js";
 import type * as lib_dropList from "../lib/dropList.js";
 import type * as lib_dropMatching from "../lib/dropMatching.js";
 import type * as lib_dstScoring from "../lib/dstScoring.js";
+import type * as lib_dynastyValues from "../lib/dynastyValues.js";
 import type * as lib_emailMessages from "../lib/emailMessages.js";
 import type * as lib_emailSuppressions from "../lib/emailSuppressions.js";
 import type * as lib_entitlements from "../lib/entitlements.js";
@@ -264,6 +266,7 @@ declare const fullApi: ApiFromModules<{
   "infinidraft/draft/customPlayers": typeof infinidraft_draft_customPlayers;
   "infinidraft/draft/draftOrder": typeof infinidraft_draft_draftOrder;
   "infinidraft/draft/draftSyncShared": typeof infinidraft_draft_draftSyncShared;
+  "infinidraft/draft/dynastyValues": typeof infinidraft_draft_dynastyValues;
   "infinidraft/draft/fetchHelpers": typeof infinidraft_draft_fetchHelpers;
   "infinidraft/draft/history": typeof infinidraft_draft_history;
   "infinidraft/draft/insights": typeof infinidraft_draft_insights;
@@ -374,6 +377,7 @@ declare const fullApi: ApiFromModules<{
   "lib/dropList": typeof lib_dropList;
   "lib/dropMatching": typeof lib_dropMatching;
   "lib/dstScoring": typeof lib_dstScoring;
+  "lib/dynastyValues": typeof lib_dynastyValues;
   "lib/emailMessages": typeof lib_emailMessages;
   "lib/emailSuppressions": typeof lib_emailSuppressions;
   "lib/entitlements": typeof lib_entitlements;

@@ -410,7 +410,7 @@ export const listSleeperLeaguesForUsername = action({
   },
 });
 
-interface SleeperLeagueSettings {
+export interface SleeperLeagueSettings {
   league_id: string;
   name: string;
   // The league avatar's id, same CDN as team avatars (SLEEPER_AVATAR_URL).

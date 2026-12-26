@@ -2842,6 +2842,9 @@ export default defineSchema({
         usedFallback: v.boolean(),
         valueOverReplacement: v.number(),
         dollarValue: v.number(),
+        // Dynasty leagues only - see draftValues.ts's DraftValueRow.
+        redraftDollarValue: v.optional(v.number()),
+        dynastyValue: v.optional(v.union(v.number(), v.null())),
       }),
     ),
     computedAt: v.number(),
@@ -2996,7 +2999,9 @@ export default defineSchema({
   }),
 
   // FantasyCalc's redraft trade values (api.fantasycalc.com), cached per
-  // league-settings combination - `key` is "teams:qbs:ppr", e.g. "12:1:1" -
+  // league-settings combination - `key` is "teams:qbs:ppr", e.g. "12:1:1",
+  // or "d:teams:qbs:ppr" for a dynasty league's draft values (story 477,
+  // lib/dynastyValues.ts's fantasyCalcKey) -
   // so the Trade tab's player values don't call out to FantasyCalc on every
   // page load. Refreshed when older than tradeValues.ts's CACHE_MS. fpid is
   // the Sleeper player id (FantasyCalc's sleeperId), which is our fpid.
