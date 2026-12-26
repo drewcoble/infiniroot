@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import {
   Anchor,
+  Button,
   Card,
   Center,
   Group,
@@ -35,9 +36,48 @@ import {
 import { scoringConfigFromSeason } from "@shared/relevantPlayers";
 import { WEEK } from "../constants/general";
 import { useRookieFpids } from "../hooks/useRookieFpids";
+import { InfiniLeagueCard } from "../components/InfiniLeagueCard";
+import { YourGradeCard } from "../components/YourGradeCard";
+import { Share2 } from "lucide-react";
 
 interface DraftReportCardProps {
   seasonId: Id<"seasons">;
+  // Story 493: the signed-in Draft tab shows this same report card, plus a
+  // Share button (the shareable link for league mates) and the InfiniLeague
+  // card. The shareable page leaves both out.
+  inApp?: boolean;
+}
+
+// Opens the phone's share sheet where there is one, and copies the link
+// otherwise.
+function ShareReportCardButton({ seasonId }: { seasonId: string }) {
+  const [copied, setCopied] = useState(false);
+  const share = async () => {
+    const url = `${window.location.origin}/reportCard/${seasonId}`;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: "Draft report card", url });
+        return;
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+      }
+    }
+    await navigator.clipboard.writeText(url);
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 2000);
+  };
+  return (
+    <Button
+      variant="default"
+      size="xs"
+      // Never squeezed by a long league name (it showed as "Sha" on phones).
+      style={{ flexShrink: 0 }}
+      leftSection={<Share2 size={14} aria-hidden="true" />}
+      onClick={() => void share()}
+    >
+      {copied ? "Link copied" : "Share"}
+    </Button>
+  );
 }
 
 function formatSigned(amount: number): string {
@@ -103,7 +143,7 @@ function pickCardData(
 // owner-only: `report.isOwner` (server-derived, not just a client guess)
 // gates rendering that control, and the mutations it calls still enforce
 // requireDraftOwner server-side regardless of what the UI shows.
-export function DraftReportCard({ seasonId }: DraftReportCardProps) {
+export function DraftReportCard({ seasonId, inApp = false }: DraftReportCardProps) {
   const settings = useQuery(api.leagues.getSeasonPublic, { seasonId });
   const report = useQuery(
     api.infinidraft.draft.reportCard.getDraftReportCardPublic,
@@ -237,9 +277,35 @@ export function DraftReportCard({ seasonId }: DraftReportCardProps) {
   const isAuction = data.isAuction;
   const teams = [...data.teams].sort((a, b) => b.gradeScore - a.gradeScore);
 
+  const selfTeam = data.teams.find((team) => team.isSelf);
+  const synced = Boolean(
+    settings.sleeperLeagueId || settings.yahooLeagueKey || settings.espnLeagueId,
+  );
+
   return (
     <Stack gap="lg">
-      <Title order={2}>{settings.name} Report Card</Title>
+      <Group justify="space-between" align="center" wrap="nowrap" gap="sm">
+        <Title order={2} style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+          {settings.name} Report Card
+        </Title>
+        {inApp && <ShareReportCardButton seasonId={seasonId} />}
+      </Group>
+      {inApp && selfTeam && (
+        <YourGradeCard
+          team={selfTeam}
+          rank={teams.indexOf(selfTeam) + 1}
+          totalTeams={teams.length}
+          isAuction={isAuction}
+        />
+      )}
+      {inApp && (
+        <InfiniLeagueCard
+          seasonId={seasonId}
+          leagueName={settings.name}
+          selfLetter={selfTeam?.letter}
+          synced={synced}
+        />
+      )}
       <Card padding="md">
         <Stack gap={4}>
           <Title order={4}>Recap</Title>

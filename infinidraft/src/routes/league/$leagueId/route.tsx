@@ -5,7 +5,9 @@ import {
   Navigate,
   Outlet,
   useLocation,
+  useNavigate,
 } from "@tanstack/react-router";
+import { useEffect, useRef } from "react";
 import { useQuery } from "convex/react";
 import {
   CircleUserRound,
@@ -110,6 +112,19 @@ function LeagueLayout() {
   const draftComplete = phase?.isComplete ?? false;
 
   const activeTab = location.pathname.split("/").pop();
+
+  // Story 493: the moment the draft finishes while you're here (the last
+  // pick, or the commissioner's End draft), go to the Draft tab, which is
+  // the report card from then on.
+  const navigate = useNavigate();
+  const previousPhase = useRef(phase?.phase);
+  useEffect(() => {
+    const was = previousPhase.current;
+    previousPhase.current = phase?.phase;
+    if (was === "in_progress" && phase?.phase === "complete" && activeTab !== "draft" && seasonId) {
+      void navigate({ to: "/league/$leagueId/draft", params: { leagueId: seasonId } });
+    }
+  }, [phase?.phase, activeTab, seasonId, navigate]);
 
   // The splash covers the page until the league list (and so this
   // league's settings and draft phase) and your team are in - so the tabs,
@@ -242,7 +257,8 @@ function LeagueLayout() {
   // pick starts the draft (story 490) - except a draft mirrored live from
   // Sleeper or Yahoo, which starts only when the platform's draft does.
   const liveSynced = !!(settings?.sleeperSyncEnabled || settings?.yahooSyncEnabled);
-  const showDraftControls = isStarted || !liveSynced;
+  // Nothing left to pick once the draft is over (story 493).
+  const showDraftControls = !draftComplete && (isStarted || !liveSynced);
   const showAuctionBar =
     showDraftControls && isAuction && !!selfTeamResult?.selfTeam && !!seasonId;
   const showSnakeSheet =
