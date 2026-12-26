@@ -1,4 +1,4 @@
-import { Badge, Group, Menu } from "@mantine/core";
+import { Badge, Button, Group, Menu, Text } from "@mantine/core";
 import { Link, useLocation, useNavigate, useParams } from "@tanstack/react-router";
 import { useConvexAuth, useQuery } from "convex/react";
 import {
@@ -58,6 +58,7 @@ export function AppHeader({ hideLeagueControls = false }: AppHeaderProps = {}) {
     isAuthenticated ? {} : "skip",
   );
 
+  const inSeason = location.pathname.startsWith("/season");
   const inLeague =
     location.pathname.startsWith("/league/") && !!leagueId && leagueId !== NEW_LEAGUE_VALUE;
   const selectedLeague = seasonsList?.find((l) => l._id === leagueId);
@@ -141,11 +142,32 @@ export function AppHeader({ hideLeagueControls = false }: AppHeaderProps = {}) {
     </>
   );
 
-  // Mobile only (story 473 part 2, design D15): TV Board and Options sit
-  // next to the overflow button, so the bottom nav holds just the four
-  // tabs. Desktop shows them at the end of the tab row, and Report Card is
-  // a row in Options once the draft is done.
-  const modeSwitchSlot = inLeague && leagueId ? (
+  // Only ever needs to get someone back from the post-draft Season view now
+  // - there's no forward direction into it anymore (see the removed "Enter
+  // Season" button; the app is scoped to purely a draft tool, and Report
+  // Card - the one thing that used to live in Season - moved to its own
+  // public link, surfaced via the league tabs). Renders nothing
+  // otherwise (e.g. already on the League view, or no real league
+  // selected).
+  const modeSwitchSlot = inSeason ? (
+    <Link
+      to="/league/$leagueId/draft"
+      params={{ leagueId: leagueId ?? NEW_LEAGUE_VALUE }}
+    >
+      <Button component="span" variant="light" size="sm" color="burlywood">
+        <Text hiddenFrom="sm" component="span" inherit>
+          League
+        </Text>
+        <Text visibleFrom="sm" component="span" inherit>
+          Back to League
+        </Text>
+      </Button>
+    </Link>
+  ) : inLeague && leagueId ? (
+    // Mobile only (story 473 part 2, design D15): TV Board and Options sit
+    // here, next to the overflow button, so the bottom nav holds just the
+    // four tabs. Desktop shows them at the end of the tab row, and Report
+    // Card is a row in Options once the draft is done.
     <Group gap="xs" wrap="nowrap" hiddenFrom="sm" ml="auto">
       <Link
         to="/board/$leagueId"
