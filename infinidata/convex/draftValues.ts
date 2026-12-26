@@ -15,6 +15,7 @@ import {
 import { Doc, Id } from "./_generated/dataModel";
 import type { RosterSlotCounts } from "./lib/rosterSlots";
 import { sameJson } from "./lib/sameJson";
+import { resolveLeagueType } from "./leagueType";
 
 type Position = (typeof POSITIONS)[number];
 
@@ -404,6 +405,17 @@ async function computeDraftValues(
     )
     .collect();
   const keptFpids = new Set(keepers.map((keeper) => keeper.fpid));
+  // A dynasty league's carried-over rosters (story 477, see
+  // convex/infinidraft/draft/carried.ts) are off the board too, but they
+  // take no draft spot or dollars, so they only leave the pool. Read here
+  // (not via carried.ts, which imports this file) and only for dynasty.
+  if (resolveLeagueType(settings) === "dynasty") {
+    const carried = await ctx.db
+      .query("rosterPlayers")
+      .withIndex("by_season", (q) => q.eq("seasonId", draft.seasonId))
+      .collect();
+    for (const row of carried) keptFpids.add(row.fpid);
+  }
   const keptCountByPos: Partial<Record<Position, number>> = {};
   let keptDollars = 0;
   for (const keeper of keepers) {

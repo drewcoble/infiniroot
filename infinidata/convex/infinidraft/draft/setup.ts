@@ -3,6 +3,8 @@ import { mutation, query } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { requireDraftOwner, requireSeasonOwner } from "../../lib/access";
 import { getPreviousSeason } from "./history";
+import { invalidateSeasonDraftValues } from "./carried";
+import { resolveLeagueType } from "../../leagueType";
 
 // Story 473: InfiniDraft's guided league setup. One question per screen;
 // each step saves through the same mutations Settings uses (updateSeason,
@@ -64,11 +66,36 @@ export type LeagueKind = "redraft" | "keeper" | "dynasty" | "guillotine";
 export const setLeagueKind = mutation({
   args: { seasonId: v.id("seasons"), kind: leagueKindValidator },
   handler: async (ctx, args) => {
-    await requireSeasonOwner(ctx, args.seasonId);
+    const { season } = await requireSeasonOwner(ctx, args.seasonId);
     await ctx.db.patch(args.seasonId, {
       leagueType: args.kind === "keeper" ? "redraft" : args.kind,
       useKeepers: args.kind === "keeper",
     });
+    // A dynasty league's carried rosters are off the draft board (story
+    // 477), so a change to or from dynasty clears the cached values.
+    if ((resolveLeagueType(season) === "dynasty") !== (args.kind === "dynasty")) {
+      await invalidateSeasonDraftValues(ctx, args.seasonId);
+    }
+    return null;
+  },
+});
+
+// A dynasty league's taxi squad size (schema.ts's seasons.taxiSlots, story
+// 477): the Roster step's Taxi row for a league set up by hand. A Sleeper
+// league's roster sync overwrites it with Sleeper's own number.
+export const MAX_TAXI_SLOTS = 10;
+export const setTaxiSlots = mutation({
+  args: { seasonId: v.id("seasons"), taxiSlots: v.number() },
+  handler: async (ctx, args) => {
+    await requireSeasonOwner(ctx, args.seasonId);
+    if (
+      !Number.isInteger(args.taxiSlots) ||
+      args.taxiSlots < 0 ||
+      args.taxiSlots > MAX_TAXI_SLOTS
+    ) {
+      throw new Error(`Taxi spots must be a whole number from 0 to ${MAX_TAXI_SLOTS}.`);
+    }
+    await ctx.db.patch(args.seasonId, { taxiSlots: args.taxiSlots });
     return null;
   },
 });

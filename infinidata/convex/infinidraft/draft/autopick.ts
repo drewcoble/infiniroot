@@ -12,6 +12,7 @@ import { resolveDraftType } from "../../draftType";
 import { expandRosterSlots } from "../../lib/rosterSlots";
 import { RELEVANT_ADP_CEILING } from "./tiers";
 import { recordSnakePick } from "./snakePick";
+import { loadCarriedFpids } from "./carried";
 import { refreshAutopickTurn } from "./pickClock";
 import {
   filledPositions,
@@ -325,7 +326,8 @@ async function loadAutopickTurn(
     if (player) positionByFpid.set(fpid, player.position);
   }
 
-  const unavailable = new Set<number>();
+  // A dynasty team's carried-over players (story 477) can't be drafted.
+  const unavailable = await loadCarriedFpids(ctx, season);
   const injured = await ctx.db.query("injuryStatuses").collect();
   for (const row of injured) {
     if (OUT_STATUSES.has(row.status) || OUT_STATUSES.has(row.statusShort)) {

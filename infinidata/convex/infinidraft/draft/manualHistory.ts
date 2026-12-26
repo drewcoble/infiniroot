@@ -183,6 +183,10 @@ export const setManualPreviousSeasonResults = mutation({
         rosterSlots: current.rosterSlots,
         flexPositions: current.flexPositions,
         superflexPositions: current.superflexPositions,
+        // A dynasty league was dynasty last season too (story 477).
+        ...(current.leagueType !== undefined
+          ? { leagueType: current.leagueType }
+          : {}),
         createdAt: now,
       });
       historyDraftId = await ctx.db.insert("drafts", {

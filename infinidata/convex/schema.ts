@@ -971,6 +971,10 @@ export default defineSchema({
     // commissioner may need to correct a wrong Sleeper-import guess
     // mid-season, which is exactly when guillotine status matters most.
     leagueType: v.optional(leagueTypeValidator),
+    // Taxi squad size for a dynasty league (story 477) - read from Sleeper's
+    // settings.taxi_slots on every roster sync, or set by hand. Taxi spots
+    // don't count against rosterSlots. Absent means 0 (no taxi squad).
+    taxiSlots: v.optional(v.number()),
     salaryCap: v.number(),
     scoring: scoringValidator,
     // TE-only reception bonus / 6pt-passing-TD toggle - both v.optional since
@@ -1374,6 +1378,10 @@ export default defineSchema({
     fpid: v.number(),
     syncedAt: v.number(),
     reserve: v.optional(v.boolean()),
+    // The reserve player sits on the taxi squad, not IR (Sleeper's
+    // roster.taxi) - story 477's dynasty rosters tell the two apart.
+    // Always set alongside reserve: true. Absent means not taxi.
+    taxi: v.optional(v.boolean()),
   })
     .index("by_season", ["seasonId"])
     .index("by_team", ["teamId"])

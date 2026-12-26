@@ -179,7 +179,13 @@ async function buildYahooRolloverPlan(
       year: settings.season,
       yahooLeagueKey: newLeagueKey,
       leagueName: settings.name,
-      leagueType: settings.isGuillotine ? "guillotine" : "redraft",
+      // Yahoo flags guillotine but not dynasty, so a dynasty league stays
+      // dynasty (story 477).
+      leagueType: settings.isGuillotine
+        ? "guillotine"
+        : season.leagueType === "dynasty"
+          ? "dynasty"
+          : "redraft",
       waiverType: mapYahooWaiverType(settings.raw),
       ...(settings.logoUrl ? { logoUrl: settings.logoUrl } : {}),
       teams,

@@ -51,7 +51,12 @@ function useAfterConnect() {
         flexPositions: season.flexPositions,
         superflexPositions: season.superflexPositions,
       });
-      if (preview.leagueType !== (season.leagueType ?? "redraft")) {
+      // Only ever upgrades to what Sleeper flags (guillotine or dynasty):
+      // a redraft reading never undoes a League Type picked by hand.
+      if (
+        preview.leagueType !== "redraft" &&
+        preview.leagueType !== (season.leagueType ?? "redraft")
+      ) {
         await setLeagueType({ id: seasonId, leagueType: preview.leagueType });
       }
       if (preview.previousSeason) {

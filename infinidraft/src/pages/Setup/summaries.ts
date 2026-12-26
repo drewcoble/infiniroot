@@ -95,7 +95,10 @@ export function useSetupSummaries(
   return {
     connect: league.provider ?? "Set up by hand",
     basics: `${KIND_LABEL[kind]} · ${season.teamCount} teams · ${SCORING_LABEL[season.scoring]} · ${DRAFT_TYPE_LABEL[season.draftType ?? "auction"]}`,
-    roster: `${starters} starters · ${bench} bench`,
+    roster:
+      kind === "dynasty" && (season.taxiSlots ?? 0) > 0
+        ? `${starters} starters · ${bench} bench · ${season.taxiSlots} taxi`
+        : `${starters} starters · ${bench} bench`,
     budgetOrder: isAuction ? `$${season.salaryCap} each` : orderSet ? "Order set" : "",
     start:
       season.draftScheduledStartAt !== undefined

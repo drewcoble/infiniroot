@@ -17,7 +17,8 @@ import {
   scoringConfigFromSeason,
 } from "./scoring";
 import { draftTypeValidator } from "./draftType";
-import { leagueTypeValidator } from "./leagueType";
+import { leagueTypeValidator, resolveLeagueType } from "./leagueType";
+import { invalidateSeasonDraftValues } from "./infinidraft/draft/carried";
 import {
   invalidateDraftValues,
   refreshDraftValuesForLeague,
@@ -718,6 +719,10 @@ export const importPreviousSeasonHistory = mutation({
       rosterSlots: newSeason.rosterSlots,
       flexPositions: newSeason.flexPositions,
       superflexPositions: newSeason.superflexPositions,
+      // A dynasty league was dynasty last season too (story 477).
+      ...(newSeason.leagueType !== undefined
+        ? { leagueType: newSeason.leagueType }
+        : {}),
       ...(args.sleeperLeagueId
         ? { sleeperLeagueId: args.sleeperLeagueId }
         : {}),
@@ -864,8 +869,13 @@ export const setLeagueType = mutation({
     leagueType: leagueTypeValidator,
   },
   handler: async (ctx, args) => {
-    await requireSeasonOwner(ctx, args.id);
+    const { season } = await requireSeasonOwner(ctx, args.id);
     await ctx.db.patch(args.id, { leagueType: args.leagueType });
+    // A dynasty league's carried rosters are off the draft board (story
+    // 477), so a change to or from dynasty clears the cached values.
+    if ((resolveLeagueType(season) === "dynasty") !== (args.leagueType === "dynasty")) {
+      await invalidateSeasonDraftValues(ctx, args.id);
+    }
     return await ctx.db.get(args.id);
   },
 });

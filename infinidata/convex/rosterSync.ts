@@ -5,6 +5,8 @@ import { Doc, Id } from "./_generated/dataModel";
 import { isLeagueAuthorized } from "./lib/access";
 import { reconcilePlatformSpend } from "./lib/faabLedger";
 import { syncDropListToRoster } from "./lib/dropList";
+import { invalidateSeasonDraftValues } from "./infinidraft/draft/carried";
+import { resolveLeagueType } from "./leagueType";
 
 // Shared by every provider sync (convex/sleeper/league.ts's syncLeagueRoster,
 // convex/infinidraft/yahoo/league.ts's syncYahooLeagueRoster and
@@ -59,6 +61,9 @@ const replaceRosterArgs = {
   // The subset of fpids in a slot that doesn't count against the roster
   // limit (IR/taxi - schema.ts's rosterPlayers.reserve).
   reserveFpids: v.optional(v.array(v.number())),
+  // The subset of reserveFpids on the taxi squad rather than IR (schema.ts's
+  // rosterPlayers.taxi). Sleeper only.
+  taxiFpids: v.optional(v.array(v.number())),
   // Absent when the provider couldn't read the balance: the stored spent is
   // left alone rather than overwritten with a guess.
   faabSpent: v.optional(v.number()),
@@ -88,7 +93,15 @@ export async function replaceRosterForTeamHandler(
   args: ObjectType<typeof replaceRosterArgs>,
 ): Promise<void> {
   const syncedAt = Date.now();
-  await syncRosterRows(ctx, args, syncedAt);
+  const changed = await syncRosterRows(ctx, args, syncedAt);
+  // A dynasty league's rosters are its carried-over players, which the
+  // draft's cached values leave out (story 477).
+  if (changed.inserted + changed.deleted > 0) {
+    const season = await ctx.db.get(args.seasonId);
+    if (season && resolveLeagueType(season) === "dynasty") {
+      await invalidateSeasonDraftValues(ctx, args.seasonId);
+    }
+  }
   await recordRosterSync(ctx, args.seasonId, args.teamId, syncedAt);
   // Settles InfiniFaab awards the platform's new spent covers, for a
   // league that mirrors FAAB there - against the spent stored so far.
@@ -168,9 +181,12 @@ export const updateSeasonWaiverSettings = internalMutation({
     waiverClearDays: v.optional(v.number()),
     dailyWaivers: v.optional(v.boolean()),
     dailyWaiversHour: v.optional(v.number()),
-    // Sleeper-only - set when Sleeper marks the league guillotine (see
-    // sleeper/league.ts's isSleeperGuillotine), absent otherwise.
-    leagueType: v.optional(v.literal("guillotine")),
+    // Sleeper-only - set when Sleeper marks the league guillotine or
+    // dynasty (see sleeper/league.ts's sleeperLeagueType), absent otherwise,
+    // so a sync never turns a league back into redraft.
+    leagueType: v.optional(v.union(v.literal("guillotine"), v.literal("dynasty"))),
+    // Sleeper-only taxi squad size (schema.ts's seasons.taxiSlots).
+    taxiSlots: v.optional(v.number()),
     // The league's image (schema.ts's seasons.logoUrl). null = the provider
     // has none, which clears a stale one; absent = this provider doesn't
     // offer one (ESPN), leaving the field as is.
@@ -193,6 +209,7 @@ export const updateSeasonWaiverSettings = internalMutation({
         ? { dailyWaiversHour: args.dailyWaiversHour }
         : {}),
       ...(args.leagueType !== undefined ? { leagueType: args.leagueType } : {}),
+      ...(args.taxiSlots !== undefined ? { taxiSlots: args.taxiSlots } : {}),
       ...(args.logoUrl !== undefined ? { logoUrl: args.logoUrl ?? undefined } : {}),
     };
     // Re-sent on every sync but almost never different - and every
@@ -201,6 +218,14 @@ export const updateSeasonWaiverSettings = internalMutation({
     const season = await ctx.db.get(args.seasonId);
     if (!season || changedFields(season, fields)) {
       await ctx.db.patch(args.seasonId, fields);
+    }
+    // Turning dynasty brings its rosters off the draft board (story 477).
+    if (
+      season &&
+      args.leagueType === "dynasty" &&
+      resolveLeagueType(season) !== "dynasty"
+    ) {
+      await invalidateSeasonDraftValues(ctx, args.seasonId);
     }
   },
 });
@@ -218,6 +243,7 @@ export async function syncRosterRows(
     teamId: Id<"seasonTeams">;
     fpids: number[];
     reserveFpids?: number[];
+    taxiFpids?: number[];
   },
   now: number,
 ): Promise<{ inserted: number; patched: number; deleted: number }> {
@@ -226,6 +252,8 @@ export async function syncRosterRows(
     .withIndex("by_team", (q) => q.eq("teamId", args.teamId))
     .collect();
   const reserve = new Set(args.reserveFpids ?? []);
+  // A taxi player is always reserve too (schema.ts's rosterPlayers.taxi).
+  const taxi = new Set((args.taxiFpids ?? []).filter((fpid) => reserve.has(fpid)));
   // A provider listing a player twice still gets one row, as the team
   // only has him once.
   const wanted = new Set(args.fpids);
@@ -241,11 +269,15 @@ export async function syncRosterRows(
       continue;
     }
     kept.add(row.fpid);
-    if ((row.reserve === true) !== reserve.has(row.fpid)) {
+    if (
+      (row.reserve === true) !== reserve.has(row.fpid) ||
+      (row.taxi === true) !== taxi.has(row.fpid)
+    ) {
       // Patching a field to undefined removes it - same "absent means an
       // active spot" shape the insert below writes.
       await ctx.db.patch(row._id, {
         reserve: reserve.has(row.fpid) ? true : undefined,
+        taxi: taxi.has(row.fpid) ? true : undefined,
         syncedAt: now,
       });
       counts.patched++;
@@ -260,6 +292,7 @@ export async function syncRosterRows(
       fpid,
       syncedAt: now,
       ...(reserve.has(fpid) ? { reserve: true } : {}),
+      ...(taxi.has(fpid) ? { taxi: true } : {}),
     });
     counts.inserted++;
   }

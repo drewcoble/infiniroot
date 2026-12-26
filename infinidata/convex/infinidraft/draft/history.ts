@@ -5,11 +5,12 @@ import {
   type QueryCtx,
   type MutationCtx,
 } from "../../_generated/server";
-import type { Doc } from "../../_generated/dataModel";
+import type { Doc, Id } from "../../_generated/dataModel";
 import { requireSeasonOwner, requireRealDraft } from "../../lib/access";
 import { refreshDraftValuesForLeague } from "../../draftValues";
 import { ensureValueGapsCached } from "../../valueGaps";
 import { scoringConfigFromSeason } from "../../scoring";
+import { carryDynastyRosters } from "./carried";
 
 // Mirrors src/constants/general.ts's WEEK - see convex/leagues.ts's copy of
 // this same constant for why it's duplicated here rather than imported.
@@ -197,6 +198,14 @@ export const createNextSeason = mutation({
       ...(source.draftType !== undefined
         ? { draftType: source.draftType }
         : {}),
+      // League type (dynasty above all, story 477) and its taxi squad are
+      // durable league config too.
+      ...(source.leagueType !== undefined
+        ? { leagueType: source.leagueType }
+        : {}),
+      ...(source.taxiSlots !== undefined
+        ? { taxiSlots: source.taxiSlots }
+        : {}),
       ...(source.useKeepers !== undefined
         ? { useKeepers: source.useKeepers }
         : {}),
@@ -230,8 +239,9 @@ export const createNextSeason = mutation({
       .query("seasonTeams")
       .withIndex("by_season", (q) => q.eq("seasonId", args.id))
       .collect();
+    const newTeamIdByOldId = new Map<Id<"seasonTeams">, Id<"seasonTeams">>();
     for (const team of sourceTeams) {
-      await ctx.db.insert("seasonTeams", {
+      const newTeamId = await ctx.db.insert("seasonTeams", {
         seasonId: newSeasonId,
         name: team.name,
         isSelf: team.isSelf,
@@ -241,7 +251,18 @@ export const createNextSeason = mutation({
           ? { salaryCapOverride: team.salaryCapOverride }
           : {}),
       });
+      newTeamIdByOldId.set(team._id, newTeamId);
     }
+
+    // A dynasty league keeps every roster (story 477). Before the values
+    // seed below, so the carried players start off the board.
+    await carryDynastyRosters(ctx, {
+      source,
+      sourceDraftId: sourceDraft._id,
+      newSeasonId,
+      newTeamIdByOldId,
+      now,
+    });
 
     const sourcePlan = await ctx.db
       .query("draftBudgetPlans")

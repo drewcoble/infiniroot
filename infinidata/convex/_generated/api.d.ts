@@ -36,6 +36,7 @@ import type * as infinidraft_draft_autopick from "../infinidraft/draft/autopick.
 import type * as infinidraft_draft_autopickMath from "../infinidraft/draft/autopickMath.js";
 import type * as infinidraft_draft_board from "../infinidraft/draft/board.js";
 import type * as infinidraft_draft_budgetAutoAdjust from "../infinidraft/draft/budgetAutoAdjust.js";
+import type * as infinidraft_draft_carried from "../infinidraft/draft/carried.js";
 import type * as infinidraft_draft_consistency from "../infinidraft/draft/consistency.js";
 import type * as infinidraft_draft_customPlayers from "../infinidraft/draft/customPlayers.js";
 import type * as infinidraft_draft_draftOrder from "../infinidraft/draft/draftOrder.js";
@@ -258,6 +259,7 @@ declare const fullApi: ApiFromModules<{
   "infinidraft/draft/autopickMath": typeof infinidraft_draft_autopickMath;
   "infinidraft/draft/board": typeof infinidraft_draft_board;
   "infinidraft/draft/budgetAutoAdjust": typeof infinidraft_draft_budgetAutoAdjust;
+  "infinidraft/draft/carried": typeof infinidraft_draft_carried;
   "infinidraft/draft/consistency": typeof infinidraft_draft_consistency;
   "infinidraft/draft/customPlayers": typeof infinidraft_draft_customPlayers;
   "infinidraft/draft/draftOrder": typeof infinidraft_draft_draftOrder;

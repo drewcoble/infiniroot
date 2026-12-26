@@ -3,6 +3,7 @@ import type { Doc, Id } from "../../_generated/dataModel";
 import { expandRosterSlots } from "../../lib/rosterSlots";
 import { stepPickOrder } from "./pickOrder";
 import { syncDraftStatus } from "./status";
+import { assertNotCarried } from "./carried";
 import {
   countForfeitedByRound,
   countRealSlotsThroughRound,
@@ -41,6 +42,7 @@ export async function recordSnakePick(
   if (alreadyPicked) {
     throw new Error("This player has already been drafted.");
   }
+  await assertNotCarried(ctx, season, args.fpid);
 
   const player = await ctx.db
     .query("players")
