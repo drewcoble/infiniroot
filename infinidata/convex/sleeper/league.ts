@@ -165,8 +165,12 @@ export async function runSleeperRosterSync(
     waiverType: mapWaiverType(leagueSettings.settings?.waiver_type),
     ...mapSleeperSeasonWaiverFields(leagueSettings.settings),
     ...(sleeperType !== "redraft" ? { leagueType: sleeperType } : {}),
-    // Absent on Sleeper means no taxi squad (see SleeperLeagueSettings).
-    taxiSlots: leagueSettings.settings?.taxi_slots ?? 0,
+    // Absent on Sleeper means no taxi squad (see SleeperLeagueSettings);
+    // written only once either side has a number, so leagues without taxi
+    // never get a write for it.
+    ...(leagueSettings.settings?.taxi_slots !== undefined || season.taxiSlots !== undefined
+      ? { taxiSlots: leagueSettings.settings?.taxi_slots ?? 0 }
+      : {}),
     logoUrl: leagueSettings.avatar ? `${SLEEPER_AVATAR_URL}/${leagueSettings.avatar}` : null,
   });
 

@@ -138,6 +138,11 @@ export function computeTiers(
       const hasAdp = relevant.some((r) => r.adp !== undefined);
       const pointsNorm = normalize(relevant.map((r) => r.row.points));
       const dollarNorm = normalize(relevant.map((r) => r.row.dollarValue));
+      // Dynasty tiers read FantasyCalc's value straight, so players below
+      // replacement (all $1) still separate.
+      const dynastyNorm = options.dynasty
+        ? normalize(relevant.map((r) => r.row.dynastyValue ?? r.row.dollarValue))
+        : null;
       // Lower ADP is better, so normalize its negation - the best (lowest)
       // ADP then lands at 1, same "higher is better" direction as the other
       // two metrics.
@@ -149,7 +154,7 @@ export function computeTiers(
       // `relevant`, so they're guaranteed to have exactly relevant.length
       // entries - the non-null assertions below are safe by construction.
       const composite = relevant.map((_, i) => {
-        if (options.dynasty) return dollarNorm[i]!;
+        if (dynastyNorm) return dynastyNorm[i]!;
         const parts = [pointsNorm[i]!, dollarNorm[i]!];
         if (adpNorm) parts.push(adpNorm[i]!);
         return parts.reduce((sum, v) => sum + v, 0) / parts.length;

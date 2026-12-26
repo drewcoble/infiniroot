@@ -258,6 +258,38 @@ describe("carried rosters", () => {
     });
   });
 
+  it("keeps a player drafted in this draft a pick, not carried, after a roster sync", async () => {
+    const s = await setup();
+    await s.t.run(async (ctx) => {
+      await ctx.db.insert("draftPicks", {
+        draftId: s.draftId,
+        sequence: 1,
+        fpid: 102,
+        position: "QB",
+        teamId: s.teamB,
+        price: 20,
+        createdAt: 0,
+      });
+      // The next sync brings the pick onto Bravo's roster.
+      await ctx.db.insert("rosterPlayers", {
+        seasonId: s.seasonId,
+        teamId: s.teamB,
+        fpid: 102,
+        syncedAt: 0,
+      });
+    });
+    const carried = await s.owner.query(api.infinidraft.draft.carried.listCarriedPlayers, {
+      seasonId: s.seasonId,
+    });
+    expect(carried.some((p) => p.fpid === 102)).toBe(false);
+    const { values } = await s.owner.query(api.draftValues.getDraftValues, {
+      seasonId: s.seasonId,
+      week: "0",
+      scoringConfig: SCORING,
+    });
+    expect(values.some((row) => row.fpid === 102)).toBe(true);
+  });
+
   it("lets a redraft league draft a player its in-season rosters hold", async () => {
     const s = await setup("redraft");
     const { values } = await s.owner.query(api.draftValues.getDraftValues, {
@@ -291,6 +323,11 @@ describe("carried rosters", () => {
     });
     const cached = await s.t.run((ctx) => ctx.db.query("draftValueSets").collect());
     expect(cached).toHaveLength(0);
+    // ...and rebuilds them right after, without the carried players.
+    await s.t.finishAllScheduledFunctions(() => {});
+    const rebuilt = await s.t.run((ctx) => ctx.db.query("draftValueSets").collect());
+    expect(rebuilt).toHaveLength(1);
+    expect(rebuilt[0]!.rows.some((row) => row.fpid === 101)).toBe(false);
   });
 });
 
@@ -427,6 +464,37 @@ describe("dynasty values", () => {
     expect(rows.every((row) => !("winNow" in row))).toBe(true);
   });
 
+  it("spots a league whose values predate a pull another league fetched", async () => {
+    const s = await setup();
+    const key = fantasyCalcKey({ teams: 2, qbs: 1, ppr: 1, dynasty: true });
+    // This league cached its values (redraft, no pull yet)...
+    await s.t.mutation(internal.draftValues.refreshDraftValues, {
+      draftId: s.draftId,
+      week: "0",
+      scoringConfig: SCORING,
+    });
+    const state = () =>
+      s.t.query(internal.infinidraft.draft.dynastyValues.getDynastyCacheState, {
+        seasonId: s.seasonId,
+        key,
+      });
+    expect(await state()).toEqual({ age: null, valuesBehind: false });
+    // ...then a league with the same settings fetched the shared pull.
+    await s.t.run(async (ctx) => {
+      await ctx.db.insert("fantasyCalcValues", {
+        key,
+        fetchedAt: Date.now() + 1,
+        values: [{ fpid: 204, value: 4000 }],
+      });
+    });
+    expect((await state()).valuesBehind).toBe(true);
+    await s.t.mutation(internal.infinidraft.draft.dynastyValues.invalidateForDynastyValues, {
+      seasonId: s.seasonId,
+    });
+    await s.t.finishAllScheduledFunctions(() => {});
+    expect((await state()).valuesBehind).toBe(false);
+  });
+
   it("uses the redraft values until the first dynasty pull lands", async () => {
     const s = await setup();
     const { values } = await s.owner.query(api.draftValues.getDraftValues, {
@@ -484,16 +552,34 @@ describe("end-of-season rosters", () => {
         { teamId: teamA, fpid: 2 },
       ],
       [{ teamId: teamB, fpid: 9 }],
+      true,
     );
     expect([...fromRosters.keys()]).toEqual([teamA]);
     expect(fromRosters.get(teamA)).toEqual([
       { fpid: 1, reserve: true, taxi: true },
       { fpid: 2, reserve: false, taxi: false },
     ]);
-    const fromPicks = endOfSeasonRosters([], [
-      { teamId: teamB, fpid: 9 },
-      { teamId: teamB, fpid: 9 },
-    ]);
+    const fromPicks = endOfSeasonRosters(
+      [],
+      [
+        { teamId: teamB, fpid: 9 },
+        { teamId: teamB, fpid: 9 },
+      ],
+      true,
+    );
     expect(fromPicks.get(teamB)).toEqual([{ fpid: 9, reserve: false, taxi: false }]);
+    // A league set up here keeps what it carried in plus this season's picks.
+    const handBuilt = endOfSeasonRosters(
+      [{ teamId: teamA, fpid: 1, reserve: true, taxi: true }],
+      [
+        { teamId: teamA, fpid: 1 },
+        { teamId: teamA, fpid: 7 },
+      ],
+      false,
+    );
+    expect(handBuilt.get(teamA)).toEqual([
+      { fpid: 1, reserve: true, taxi: true },
+      { fpid: 7, reserve: false, taxi: false },
+    ]);
   });
 });

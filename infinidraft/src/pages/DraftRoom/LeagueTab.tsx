@@ -68,7 +68,7 @@ export function LeagueTab({ seasonId, teams, selfTeamId }: LeagueTabProps) {
   );
   const [selectedFpid, setSelectedFpid] = useState<number | null>(null);
   // A dynasty league's carried-over players (story 477).
-  const carriedByTeam = useCarriedPlayers(seasonId);
+  const carriedByTeam = useCarriedPlayers(seasonId, settings?.leagueType === "dynasty");
   const removePick = useMutation(api.infinidraft.draft.picks.removePick);
   const [removeError, setRemoveError] = useState<string | null>(null);
 

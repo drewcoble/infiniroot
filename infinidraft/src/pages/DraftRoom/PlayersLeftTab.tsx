@@ -363,7 +363,7 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
   // PlayersTable/DraftTab already use, or this tab renders (and Tooltips)
   // hundreds of bars nobody would ever nominate.
   const positionRows = useMemo(() => {
-    const relevant = settings
+    const adpRelevant = settings
       ? filterRelevantPlayers(
           board ?? [],
           activePositions,
@@ -372,6 +372,17 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
           (row) => row.points,
         )
       : [];
+    // A dynasty board (story 477) also keeps anyone FantasyCalc values -
+    // rookies and young stashes often have no redraft ADP yet - the same
+    // rule its server-side tiers use.
+    const adpRelevantFpids = new Set(adpRelevant.map((row) => row.fpid));
+    const relevant = isDynastyBoard
+      ? (board ?? []).filter(
+          (row) =>
+            adpRelevantFpids.has(row.fpid) ||
+            (activePositions.includes(row.position) && (row.dynastyValue ?? 0) > 0),
+        )
+      : adpRelevant;
     const query = search.trim().toLowerCase();
     const map = new Map<Position, DraftBoardRow[]>();
     // This league's overall rank over every draft-relevant player,
@@ -394,7 +405,7 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
       list.sort((a, b) => a.tierRank - b.tierRank);
     }
     return { map, overallRank };
-  }, [board, settings, activePositions, adpByFpid, search, isAuction]);
+  }, [board, settings, activePositions, adpByFpid, search, isAuction, isDynastyBoard]);
   const rowsByPosition = positionRows.map;
   const overallRankByFpid = positionRows.overallRank;
 

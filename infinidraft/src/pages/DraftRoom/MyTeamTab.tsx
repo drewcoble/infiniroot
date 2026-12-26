@@ -55,7 +55,7 @@ export function MyTeamTab({ seasonId, selfTeamId }: MyTeamTabProps) {
   const [selectedFpid, setSelectedFpid] = useState<number | null>(null);
   // A dynasty league's carried-over players (story 477), shown under the
   // draft's own roster since they take no slot in this draft.
-  const carriedByTeam = useCarriedPlayers(seasonId);
+  const carriedByTeam = useCarriedPlayers(seasonId, settings?.leagueType === "dynasty");
 
   const handleRemove = async (pickId: Id<"draftPicks">) => {
     setRemoveError(null);

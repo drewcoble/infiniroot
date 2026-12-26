@@ -423,12 +423,24 @@ async function computeDraftValues(
   // take no draft spot or dollars, so they only leave the pool. Read here
   // (not via carried.ts, which imports this file) and only for dynasty.
   const isDynasty = resolveLeagueType(settings) === "dynasty";
+  // A rostered player who is one of this draft's own picks (a roster sync
+  // after the start brings them in) stays in the pool like any pick: one
+  // point read per rostered player (by_draft_fpid), so a pick of anyone
+  // else doesn't re-run this.
   if (isDynasty) {
     const carried = await ctx.db
       .query("rosterPlayers")
       .withIndex("by_season", (q) => q.eq("seasonId", draft.seasonId))
       .collect();
-    for (const row of carried) keptFpids.add(row.fpid);
+    for (const row of carried) {
+      const pick = await ctx.db
+        .query("draftPicks")
+        .withIndex("by_draft_fpid", (q) =>
+          q.eq("draftId", args.draftId).eq("fpid", row.fpid),
+        )
+        .first();
+      if (!pick) keptFpids.add(row.fpid);
+    }
   }
   const keptCountByPos: Partial<Record<Position, number>> = {};
   let keptDollars = 0;

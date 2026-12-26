@@ -12,12 +12,18 @@ export type CarriedPlayer = FunctionReturnType<
 const POSITION_ORDER = new Map<string, number>(POSITIONS.map((p, i) => [p, i]));
 
 // A dynasty league's carried-over rosters (story 477), grouped by team.
-// Undefined while loading; an empty map for every other league type.
+// Undefined while loading; an empty map for every other league type, which
+// never subscribes (isDynasty false skips the query).
 export function useCarriedPlayers(
   seasonId: Id<"seasons">,
+  isDynasty: boolean,
 ): Map<Id<"seasonTeams">, CarriedPlayer[]> | undefined {
-  const carried = useQuery(api.infinidraft.draft.carried.listCarriedPlayers, { seasonId });
+  const carried = useQuery(
+    api.infinidraft.draft.carried.listCarriedPlayers,
+    isDynasty ? { seasonId } : "skip",
+  );
   return useMemo(() => {
+    if (!isDynasty) return new Map<Id<"seasonTeams">, CarriedPlayer[]>();
     if (!carried) return undefined;
     const byTeam = new Map<Id<"seasonTeams">, CarriedPlayer[]>();
     for (const player of carried) {
@@ -36,6 +42,6 @@ export function useCarriedPlayers(
       );
     }
     return byTeam;
-  }, [carried]);
+  }, [carried, isDynasty]);
 }
 
