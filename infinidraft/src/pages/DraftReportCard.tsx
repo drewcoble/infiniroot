@@ -70,6 +70,8 @@ function ShareReportCardButton({ seasonId }: { seasonId: string }) {
     <Button
       variant="default"
       size="xs"
+      // Never squeezed by a long league name (it showed as "Sha" on phones).
+      style={{ flexShrink: 0 }}
       leftSection={<Share2 size={14} aria-hidden="true" />}
       onClick={() => void share()}
     >
