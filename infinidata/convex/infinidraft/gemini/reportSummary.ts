@@ -9,10 +9,86 @@ import { internal } from "../../_generated/api";
 import type { Id } from "../../_generated/dataModel";
 import { scoringValidator, scoringConfigValidator } from "../../scoring";
 import { generateGeminiText, MODEL } from "./client";
+import { resolveLeagueType } from "../../leagueType";
+import {
+  assignHooks,
+  candidateHooks,
+  closestStrategy,
+  positionRuns,
+  roundShape,
+  scoringLabel,
+  teamFacts,
+  validateSummaries,
+  type StoryTeam,
+} from "./reportStory";
 
 type ReportSummaryData = NonNullable<
   FunctionReturnType<typeof internal.infinidraft.draft.reportCard.getReportCardDataForSummary>
 >;
+type StoryContext = NonNullable<
+  FunctionReturnType<typeof internal.infinidraft.gemini.reportSummary.getReportStoryContext>
+>;
+
+// League context, rookies and current injuries for the writeups (Drew,
+// Dec 26). Reads the season, the rookie index and the injury list once per
+// draft, when the recap is generated.
+export const getReportStoryContext = internalQuery({
+  args: { draftId: v.id("drafts") },
+  handler: async (ctx, args) => {
+    const draft = await ctx.db.get(args.draftId);
+    if (!draft) return null;
+    const season = await ctx.db.get(draft.seasonId);
+    if (!season) return null;
+    const rookies = await ctx.db
+      .query("players")
+      .withIndex("by_years_exp", (q) => q.eq("yearsExp", 0))
+      .collect();
+    const injuries = await ctx.db.query("injuries").collect();
+    const leagueType = resolveLeagueType(season);
+    return {
+      scoring: scoringLabel(season.scoring),
+      superflex: season.rosterSlots.SUPERFLEX > 0 || season.rosterSlots.QB >= 2,
+      leagueType: leagueType === "redraft" && season.useKeepers ? "keeper" : leagueType,
+      rookieFpids: rookies.map((player) => player.fpid),
+      injuries: injuries.map((row) => ({ fpid: row.fpid, status: row.status })),
+    };
+  },
+});
+
+// Short lines in the voice of Drew's report card headlines, so the trash
+// talk sounds like the league.
+const TONE_EXAMPLES = [
+  "Let's gooooooo",
+  "Not too shabby",
+  "It's all uphill from here.",
+  "Maybe the other teams will get hurt?",
+  "yikes.",
+];
+
+export function storyTeams(data: ReportSummaryData): StoryTeam[] {
+  return data.teams.map((team) => ({
+    teamId: team.teamId,
+    teamName: team.teamName,
+    letter: team.letter,
+    gradeScore: team.gradeScore,
+    positionalRanks: team.positionalRanks,
+    picks: team.picks.map((pick) => ({
+      pickId: pick.pickId,
+      name: pick.name,
+      fpid: pick.fpid,
+      position: pick.position,
+      team: pick.team,
+      teamId: pick.teamId,
+      price: pick.price,
+      slot: pick.slot,
+      round: pick.round,
+      sequence: pick.sequence,
+      isKeeper: pick.isKeeper,
+      surplus: pick.surplus,
+      adpSurplus: pick.adpSurplus,
+    })),
+  }));
+}
 
 function formatSigned(amount: number): string {
   return amount >= 0
@@ -90,8 +166,49 @@ const RESPONSE_SCHEMA = {
 // headline-worthy (src/lib/reportCardSummary.ts) - keeps the prompt (and
 // therefore the token bill) small, and gives Gemini less surface area to
 // hallucinate extra "facts" from.
-function buildSummaryPrompt(data: ReportSummaryData): string {
+function buildSummaryPrompt(data: ReportSummaryData, context: StoryContext | null): string {
   const isAuction = data.isAuction;
+  const rookieFpids = new Set(context?.rookieFpids ?? []);
+  const injuredByFpid = new Map((context?.injuries ?? []).map((row) => [row.fpid, row.status]));
+  const story = storyTeams(data);
+  // The app picks each team's lead angle here, before the model writes, so
+  // no two writeups open the same way.
+  const extras = new Map(
+    story.map((team, index) => {
+      const source = data.teams[index]!;
+      const facts = teamFacts(team.picks, rookieFpids, injuredByFpid);
+      const strategy = closestStrategy(team.picks, isAuction);
+      const findPick = (pickId: string | undefined) =>
+        team.picks.find((pick) => pick.pickId === pickId) ?? null;
+      return [
+        team.teamId,
+        {
+          facts,
+          strategy,
+          candidates: candidateHooks(
+            team,
+            facts,
+            strategy,
+            data.teams.length,
+            isAuction,
+            findPick(source.bestPick?.pickId),
+            findPick(source.worstPick?.pickId),
+          ),
+          firstPicks: [...source.picks]
+            .filter((pick) => !pick.isKeeper)
+            .sort((a, b) => a.sequence - b.sequence)
+            .slice(0, 4)
+            .map((pick) =>
+              isAuction
+                ? `${pick.name} (${pick.position}, $${pick.price})`
+                : `${pick.name} (${pick.position}, round ${pick.round})`,
+            ),
+          shape: roundShape(team.picks),
+        },
+      ];
+    }),
+  );
+  const hooks = assignHooks(new Map([...extras].map(([id, extra]) => [id, extra.candidates])));
   const teams = data.teams.map((team) => ({
     id: team.teamId,
     name: team.teamName,
@@ -130,10 +247,21 @@ function buildSummaryPrompt(data: ReportSummaryData): string {
       : null,
     reliablePlayers: team.reliableCount,
     boomBustPlayers: team.boomBustCount,
+    leadAngle: hooks.get(team.teamId)?.angle ?? null,
+    ...teamStoryFields(extras.get(team.teamId)!, isAuction),
   }));
 
   const payload = {
     totalTeams: data.teams.length,
+    league: context
+      ? {
+          scoring: context.scoring,
+          superflex: context.superflex,
+          leagueType: context.leagueType,
+          draftType: isAuction ? "auction" : "snake",
+        }
+      : null,
+    ...(isAuction ? {} : { positionRuns: positionRuns(story.flatMap((team) => team.picks)) }),
     teams,
     biggestSteal: data.leagueSteals[0]
       ? formatPickFacts(
@@ -164,6 +292,10 @@ function buildSummaryPrompt(data: ReportSummaryData): string {
     "",
     "leagueRecap: 150-250 words of plain prose (no markdown headers, no bullet lists), calling out 2-3 standout teams or picks by name. Tone: witty and a little playful, like a league commissioner's newsletter.",
     "",
+    "Each team has a leadAngle chosen for it: open that team's summary with that angle, in your own words, so every team leads differently. A team with no leadAngle can lead with anything in its data.",
+    "Use the draft story where it helps: firstPicks, draftedLike (the strategy their picks most look like), roundShape (positions of their first 8 picks), stacks (a QB with pass catchers from one NFL team), handcuffs, rookies and alreadyInjured players. Weave league context (scoring, superflex, keeper or dynasty) and positionRuns into the leagueRecap when they matter. Write scoring as given, for example \"1 PPR\", never \"standard\" or \"half PPR\".",
+    `Voice: short, punchy group-chat energy, like these lines: ${TONE_EXAMPLES.map((line) => `"${line}"`).join(", ")}. Don't copy them word for word.`,
+    "Only name a player in a team's summary if that player is on that team.",
     "teamSummaries: one entry per team, 1-3 sentences each (roughly 25-45 words). These sit side by side on individual team cards, so make each one sound like it was written by a different corner of the commissioner's brain, not a filled-in template - vary the opening, the sentence structure, and which stat leads. Don't reuse the same phrase or sentence pattern across teams.",
     "If a team is genuinely bad at something (worst or near-worst grade, worst-ranked starters/bench, a near-last rank in positionalRanks, or a big reach), you can throw in a little light, good-natured trash talk about that specific weakness - teasing, not cruel, the kind of ribbing a friend would post in the league group chat. Don't force it onto every team; a team with no clear weak spot just gets a normal, upbeat blurb.",
     "Never invent a weakness that isn't in the data, and never make it personal (about the person, not the roster).",
@@ -176,6 +308,28 @@ function buildSummaryPrompt(data: ReportSummaryData): string {
     "",
     JSON.stringify(payload),
   ].join("\n");
+}
+
+// The optional per-team story fields, left out when empty to keep the
+// prompt lean.
+function teamStoryFields(
+  extra: {
+    strategy: string;
+    firstPicks: string[];
+    shape: string;
+    facts: { stacks: string[]; handcuffs: string[]; rookies: string[]; injured: string[] };
+  },
+  isAuction: boolean,
+) {
+  return {
+    draftedLike: extra.strategy,
+    firstPicks: extra.firstPicks,
+    ...(isAuction ? {} : { roundShape: extra.shape }),
+    ...(extra.facts.stacks.length > 0 ? { stacks: extra.facts.stacks } : {}),
+    ...(extra.facts.handcuffs.length > 0 ? { handcuffs: extra.facts.handcuffs } : {}),
+    ...(extra.facts.rookies.length > 0 ? { rookies: extra.facts.rookies } : {}),
+    ...(extra.facts.injured.length > 0 ? { alreadyInjured: extra.facts.injured } : {}),
+  };
 }
 
 export const hasCachedSummary = internalQuery({
@@ -248,6 +402,45 @@ export const saveSummary = internalMutation({
   },
 });
 
+// One Gemini call for the recap and team blurbs, parsed. Null when the call
+// fails or the answer isn't the expected JSON.
+async function requestSummaries(
+  prompt: string,
+): Promise<{ leagueRecap: string; teamSummaries: Array<{ id: string; summary: string }> } | null> {
+  let raw: string;
+  try {
+    raw = await generateGeminiText(prompt, {
+      // One paragraph plus a 1-3 sentence blurb per team, as JSON - a
+      // dozen-team league easily clears the original 600-token budget for
+      // the single-paragraph recap. Sized well above that estimate
+      // because client.ts can't zero out gemini-3.6-flash's thinking
+      // budget for a structured-output request (see its comment), so
+      // unmetered thinking tokens draw from this same pool before the
+      // visible answer does.
+      maxOutputTokens: 6000,
+      responseSchema: RESPONSE_SCHEMA,
+    });
+  } catch (err) {
+    console.error("Gemini report summary generation failed", err);
+    return null;
+  }
+  let parsed: { leagueRecap: string; teamSummaries: Array<{ id: string; summary: string }> };
+  try {
+    parsed = JSON.parse(raw);
+  } catch (err) {
+    console.error("Gemini report summary returned invalid JSON", err, raw);
+    return null;
+  }
+  if (typeof parsed.leagueRecap !== "string" || !Array.isArray(parsed.teamSummaries)) {
+    console.error("Gemini report summary JSON missing expected fields", parsed);
+    return null;
+  }
+  parsed.teamSummaries = parsed.teamSummaries.filter(
+    (t) => typeof t?.id === "string" && typeof t?.summary === "string",
+  );
+  return parsed;
+}
+
 // Scheduled once by convex/infinidraft/draft/status.ts's syncDraftStatus, right when a
 // real draft first transitions into status "complete". Best-effort: any
 // failure (missing API key, Gemini error, safety block) is caught and
@@ -290,48 +483,58 @@ export const generateReportSummary = internalAction({
     );
     if (!data) return; // draft not complete, or a mock draft
 
-    let raw: string;
-    try {
-      raw = await generateGeminiText(buildSummaryPrompt(data), {
-        // One paragraph plus a 1-3 sentence blurb per team, as JSON - a
-        // dozen-team league easily clears the original 600-token budget for
-        // the single-paragraph recap. Sized well above that estimate
-        // because client.ts can't zero out gemini-3.6-flash's thinking
-        // budget for a structured-output request (see its comment), so
-        // unmetered thinking tokens draw from this same pool before the
-        // visible answer does.
-        maxOutputTokens: 6000,
-        responseSchema: RESPONSE_SCHEMA,
-      });
-    } catch (err) {
-      console.error("Gemini report summary generation failed", err);
-      return;
-    }
+    const context = await ctx.runQuery(
+      internal.infinidraft.gemini.reportSummary.getReportStoryContext,
+      { draftId: args.draftId },
+    );
+    const prompt = buildSummaryPrompt(data, context);
+    const teams = storyTeams(data);
 
-    let parsed: { leagueRecap: string; teamSummaries: Array<{ id: string; summary: string }> };
-    try {
-      parsed = JSON.parse(raw);
-    } catch (err) {
-      console.error("Gemini report summary returned invalid JSON", err, raw);
-      return;
+    // One call, checked against the data; if it names a player from
+    // another roster, talks money in a snake draft, misses a team or runs
+    // far off length, one retry with the problems listed. Whatever still
+    // fails after that falls back to the templated text: a bad team blurb
+    // is dropped on its own, a bad league recap drops the whole save.
+    let accepted: { leagueRecap: string; teamSummaries: Array<{ id: string; summary: string }> } | null =
+      null;
+    let badTeams = new Set<string>();
+    let feedback = "";
+    for (let attempt = 0; attempt < 2 && accepted === null; attempt++) {
+      const parsed = await requestSummaries(prompt + feedback);
+      if (!parsed) continue;
+      const { recapProblems, teamProblems } = validateSummaries(parsed, teams, data.isAuction);
+      if (recapProblems.length === 0 && teamProblems.size === 0) {
+        accepted = parsed;
+        badTeams = new Set();
+        break;
+      }
+      console.warn("Gemini report summary failed checks", { recapProblems, teamProblems: [...teamProblems] });
+      if (attempt === 1 && recapProblems.length === 0) {
+        accepted = parsed;
+        badTeams = new Set(teamProblems.keys());
+        break;
+      }
+      feedback = [
+        "",
+        "",
+        "Your last answer had these problems. Fix them and answer again:",
+        ...recapProblems.map((problem) => `- leagueRecap: ${problem}`),
+        ...[...teamProblems].map(([teamId, problems]) => `- team ${teamId}: ${problems.join("; ")}`),
+      ].join("\n");
     }
-    if (typeof parsed.leagueRecap !== "string" || !Array.isArray(parsed.teamSummaries)) {
-      console.error("Gemini report summary JSON missing expected fields", parsed);
-      return;
-    }
+    if (!accepted) return;
 
-    // Drop any entry Gemini hallucinated an unrecognized id for, or
-    // returned malformed - the team's card just falls back to the
-    // templated summary in that case (see getDraftReportCardPublic).
     const knownTeamIds = new Set(data.teams.map((t) => t.teamId as string));
-    const teamSummaries = parsed.teamSummaries
+    const teamSummaries = accepted.teamSummaries
       .filter(
         (t) =>
           typeof t?.id === "string" &&
           typeof t?.summary === "string" &&
-          knownTeamIds.has(t.id),
+          knownTeamIds.has(t.id) &&
+          !badTeams.has(t.id),
       )
       .map((t) => ({ teamId: t.id as Id<"seasonTeams">, summary: t.summary }));
+    const parsed = accepted;
 
     await ctx.runMutation(internal.infinidraft.gemini.reportSummary.saveSummary, {
       draftId: args.draftId,
