@@ -285,7 +285,9 @@ export function DraftReportCard({ seasonId, inApp = false }: DraftReportCardProp
   return (
     <Stack gap="lg">
       <Group justify="space-between" align="center" wrap="nowrap" gap="sm">
-        <Title order={2}>{settings.name} Report Card</Title>
+        <Title order={2} style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+          {settings.name} Report Card
+        </Title>
         {inApp && <ShareReportCardButton seasonId={seasonId} />}
       </Group>
       {inApp && selfTeam && (

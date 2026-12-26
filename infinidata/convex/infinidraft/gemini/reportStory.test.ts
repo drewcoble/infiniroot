@@ -189,6 +189,44 @@ describe("validateSummaries", () => {
     expect(result.teamProblems.get("b")).toEqual(["missing"]);
   });
 
+  it("doesn't mistake ordinary words, team names or a team's defense for players", () => {
+    const named = [
+      team("a", [pick("a", "Jordan Love", "QB"), pick("a", "Kansas City Chiefs", "DST")], { teamName: "Hurts Donut" }),
+      team("b", [pick("b", "Jalen Hurts", "QB"), pick("b", "Marvin Harrison Jr.", "WR")]),
+    ];
+    const result = validateSummaries(
+      {
+        leagueRecap: recap,
+        teamSummaries: [
+          { id: "a", summary: blurb("Hurts Donut will love this Chiefs stack, young and loud.") },
+          { id: "b", summary: blurb("Hurts to Harrison, let's gooooooo.") },
+        ],
+      },
+      named,
+      false,
+    );
+    expect([...result.teamProblems]).toEqual([]);
+  });
+
+  it("still catches a name with a suffix, by full name or last name", () => {
+    const named = [
+      team("a", [pick("a", "Jordan Love", "QB")]),
+      team("b", [pick("b", "Marvin Harrison Jr.", "WR")]),
+    ];
+    const full = validateSummaries(
+      { leagueRecap: recap, teamSummaries: [{ id: "a", summary: blurb("Love throws to Marvin Harrison Jr. now?") }, { id: "b", summary: blurb("Fine.") }] },
+      named,
+      false,
+    );
+    expect(full.teamProblems.get("a")).toEqual(["names Marvin Harrison Jr., who is on another team"]);
+    const last = validateSummaries(
+      { leagueRecap: recap, teamSummaries: [{ id: "a", summary: blurb("Love wishes Harrison were here.") }, { id: "b", summary: blurb("Fine.") }] },
+      named,
+      false,
+    );
+    expect(last.teamProblems.get("a")).toEqual(["names Marvin Harrison Jr., who is on another team"]);
+  });
+
   it("allows dollars in an auction and flags writeups far off length", () => {
     const result = validateSummaries(
       {

@@ -43,17 +43,25 @@ export const getReportStoryContext = internalQuery({
       .query("players")
       .withIndex("by_years_exp", (q) => q.eq("yearsExp", 0))
       .collect();
-    const injuries = await ctx.db.query("injuries").collect();
+    // The slim status table; only real absences count, not a Questionable
+    // tag or a suspension.
+    const injuries = (await ctx.db.query("injuryStatuses").collect()).filter((row) =>
+      SERIOUS_INJURY_STATUSES.has(row.status),
+    );
     const leagueType = resolveLeagueType(season);
     return {
       scoring: scoringLabel(season.scoring),
       superflex: season.rosterSlots.SUPERFLEX > 0 || season.rosterSlots.QB >= 2,
-      leagueType: leagueType === "redraft" && season.useKeepers ? "keeper" : leagueType,
+      leagueType:
+        season.useKeepers && leagueType !== "dynasty" ? `${leagueType}, keeper` : leagueType,
+      draftType: season.draftType ?? "auction",
       rookieFpids: rookies.map((player) => player.fpid),
       injuries: injuries.map((row) => ({ fpid: row.fpid, status: row.status })),
     };
   },
 });
+
+const SERIOUS_INJURY_STATUSES = new Set(["Out", "Doubtful", "IR", "PUP", "NFI"]);
 
 // Short lines in the voice of Drew's report card headlines, so the trash
 // talk sounds like the league.
@@ -258,7 +266,7 @@ function buildSummaryPrompt(data: ReportSummaryData, context: StoryContext | nul
           scoring: context.scoring,
           superflex: context.superflex,
           leagueType: context.leagueType,
-          draftType: isAuction ? "auction" : "snake",
+          draftType: context.draftType,
         }
       : null,
     ...(isAuction ? {} : { positionRuns: positionRuns(story.flatMap((team) => team.picks)) }),
@@ -483,37 +491,43 @@ export const generateReportSummary = internalAction({
     );
     if (!data) return; // draft not complete, or a mock draft
 
-    const context = await ctx.runQuery(
-      internal.infinidraft.gemini.reportSummary.getReportStoryContext,
-      { draftId: args.draftId },
-    );
+    // Best-effort like the rest of the recap: without the extra context the
+    // prompt still works.
+    let context: StoryContext | null = null;
+    try {
+      context = await ctx.runQuery(internal.infinidraft.gemini.reportSummary.getReportStoryContext, {
+        draftId: args.draftId,
+      });
+    } catch (err) {
+      console.error("Report story context failed", err);
+    }
     const prompt = buildSummaryPrompt(data, context);
     const teams = storyTeams(data);
 
-    // One call, checked against the data; if it names a player from
-    // another roster, talks money in a snake draft, misses a team or runs
-    // far off length, one retry with the problems listed. Whatever still
-    // fails after that falls back to the templated text: a bad team blurb
-    // is dropped on its own, a bad league recap drops the whole save.
-    let accepted: { leagueRecap: string; teamSummaries: Array<{ id: string; summary: string }> } | null =
-      null;
-    let badTeams = new Set<string>();
+    // One call, checked against the data. If anything fails (a player from
+    // another roster, money talk in a snake draft, a missing team, far off
+    // length), one retry with the problems listed. The best of the two is
+    // kept: the newest league recap that passed, and for each team the
+    // newest blurb that passed. A team with no passing blurb falls back to
+    // the templated text; with no passing league recap, nothing is saved.
+    let recap: string | null = null;
+    const passingBlurbs = new Map<string, string>();
     let feedback = "";
-    for (let attempt = 0; attempt < 2 && accepted === null; attempt++) {
-      const parsed = await requestSummaries(prompt + feedback);
-      if (!parsed) continue;
-      const { recapProblems, teamProblems } = validateSummaries(parsed, teams, data.isAuction);
-      if (recapProblems.length === 0 && teamProblems.size === 0) {
-        accepted = parsed;
-        badTeams = new Set();
-        break;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const answer = await requestSummaries(prompt + feedback);
+      if (!answer) continue;
+      const { recapProblems, teamProblems } = validateSummaries(answer, teams, data.isAuction);
+      if (recapProblems.length === 0) recap = answer.leagueRecap;
+      for (const entry of answer.teamSummaries) {
+        if (teams.some((team) => team.teamId === entry.id) && !teamProblems.has(entry.id)) {
+          passingBlurbs.set(entry.id, entry.summary);
+        }
       }
-      console.warn("Gemini report summary failed checks", { recapProblems, teamProblems: [...teamProblems] });
-      if (attempt === 1 && recapProblems.length === 0) {
-        accepted = parsed;
-        badTeams = new Set(teamProblems.keys());
-        break;
-      }
+      if (recapProblems.length === 0 && teamProblems.size === 0) break;
+      console.warn("Gemini report summary failed checks", {
+        recapProblems,
+        teamProblems: [...teamProblems],
+      });
       feedback = [
         "",
         "",
@@ -522,19 +536,13 @@ export const generateReportSummary = internalAction({
         ...[...teamProblems].map(([teamId, problems]) => `- team ${teamId}: ${problems.join("; ")}`),
       ].join("\n");
     }
-    if (!accepted) return;
+    if (recap === null) return;
 
-    const knownTeamIds = new Set(data.teams.map((t) => t.teamId as string));
-    const teamSummaries = accepted.teamSummaries
-      .filter(
-        (t) =>
-          typeof t?.id === "string" &&
-          typeof t?.summary === "string" &&
-          knownTeamIds.has(t.id) &&
-          !badTeams.has(t.id),
-      )
-      .map((t) => ({ teamId: t.id as Id<"seasonTeams">, summary: t.summary }));
-    const parsed = accepted;
+    const teamSummaries = [...passingBlurbs].map(([teamId, summary]) => ({
+      teamId: teamId as Id<"seasonTeams">,
+      summary,
+    }));
+    const parsed = { leagueRecap: recap };
 
     await ctx.runMutation(internal.infinidraft.gemini.reportSummary.saveSummary, {
       draftId: args.draftId,

@@ -173,14 +173,23 @@ export function candidateHooks(
   }
   if (facts.stacks.length > 0) hooks.push({ kind: "stack", angle: `the ${facts.stacks[0]} stack` });
   if (strategy !== "Balanced") hooks.push({ kind: "strategy", angle: `going ${strategy}` });
-  const best = [...team.positionalRanks].sort((a, b) => a.rank - b.rank)[0];
+  // Skill positions only: "a thin K group" isn't an angle.
+  const skillRanks = team.positionalRanks.filter((rank) =>
+    ["QB", "RB", "WR", "TE"].includes(rank.category),
+  );
+  const best = [...skillRanks].sort((a, b) => a.rank - b.rank)[0];
   if (best && best.rank === 1) hooks.push({ kind: "strength", angle: `the league's best ${best.category} group` });
-  const worst = [...team.positionalRanks].sort((a, b) => b.rank - a.rank)[0];
+  const worst = [...skillRanks].sort((a, b) => b.rank - a.rank)[0];
   if (worst && totalTeams > 2 && worst.rank >= totalTeams - 1) {
     hooks.push({ kind: "weakness", angle: `a thin ${worst.category} group (${worst.rank} of ${totalTeams})` });
   }
   if (worstPick && surplus(worstPick) <= -stealBar) {
-    hooks.push({ kind: "reach", angle: `the price they paid for ${worstPick.name}` });
+    hooks.push({
+      kind: "reach",
+      angle: isAuction
+        ? `the price they paid for ${worstPick.name}`
+        : `how early they took ${worstPick.name}`,
+    });
   }
   if (facts.rookies.length >= 2) hooks.push({ kind: "rookies", angle: `betting on rookies (${facts.rookies.join(", ")})` });
   if (facts.injured.length > 0) hooks.push({ kind: "injury", angle: `drafting ${facts.injured[0]} while hurt` });
@@ -227,30 +236,46 @@ export function validateSummaries(
 ): { recapProblems: string[]; teamProblems: Map<string, string[]> } {
   const recapProblems: string[] = [];
   const teamProblems = new Map<string, string[]>();
-  const money = /\$|\bdollars?\b|\bbudget\b|\bbucks\b/i;
+  const money = /\$|\bdollars?\b|\bbudget\b|\bbucks\b|\bprices?\b/i;
 
   const recapWords = wordCount(output.leagueRecap);
   if (recapWords < 60 || recapWords > 320) recapProblems.push(`leagueRecap is ${recapWords} words`);
   if (!isAuction && money.test(output.leagueRecap)) recapProblems.push("leagueRecap mentions money");
 
-  // A player counts as named by their full name, or their last name when no
-  // other drafted player shares it.
+  // A player counts as named by their full name, or their capitalized last
+  // name (suffixes like Jr. dropped) when no other drafted player shares it.
+  // Defenses count only by full name. Fantasy team names are taken out
+  // first, so a team called "Hurts Donut" doesn't read as Jalen Hurts.
   const allPicks = teams.flatMap((team) => team.picks);
+  const lastNameOf = (name: string) =>
+    name
+      .replace(/\s+(Jr\.?|Sr\.?|II|III|IV|V)$/i, "")
+      .split(" ")
+      .slice(-1)[0]!;
   const lastNameCount = new Map<string, number>();
   for (const pick of allPicks) {
-    const last = pick.name.split(" ").slice(-1)[0]!.toLowerCase();
+    const last = lastNameOf(pick.name);
     lastNameCount.set(last, (lastNameCount.get(last) ?? 0) + 1);
   }
   const namePatterns = allPicks.map((pick) => {
-    const last = pick.name.split(" ").slice(-1)[0]!;
-    const forms = [pick.name];
-    if (last.length >= 4 && lastNameCount.get(last.toLowerCase()) === 1) forms.push(last);
+    const last = lastNameOf(pick.name);
+    const fullName = `\\b${escapeRegex(pick.name)}(?!\\w)`;
+    const canUseLast =
+      pick.position !== "DST" && last.length >= 4 && last !== pick.name && lastNameCount.get(last) === 1;
     return {
       teamId: pick.teamId,
       name: pick.name,
-      pattern: new RegExp(`\\b(${forms.map(escapeRegex).join("|")})\\b`, "i"),
+      full: new RegExp(fullName, "i"),
+      last: canUseLast ? new RegExp(`\\b${escapeRegex(last)}(?!\\w)`) : null,
     };
   });
+  const withoutTeamNames = (text: string) =>
+    teams.reduce((rest, team) => rest.split(team.teamName).join(" "), text);
+  const namesOtherRosters = (text: string, teamId: string | null) =>
+    namePatterns
+      .filter(({ teamId: owner }) => teamId === null || owner !== teamId)
+      .filter(({ full, last }) => full.test(text) || (last !== null && last.test(text)))
+      .map(({ name }) => name);
 
   const seen = new Set<string>();
   for (const entry of output.teamSummaries) {
@@ -261,10 +286,8 @@ export function validateSummaries(
     const words = wordCount(entry.summary);
     if (words < 8 || words > 70) problems.push(`${words} words`);
     if (!isAuction && money.test(entry.summary)) problems.push("mentions money");
-    for (const { teamId, name, pattern } of namePatterns) {
-      if (teamId !== team.teamId && pattern.test(entry.summary)) {
-        problems.push(`names ${name}, who is on another team`);
-      }
+    for (const name of namesOtherRosters(withoutTeamNames(entry.summary), team.teamId)) {
+      problems.push(`names ${name}, who is on another team`);
     }
     if (problems.length > 0) teamProblems.set(team.teamId, problems);
   }
