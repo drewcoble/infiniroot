@@ -10,6 +10,7 @@ import {
 } from "../../lib/access";
 import { nextNominator } from "./nominationOrder";
 import { recordSnakePick } from "./snakePick";
+import { assertNotCarried } from "./carried";
 import { clearTeamAutopick } from "./autopick";
 import { expandRosterSlots } from "../../lib/rosterSlots";
 import { getPreviousSeason } from "./history";
@@ -113,6 +114,7 @@ export const nominate = mutation({
     if (alreadyPicked) {
       throw new Error("This player has already been drafted.");
     }
+    await assertNotCarried(ctx, season, args.fpid);
 
     const activeNomination = await ctx.db
       .query("draftNominations")
@@ -636,6 +638,7 @@ export const addKeeper = mutation({
     if (alreadyPicked) {
       throw new Error("This player has already been drafted.");
     }
+    await assertNotCarried(ctx, season, args.fpid);
     if (started) {
       const onBlock = await ctx.db
         .query("draftNominations")

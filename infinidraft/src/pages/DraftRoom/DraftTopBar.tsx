@@ -159,9 +159,16 @@ export function DraftTopBar({ seasonId, selfTeamId }: DraftTopBarProps) {
     [standardValues, settings],
   );
 
+  // A dynasty league's carried-over players (story 477) can't be drafted
+  // either, so search skips them like a drafted player.
+  const carriedFpids = useQuery(
+    api.infinidraft.draft.carried.listCarriedFpids,
+    settings?.leagueType === "dynasty" ? { seasonId } : "skip",
+  );
   const draftedFpids = useMemo(
-    () => new Set((picks ?? []).map((pick) => pick.fpid)),
-    [picks],
+    () =>
+      new Set([...(picks ?? []).map((pick) => pick.fpid), ...(carriedFpids ?? [])]),
+    [picks, carriedFpids],
   );
 
   // Nominating-team pickers (the desktop turn Select, the mobile team chip

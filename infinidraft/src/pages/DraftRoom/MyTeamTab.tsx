@@ -20,6 +20,8 @@ import {
   scoringConfigFromSeason,
 } from "@shared/relevantPlayers";
 import { getErrorMessage } from "@shared/errors";
+import { CarriedRoster } from "../../components/CarriedRoster";
+import { useCarriedPlayers } from "../../hooks/useCarriedPlayers";
 
 interface MyTeamTabProps {
   seasonId: Id<"seasons">;
@@ -51,6 +53,9 @@ export function MyTeamTab({ seasonId, selfTeamId }: MyTeamTabProps) {
   const injuriesByFpid = useDraftInjuries();
   const [removeError, setRemoveError] = useState<string | null>(null);
   const [selectedFpid, setSelectedFpid] = useState<number | null>(null);
+  // A dynasty league's carried-over players (story 477), shown under the
+  // draft's own roster since they take no slot in this draft.
+  const carriedByTeam = useCarriedPlayers(seasonId, settings?.leagueType === "dynasty");
 
   const handleRemove = async (pickId: Id<"draftPicks">) => {
     setRemoveError(null);
@@ -259,6 +264,11 @@ export function MyTeamTab({ seasonId, selfTeamId }: MyTeamTabProps) {
           );
         })}
       </Stack>
+
+      <CarriedRoster
+        players={carriedByTeam?.get(selfTeamId) ?? []}
+        onSelect={setSelectedFpid}
+      />
 
       {isAuction && (
         <StatGroups

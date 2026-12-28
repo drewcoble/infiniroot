@@ -15,6 +15,12 @@ import {
 import { Doc, Id } from "./_generated/dataModel";
 import type { RosterSlotCounts } from "./lib/rosterSlots";
 import { sameJson } from "./lib/sameJson";
+import { resolveLeagueType } from "./leagueType";
+import {
+  applyDynastyValues,
+  fantasyCalcKey,
+  fantasyCalcSettingsOf,
+} from "./lib/dynastyValues";
 
 type Position = (typeof POSITIONS)[number];
 
@@ -29,6 +35,14 @@ export interface DraftValueRow {
   usedFallback: boolean;
   valueOverReplacement: number;
   dollarValue: number;
+  // Dynasty leagues only (story 477, lib/dynastyValues.ts): dollarValue,
+  // valueOverReplacement and positionRank above follow FantasyCalc's
+  // dynasty values, and these keep the redraft dollars and FantasyCalc's
+  // own number (null for K/DST, which it doesn't value).
+  redraftDollarValue?: number;
+  redraftValueOverReplacement?: number;
+  redraftPositionRank?: number;
+  dynastyValue?: number | null;
 }
 
 /**
@@ -404,6 +418,30 @@ async function computeDraftValues(
     )
     .collect();
   const keptFpids = new Set(keepers.map((keeper) => keeper.fpid));
+  // A dynasty league's carried-over rosters (story 477, see
+  // convex/infinidraft/draft/carried.ts) are off the board too, but they
+  // take no draft spot or dollars, so they only leave the pool. Read here
+  // (not via carried.ts, which imports this file) and only for dynasty.
+  const isDynasty = resolveLeagueType(settings) === "dynasty";
+  // A rostered player who is one of this draft's own picks (a roster sync
+  // after the start brings them in) stays in the pool like any pick: one
+  // point read per rostered player (by_draft_fpid), so a pick of anyone
+  // else doesn't re-run this.
+  if (isDynasty) {
+    const carried = await ctx.db
+      .query("rosterPlayers")
+      .withIndex("by_season", (q) => q.eq("seasonId", draft.seasonId))
+      .collect();
+    for (const row of carried) {
+      const pick = await ctx.db
+        .query("draftPicks")
+        .withIndex("by_draft_fpid", (q) =>
+          q.eq("draftId", args.draftId).eq("fpid", row.fpid),
+        )
+        .first();
+      if (!pick) keptFpids.add(row.fpid);
+    }
+  }
   const keptCountByPos: Partial<Record<Position, number>> = {};
   let keptDollars = 0;
   for (const keeper of keepers) {
@@ -433,7 +471,7 @@ async function computeDraftValues(
         )
       : settings.teamCount * settings.salaryCap;
 
-  return await computeDraftValuesForSettings(ctx, {
+  const rows = await computeDraftValuesForSettings(ctx, {
     week: args.week,
     scoringConfig: args.scoringConfig,
     rosterSlots: settings.rosterSlots,
@@ -446,6 +484,33 @@ async function computeDraftValues(
     keptDollars,
     keeperCount: keepers.length,
   });
+  if (!isDynasty) return rows;
+
+  // Dynasty leagues draft on FantasyCalc's dynasty values (story 477). One
+  // read of the cached pull, which the draft room keeps fresh
+  // (convex/infinidraft/draft/dynastyValues.ts); until it lands, the
+  // redraft values stand in.
+  const cached = await ctx.db
+    .query("fantasyCalcValues")
+    .withIndex("by_key", (q) =>
+      q.eq("key", fantasyCalcKey(fantasyCalcSettingsOf(settings, true))),
+    )
+    .first();
+  if (!cached) return rows;
+  const totalRosterSlots = Object.values(settings.rosterSlots).reduce(
+    (sum, n) => sum + n,
+    0,
+  );
+  return applyDynastyValues(
+    rows,
+    new Map(cached.values.map((row) => [row.fpid, row.value])),
+    {
+      rosterSlots: settings.rosterSlots,
+      teamCount: settings.teamCount,
+      totalDraftDollars: totalCapDollars - keptDollars,
+      draftableSpots: settings.teamCount * totalRosterSlots - keepers.length,
+    },
+  );
 }
 
 // The cached board for one (draftId, week, scoring combo) - see schema.ts's

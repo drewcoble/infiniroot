@@ -971,6 +971,10 @@ export default defineSchema({
     // commissioner may need to correct a wrong Sleeper-import guess
     // mid-season, which is exactly when guillotine status matters most.
     leagueType: v.optional(leagueTypeValidator),
+    // Taxi squad size for a dynasty league (story 477) - read from Sleeper's
+    // settings.taxi_slots on every roster sync, or set by hand. Taxi spots
+    // don't count against rosterSlots. Absent means 0 (no taxi squad).
+    taxiSlots: v.optional(v.number()),
     salaryCap: v.number(),
     scoring: scoringValidator,
     // TE-only reception bonus / 6pt-passing-TD toggle - both v.optional since
@@ -1374,6 +1378,10 @@ export default defineSchema({
     fpid: v.number(),
     syncedAt: v.number(),
     reserve: v.optional(v.boolean()),
+    // The reserve player sits on the taxi squad, not IR (Sleeper's
+    // roster.taxi) - story 477's dynasty rosters tell the two apart.
+    // Always set alongside reserve: true. Absent means not taxi.
+    taxi: v.optional(v.boolean()),
   })
     .index("by_season", ["seasonId"])
     .index("by_team", ["teamId"])
@@ -2834,6 +2842,11 @@ export default defineSchema({
         usedFallback: v.boolean(),
         valueOverReplacement: v.number(),
         dollarValue: v.number(),
+        // Dynasty leagues only - see draftValues.ts's DraftValueRow.
+        redraftDollarValue: v.optional(v.number()),
+        redraftValueOverReplacement: v.optional(v.number()),
+        redraftPositionRank: v.optional(v.number()),
+        dynastyValue: v.optional(v.union(v.number(), v.null())),
       }),
     ),
     computedAt: v.number(),
@@ -2988,7 +3001,9 @@ export default defineSchema({
   }),
 
   // FantasyCalc's redraft trade values (api.fantasycalc.com), cached per
-  // league-settings combination - `key` is "teams:qbs:ppr", e.g. "12:1:1" -
+  // league-settings combination - `key` is "teams:qbs:ppr", e.g. "12:1:1",
+  // or "d:teams:qbs:ppr" for a dynasty league's draft values (story 477,
+  // lib/dynastyValues.ts's fantasyCalcKey) -
   // so the Trade tab's player values don't call out to FantasyCalc on every
   // page load. Refreshed when older than tradeValues.ts's CACHE_MS. fpid is
   // the Sleeper player id (FantasyCalc's sleeperId), which is our fpid.

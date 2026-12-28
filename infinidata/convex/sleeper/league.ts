@@ -156,14 +156,21 @@ export async function runSleeperRosterSync(
   // Re-read every sync, not just at connect time - self-heals a season
   // connected before this field existed, and keeps up with a mid-season
   // commissioner change to waiver settings instead of going stale.
-  // leagueType only ever gets set to guillotine here, never back to
-  // redraft, so a manual League Type pick (leagues.ts's setLeagueType)
+  // leagueType only ever gets set to guillotine or dynasty here, never back
+  // to redraft, so a manual League Type pick (leagues.ts's setLeagueType)
   // on a league Sleeper doesn't flag still sticks.
+  const sleeperType = sleeperLeagueType(leagueSettings);
   await ctx.runMutation(internal.rosterSync.updateSeasonWaiverSettings, {
     seasonId: season._id,
     waiverType: mapWaiverType(leagueSettings.settings?.waiver_type),
     ...mapSleeperSeasonWaiverFields(leagueSettings.settings),
-    ...(isSleeperGuillotine(leagueSettings) ? { leagueType: "guillotine" as const } : {}),
+    ...(sleeperType !== "redraft" ? { leagueType: sleeperType } : {}),
+    // Absent on Sleeper means no taxi squad (see SleeperLeagueSettings);
+    // written only once either side has a number, so leagues without taxi
+    // never get a write for it.
+    ...(leagueSettings.settings?.taxi_slots !== undefined || season.taxiSlots !== undefined
+      ? { taxiSlots: leagueSettings.settings?.taxi_slots ?? 0 }
+      : {}),
     logoUrl: leagueSettings.avatar ? `${SLEEPER_AVATAR_URL}/${leagueSettings.avatar}` : null,
   });
 
@@ -212,6 +219,7 @@ export async function runSleeperRosterSync(
       fpids: toFpids(roster.players),
       // IR and taxi players don't take an active spot.
       reserveFpids: toFpids([...(roster.reserve ?? []), ...(roster.taxi ?? [])]),
+      taxiFpids: toFpids(roster.taxi ?? []),
       faabSpent: roster.settings?.waiver_budget_used ?? 0,
       // Left out unless it's a number, like the season's waiver fields
       // above (story 236).
@@ -406,7 +414,7 @@ export const listSleeperLeaguesForUsername = action({
   },
 });
 
-interface SleeperLeagueSettings {
+export interface SleeperLeagueSettings {
   league_id: string;
   name: string;
   // The league avatar's id, same CDN as team avatars (SLEEPER_AVATAR_URL).
@@ -488,6 +496,16 @@ interface SleeperLeagueSettings {
 // Sleeper's guillotine signal (settings.type 3, see above).
 export function isSleeperGuillotine(settings: SleeperLeagueSettings): boolean {
   return settings.settings?.type === 3;
+}
+
+// The league type Sleeper's settings.type maps to (story 477): 3 guillotine,
+// 2 dynasty, anything else redraft. Sleeper's 1 (keeper) is still redraft
+// here - keepers are seasons.useKeepers, picked in the setup flow.
+export function sleeperLeagueType(settings: SleeperLeagueSettings): LeagueType {
+  const type = settings.settings?.type;
+  if (type === 3) return "guillotine";
+  if (type === 2) return "dynasty";
+  return "redraft";
 }
 
 export function mapWaiverType(
@@ -707,7 +725,7 @@ export const previewSleeperImport = action({
       season: settings.season,
       teamCount: settings.total_rosters,
       draftType,
-      leagueType: isSleeperGuillotine(settings) ? "guillotine" : "redraft",
+      leagueType: sleeperLeagueType(settings),
       scoring,
       teScoring,
       sixPointPassTds,

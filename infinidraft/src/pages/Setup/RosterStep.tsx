@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useMutation } from "convex/react";
+import { api } from "@infinidata/api";
 import { Badge, Group, Stack, Text } from "@mantine/core";
 import { CountStepper } from "@shared/NumberStepper";
 import { positionColorOrDefault } from "@shared/positionColors";
@@ -28,6 +30,12 @@ export function RosterStep({ league, header, onBack, onNext }: StepProps) {
   const total = perTeam * league.season.teamCount;
   const isAuction = (league.season.draftType ?? "auction") === "auction";
   const changed = ROWS.some(({ key }) => slots[key] !== league.season.rosterSlots[key]);
+  // Dynasty only (story 477): taxi spots hold extra young players and
+  // aren't drafted into, so they stay out of the drafted count below.
+  const isDynasty = league.season.leagueType === "dynasty";
+  const [taxi, setTaxi] = useState(league.season.taxiSlots ?? 0);
+  const setTaxiSlots = useMutation(api.infinidraft.draft.setup.setTaxiSlots);
+  const taxiChanged = isDynasty && taxi !== (league.season.taxiSlots ?? 0);
 
   return (
     <Stack gap="lg">
@@ -58,6 +66,23 @@ export function RosterStep({ league, header, onBack, onNext }: StepProps) {
             />
           </Group>
         ))}
+        {isDynasty && (
+          <Group justify="space-between" wrap="nowrap">
+            <Group gap="sm" wrap="nowrap">
+              <Badge color={positionColorOrDefault("TAXI")} variant="filled" w={56} radius="sm">
+                TAXI
+              </Badge>
+              <Text size="sm">Taxi squad</Text>
+            </Group>
+            <CountStepper
+              value={taxi}
+              onChange={(value) => setTaxi(value ?? 0)}
+              min={0}
+              max={10}
+              label="Taxi squad"
+            />
+          </Group>
+        )}
       </Stack>
       <Text size="sm" c="dimmed">
         {isAuction
@@ -72,6 +97,9 @@ export function RosterStep({ league, header, onBack, onNext }: StepProps) {
         onPrimary={() =>
           void run(async () => {
             if (changed) await save(league.season, { rosterSlots: slots });
+            if (taxiChanged) {
+              await setTaxiSlots({ seasonId: league.season._id, taxiSlots: taxi });
+            }
           })
         }
       />

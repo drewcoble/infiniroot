@@ -233,7 +233,22 @@ export function PlayerDetailModal({
                 ADP {adpForScoring(detail.ranking, scoringConfig.scoring).toFixed(1)}
               </Text>
             )}
-            {draftValue && (
+            {/* Dynasty leagues (story 477): the dynasty value leads, and
+                this season's redraft value shows beside it. */}
+            {draftValue && draftValue.redraftDollarValue !== undefined && (
+              <>
+                <Text size="sm">
+                  Dynasty{" "}
+                  <Text span fw={600}>
+                    ${Math.round(draftValue.dollarValue)}
+                  </Text>
+                </Text>
+                <Text size="sm">
+                  Win now ${Math.round(draftValue.redraftDollarValue)}
+                </Text>
+              </>
+            )}
+            {draftValue && draftValue.redraftDollarValue === undefined && (
               <Text size="sm">
                 {draftValue.usedFallback ? (
                   <Text span fs="italic" c="dimmed">

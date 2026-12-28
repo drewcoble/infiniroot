@@ -27,6 +27,8 @@ import {
   resolveTeamSalaryCap,
 } from "../../lib/teamBudget";
 import { GlassSkeletonList } from "../../components/cards/GlassSkeletonList";
+import { CarriedRoster } from "../../components/CarriedRoster";
+import { useCarriedPlayers } from "../../hooks/useCarriedPlayers";
 
 interface LeagueTabProps {
   seasonId: Id<"seasons">;
@@ -65,6 +67,8 @@ export function LeagueTab({ seasonId, teams, selfTeamId }: LeagueTabProps) {
     new Set(),
   );
   const [selectedFpid, setSelectedFpid] = useState<number | null>(null);
+  // A dynasty league's carried-over players (story 477).
+  const carriedByTeam = useCarriedPlayers(seasonId, settings?.leagueType === "dynasty");
   const removePick = useMutation(api.infinidraft.draft.picks.removePick);
   const [removeError, setRemoveError] = useState<string | null>(null);
 
@@ -406,6 +410,10 @@ export function LeagueTab({ seasonId, teams, selfTeamId }: LeagueTabProps) {
                         </div>
                       );
                     })}
+                    <CarriedRoster
+                      players={carriedByTeam?.get(team._id) ?? []}
+                      onSelect={setSelectedFpid}
+                    />
                   </div>
                 )}
               </div>
