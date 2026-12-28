@@ -3,21 +3,20 @@
 Every screen must be wrapped in this exact provider chain (order matters) or components render unstyled or throw:
 
 ```tsx
-import { ConvexAuthProvider } from "@convex-dev/auth/react";
 import { MantineProvider } from "@mantine/core";
 import { ConvexReactClient } from "convex/react";
-import { theme, cssVariablesResolver } from "@infiniroot/shared";
+import { AppAuthProvider, theme, cssVariablesResolver } from "@infiniroot/shared";
 
 const convex = new ConvexReactClient(CONVEX_URL);
 
-<ConvexAuthProvider client={convex}>
+<AppAuthProvider client={convex}>
   <MantineProvider theme={theme} defaultColorScheme="dark" cssVariablesResolver={cssVariablesResolver}>
     {/* your screen */}
   </MantineProvider>
-</ConvexAuthProvider>
+</AppAuthProvider>
 ```
 
-`ConvexAuthProvider` is required even for screens that don't call Convex directly — `AppHeader`, `AuthPanel`, and `ConnectSleeperLeague` all read auth/query state internally and throw outside it. Always pass `defaultColorScheme="dark"` and `cssVariablesResolver` — this product is dark-mode-first; light mode exists but every screen should default dark.
+`AppAuthProvider` (from `@infiniroot/shared`) is required even for screens that don't call Convex directly — `AppHeader`, `AuthPanel`, and `ConnectSleeperLeague` all read auth/query state internally and throw outside it. It wraps Convex Auth's `ConvexAuthProvider` (or Clerk, when a build sets `VITE_AUTH_PROVIDER=clerk`; see `infinidata/AUTH.md`) and also provides the sign-out actions `AppHeader` and `AuthPanel` use, so a bare `ConvexAuthProvider` is no longer enough. Always pass `defaultColorScheme="dark"` and `cssVariablesResolver` — this product is dark-mode-first; light mode exists but every screen should default dark.
 
 Components that render `<Link>`/use `useNavigate` (`AppHeader`, `BottomNav`, `SignedOutHeader`) need a TanStack Router context too — wrap the screen in a `RouterProvider` with a real route tree so navigation doesn't throw.
 

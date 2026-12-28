@@ -1,5 +1,4 @@
 import { useEffect } from "react";
-import { useAuthActions } from "@convex-dev/auth/react";
 import { Button, Center, Group, Loader, Stack, Text, Title } from "@mantine/core";
 import { Link, type ErrorComponentProps } from "@tanstack/react-router";
 // convex/react's useConvexAuth, not @convex-dev/auth/react's - see
@@ -7,6 +6,7 @@ import { Link, type ErrorComponentProps } from "@tanstack/react-router";
 // isAuthenticated doesn't wait for server confirmation).
 import { useConvexAuth } from "convex/react";
 import { getErrorMessage, isStaleChunkError, reloadForStaleChunk } from "./errors";
+import { useAppAuthActions } from "./auth/authProvider";
 
 // @convex-dev/auth's React client stores its JWT/refresh token/etc in
 // localStorage under these key prefixes (namespaced by a suffix derived
@@ -45,7 +45,7 @@ export function RouteErrorFallback({ error, reset }: ErrorComponentProps) {
   // this is the backstop.
   const isStaleChunk = isStaleChunkError(error);
   const { isAuthenticated } = useConvexAuth();
-  const { signOut } = useAuthActions();
+  const { signOut } = useAppAuthActions();
 
   // In an effect, not called directly during render, since reloading is a
   // real side effect - reloadForStaleChunk itself no-ops (returns false) if

@@ -135,6 +135,12 @@ export const blendAllProjections = action({
         { position, season, week: args.week },
       );
     }
+    // Same reason as sleeper/projections.ts's fetchProjections.
+    if (args.week === "0") {
+      await ctx.runMutation(internal.infinidraft.draft.roomPlayers.refreshDraftRoomPlayers, {
+        week: args.week,
+      });
+    }
     return results;
   },
 });

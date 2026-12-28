@@ -28,14 +28,14 @@ export const NEUTRAL_MARK = "#9ca3af";
 
 // Text tokens - chart text never wears a series color.
 export const TEXT = {
-  primary: "#f8fafc",
-  secondary: "rgba(248, 250, 252, 0.65)",
-  muted: "rgba(248, 250, 252, 0.42)",
+  primary: "var(--glass-fg)",
+  secondary: "rgb(var(--glass-fg-rgb) / 0.65)",
+  muted: "rgb(var(--glass-fg-rgb) / 0.42)",
 } as const;
 
 // Hairline grid/axes, one step off the glass surface.
-export const GRID = "rgba(255, 255, 255, 0.1)";
+export const GRID = "rgb(var(--glass-line-rgb) / calc(0.1 * var(--glass-line-k)))";
 
 // Approximate glass card surface - the 2px ring around dots that cross a
 // line is drawn in this so it reads as a gap.
-export const SURFACE = "#222326";
+export const SURFACE = "var(--glass-surface)";

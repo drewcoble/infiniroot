@@ -20,9 +20,10 @@ export const ROSTER_SLOT_KEYS = [
 ] as const;
 
 export const SCORING_OPTIONS: Array<{ label: string; value: ScoringFormat }> = [
-  { label: "No PPR", value: "STD" },
-  { label: "Half PPR", value: "HALF" },
-  { label: "PPR", value: "PPR" },
+  // Drew's wording (Dec 22): "1 PPR", "0.5 PPR", "0 PPR".
+  { label: "0 PPR", value: "STD" },
+  { label: "0.5 PPR", value: "HALF" },
+  { label: "1 PPR", value: "PPR" },
 ];
 
 export const TE_SCORING_OPTIONS: Array<{
@@ -56,6 +57,7 @@ export const LEAGUE_TYPE_OPTIONS: Array<{
   value: LeagueTypeFormat;
 }> = [
   { label: "Redraft", value: "redraft" },
+  { label: "Dynasty", value: "dynasty" },
   { label: "Guillotine", value: "guillotine" },
 ];
 

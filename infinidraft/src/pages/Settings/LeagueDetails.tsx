@@ -1,9 +1,6 @@
 import { useEffect, useState } from "react";
 import { useAction, useMutation, useQuery } from "convex/react";
-import { Link } from "@tanstack/react-router";
-import { Play, Trophy, Undo2 } from "lucide-react";
 import {
-  Anchor,
   Badge,
   Button,
   Card,
@@ -17,7 +14,6 @@ import {
   Text,
   TextInput,
   Title,
-  Tooltip,
 } from "@mantine/core";
 import { api } from "@infinidata/api";
 import type { Id } from "@infinidata/dataModel";
@@ -36,13 +32,14 @@ import { SettingsForm } from "./components/SettingsForm";
 import { SeasonHistoryPanel } from "./components/SeasonHistoryPanel";
 import { TeamsPanel } from "./components/TeamsPanel";
 import { PickSlotsPanel } from "./components/PickSlotsPanel";
+import { PickClockPanel } from "./components/PickClockPanel";
+import { DraftStartCard } from "./components/DraftStartCard";
 import { SharingPanel } from "./components/SharingPanel";
 import { LeagueCreateChoice } from "./components/LeagueCreateChoice";
 import { LeagueImportWizard } from "./components/LeagueImportWizard";
 import { YahooLeagueImportWizard } from "./components/YahooLeagueImportWizard";
 import { EspnLeagueImportWizard } from "./components/EspnLeagueImportWizard";
 import { LiveSyncCard } from "./components/LiveSyncCard";
-import { UpgradePrompt } from "../../components/UpgradePrompt";
 import { LockedNotice } from "../../components/LockedNotice";
 import { useDraftPhase } from "../../hooks/useDraftPhase";
 import { useSleeperDraftScheduleRefresh } from "../../hooks/useSleeperDraftScheduleRefresh";
@@ -65,7 +62,6 @@ export function LeagueDetails({
   onLeagueDeleted,
 }: LeagueDetailsProps) {
   const settingsList = useQuery(api.leagues.listSeasons, {});
-  const entitlement = useQuery(api.infinidraft.billing.queries.getMyEntitlement);
   const createSettings = useMutation(api.leagues.createLeague);
   const updateSettings = useMutation(api.leagues.updateSeason);
   const draftTeams = useQuery(
@@ -85,8 +81,14 @@ export function LeagueDetails({
   const deleteDraftSettings = useMutation(api.leagues.deleteLeague);
   const phase = useDraftPhase(selectedLeagueId);
   const isStarted = phase?.isStarted ?? false;
-  const startDraft = useMutation(api.infinidraft.draft.lifecycle.startDraft);
-  const reopenPreDraft = useMutation(api.infinidraft.draft.lifecycle.reopenPreDraft);
+  // Draft type and team count stop at the first real pick (story 491).
+  const draftPicks = useQuery(
+    api.infinidraft.draft.picks.listDraftPicks,
+    selectedLeagueId ? { seasonId: selectedLeagueId } : "skip",
+  );
+  // Locked while picks load, so the controls never flash open.
+  const hasRealPick =
+    draftPicks === undefined || draftPicks.some((pick) => !pick.isKeeper);
   const linkSleeperDraft = useAction(api.sleeper.draftSync.linkSleeperDraft);
   const disableSleeperLiveSync = useMutation(api.sleeper.draftSync.disableLiveSync);
   const linkYahooDraft = useAction(api.infinidraft.yahoo.draftSync.linkYahooDraft);
@@ -131,11 +133,6 @@ export function LeagueDetails({
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  const [startModalOpen, setStartModalOpen] = useState(false);
-  const [isStarting, setIsStarting] = useState(false);
-  const [startError, setStartError] = useState<string | null>(null);
-  const [isReopening, setIsReopening] = useState(false);
-  const [reopenError, setReopenError] = useState<string | null>(null);
   const [sleeperLiveSyncError, setSleeperLiveSyncError] = useState<string | null>(null);
   const [sleeperLiveSyncStatus, setSleeperLiveSyncStatus] = useState<string | null>(null);
   const [linkingSleeperLiveSync, setLinkingSleeperLiveSync] = useState(false);
@@ -358,33 +355,6 @@ export function LeagueDetails({
     }
   };
 
-  const handleStartDraft = async () => {
-    if (!settings) return;
-    setIsStarting(true);
-    setStartError(null);
-    try {
-      await startDraft({ seasonId: settings._id });
-      setStartModalOpen(false);
-    } catch (err) {
-      setStartError(getErrorMessage(err, "Failed to start the draft."));
-    } finally {
-      setIsStarting(false);
-    }
-  };
-
-  const handleReopenPreDraft = async () => {
-    if (!settings) return;
-    setIsReopening(true);
-    setReopenError(null);
-    try {
-      await reopenPreDraft({ seasonId: settings._id });
-    } catch (err) {
-      setReopenError(getErrorMessage(err, "Failed to reopen pre-draft."));
-    } finally {
-      setIsReopening(false);
-    }
-  };
-
   const handleEnableSleeperLiveSync = async () => {
     if (!settings) return;
     setSleeperLiveSyncError(null);
@@ -457,19 +427,6 @@ export function LeagueDetails({
       setIsDeleting(false);
     }
   };
-
-  if (
-    createMode === "choice" &&
-    entitlement &&
-    !entitlement.hasProAccess &&
-    !entitlement.canCreateFreeLeague
-  ) {
-    return (
-      <UpgradePrompt
-        title={`Free plan is limited to ${entitlement.freeLeagueLimit} leagues per year`}
-      />
-    );
-  }
 
   if (createMode === "choice") {
     return (
@@ -550,11 +507,12 @@ export function LeagueDetails({
         teamsLocked={!!draftTeams && draftTeams.length > 0}
         // Shown for a brand-new league (draftTypeControl left undefined,
         // rides along with the rest of the form on Save) or an existing
-        // pre-draft one (draftTypeControl below, live setDraftType) - once
-        // the draft has started, draftType is permanently locked in.
-        showDraftType={!settings || !isStarted}
-        configLocked={isStarted}
-        {...(settings && !isStarted
+        // one with no real pick yet (draftTypeControl below, live
+        // setDraftType) - after the first real pick draftType stays as it
+        // is (story 491). Everything else stays editable after the start;
+        // the server refuses only what the picks already made can't fit.
+        showDraftType={!settings || !hasRealPick}
+        {...(settings && !hasRealPick
           ? {
               draftTypeControl: {
                 checked: settings.draftType ?? "auction",
@@ -595,13 +553,6 @@ export function LeagueDetails({
                 checked: settings.useKeepers ?? true,
                 onChange: handleToggleUseKeepers,
                 error: useKeepersError,
-                disabled: !entitlement?.hasProAccess || isStarted,
-                ...(isStarted
-                  ? {
-                      lockedMessage:
-                        "This draft has started - reopen pre-draft to change it.",
-                    }
-                  : {}),
               }
             : {
                 // Brand-new league - no id yet to toggle a live mutation
@@ -610,7 +561,6 @@ export function LeagueDetails({
                 checked: form.useKeepers,
                 onChange: (checked) => setForm({ ...form, useKeepers: checked }),
                 error: null,
-                disabled: !entitlement?.hasProAccess,
               }
         }
       />
@@ -646,30 +596,6 @@ export function LeagueDetails({
       <Group justify="space-between" align="center">
         <Title order={4}>{settings.name}</Title>
         <Group gap="xs">
-          {!isStarted && (
-            <Tooltip
-              label="Add at least one team before starting the draft"
-              disabled={hasTeams}
-            >
-              <Button
-                leftSection={<Play size={16} />}
-                onClick={() => setStartModalOpen(true)}
-                disabled={!hasTeams}
-              >
-                Start Draft
-              </Button>
-            </Tooltip>
-          )}
-          {isStarted && (
-            <Button
-              variant="default"
-              leftSection={<Undo2 size={16} />}
-              onClick={handleReopenPreDraft}
-              loading={isReopening}
-            >
-              Reopen Pre-Draft
-            </Button>
-          )}
           <Button
             color="red"
             variant="outline"
@@ -679,42 +605,20 @@ export function LeagueDetails({
           </Button>
         </Group>
       </Group>
-      {reopenError && (
-        <Text c="red" size="sm">
-          {reopenError}
-        </Text>
-      )}
       {isStarted && (
         <LockedNotice>
-          Scoring, roster, keeper rules, and teams are locked.
+          The draft has started. Changes here update the live draft. Draft
+          type and team count stay as they are after the first pick.
         </LockedNotice>
       )}
 
-      <Modal
-        opened={startModalOpen}
-        onClose={() => setStartModalOpen(false)}
-        title="Start the draft"
-      >
-        <Stack gap="md">
-          <Text size="sm">
-            This locks scoring, roster slots, and keeper rules. You can reopen
-            pre-draft until the first player is drafted.
-          </Text>
-          {startError && (
-            <Text c="red" size="sm">
-              {startError}
-            </Text>
-          )}
-          <Group justify="flex-end">
-            <Button variant="default" onClick={() => setStartModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button loading={isStarting} onClick={handleStartDraft}>
-              Start Draft
-            </Button>
-          </Group>
-        </Stack>
-      </Modal>
+      <DraftStartCard
+        seasonId={settings._id}
+        scheduledStartAt={settings.draftScheduledStartAt}
+        isStarted={isStarted}
+        isLiveSynced={!!(settings.sleeperSyncEnabled || settings.yahooSyncEnabled)}
+      />
+
 
       {/* No outer Card - SeasonHistoryPanel renders SeasonSummary's own
           grid of per-team Cards when a past season is selected, so wrapping
@@ -820,21 +724,9 @@ export function LeagueDetails({
               <Text size="sm" c="dimmed">
                 SUPERFLEX eligible: {settings.superflexPositions.join(", ")}
               </Text>
-              {entitlement && !entitlement.hasProAccess ? (
-                <Group gap={4} wrap="nowrap">
-                  <Text size="sm" c="dimmed">
-                    Use Keepers:
-                  </Text>
-                  <Trophy size={14} />
-                  <Text size="sm" c="dimmed">
-                    Pro only
-                  </Text>
-                </Group>
-              ) : (
-                <Text size="sm" c="dimmed">
-                  Use Keepers: {(settings.useKeepers ?? true) ? "Yes" : "No"}
-                </Text>
-              )}
+              <Text size="sm" c="dimmed">
+                Use Keepers: {(settings.useKeepers ?? true) ? "Yes" : "No"}
+              </Text>
             </Group>
           </Stack>
         </Card>
@@ -897,8 +789,8 @@ export function LeagueDetails({
               onAddTeam={handleAddTeam}
               onRemoveTeam={handleRemoveTeam}
               renameError={teamsError}
-              addLocked={isStarted}
-              removeLocked={isStarted}
+              addLocked={hasRealPick}
+              removeLocked={hasRealPick}
               isSnakeOrLinear={(settings.draftType ?? "auction") !== "auction"}
               draftOrder={draftOrderConfig?.draftOrder}
               reversalRounds={draftOrderConfig?.reversalRounds}
@@ -922,7 +814,17 @@ export function LeagueDetails({
           seasonId={settings._id}
           teams={draftTeams ?? []}
           maxRounds={totalRounds}
+          isDraftStarted={false}
+        />
+      )}
+
+      {(settings.draftType ?? "auction") !== "auction" && (
+        <PickClockPanel
+          seasonId={settings._id}
           isDraftStarted={isStarted}
+          isLiveSynced={Boolean(
+            settings.sleeperSyncEnabled || settings.yahooSyncEnabled,
+          )}
         />
       )}
 
@@ -981,17 +883,6 @@ export function LeagueDetails({
               </List.Item>
             ))}
           </List>
-          {entitlement && !entitlement.hasProAccess && (
-            <Text size="sm" c="orange.6">
-              You're on the free plan ({entitlement.freeLeaguesUsed} of{" "}
-              {entitlement.freeLeagueLimit} leagues created this year) -
-              deleting this league won't free up a slot for a new one.{" "}
-              <Anchor component={Link} to="/billing" size="sm">
-                Upgrade to Pro
-              </Anchor>{" "}
-              for unlimited leagues.
-            </Text>
-          )}
           {deleteError && (
             <Text c="red" size="sm">
               {deleteError}

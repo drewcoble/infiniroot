@@ -5,19 +5,22 @@ import {
   QueryCtx,
   MutationCtx,
 } from "./_generated/server";
-import { getAuthUserId } from "@convex-dev/auth/server";
 import { internal } from "./_generated/api";
 import { positionValidator, POSITIONS } from "./positions";
 import {
   scoringConfigValidator,
   pointsForScoringConfig,
-  scoringConfigFromSeason,
   ScoringConfig,
 } from "./scoring";
 import { Doc, Id } from "./_generated/dataModel";
 import type { RosterSlotCounts } from "./lib/rosterSlots";
-import { hasProAccess } from "./lib/entitlements";
 import { sameJson } from "./lib/sameJson";
+import { resolveLeagueType } from "./leagueType";
+import {
+  applyDynastyValues,
+  fantasyCalcKey,
+  fantasyCalcSettingsOf,
+} from "./lib/dynastyValues";
 
 type Position = (typeof POSITIONS)[number];
 
@@ -32,6 +35,14 @@ export interface DraftValueRow {
   usedFallback: boolean;
   valueOverReplacement: number;
   dollarValue: number;
+  // Dynasty leagues only (story 477, lib/dynastyValues.ts): dollarValue,
+  // valueOverReplacement and positionRank above follow FantasyCalc's
+  // dynasty values, and these keep the redraft dollars and FantasyCalc's
+  // own number (null for K/DST, which it doesn't value).
+  redraftDollarValue?: number;
+  redraftValueOverReplacement?: number;
+  redraftPositionRank?: number;
+  dynastyValue?: number | null;
 }
 
 /**
@@ -41,8 +52,8 @@ export interface DraftValueRow {
  * - the only ctx.db read left in here is `projections`, which is
  * league-independent - so the exact same VBD engine, and the exact same
  * computeDraftValues below, serve both a real league's own settings and the
- * system-owned generic league free users see instead (convex/
- * genericLeague.ts) - there's no separate "generic" computation path.
+ * system-owned generic league (convex/genericLeague.ts) - there's no
+ * separate "generic" computation path.
  *
  * Value-Based Drafting: find each position's replacement-level player (the
  * last one who'd realistically be rostered given league settings, including
@@ -372,10 +383,7 @@ export function estimateMarketValue(
 
 // Real per-league values - loads this draft's actual season settings,
 // keepers, and teams (for any per-team salary cap overrides), then defers to
-// computeDraftValuesForSettings for the shared VBD math. Only Pro users see
-// their own league's version of this (see getDraftValues below) - free
-// users get this exact same function pointed at the system-owned generic
-// league instead (convex/genericLeague.ts), not a separate code path.
+// computeDraftValuesForSettings for the shared VBD math.
 async function computeDraftValues(
   ctx: QueryCtx | MutationCtx,
   args: {
@@ -410,6 +418,30 @@ async function computeDraftValues(
     )
     .collect();
   const keptFpids = new Set(keepers.map((keeper) => keeper.fpid));
+  // A dynasty league's carried-over rosters (story 477, see
+  // convex/infinidraft/draft/carried.ts) are off the board too, but they
+  // take no draft spot or dollars, so they only leave the pool. Read here
+  // (not via carried.ts, which imports this file) and only for dynasty.
+  const isDynasty = resolveLeagueType(settings) === "dynasty";
+  // A rostered player who is one of this draft's own picks (a roster sync
+  // after the start brings them in) stays in the pool like any pick: one
+  // point read per rostered player (by_draft_fpid), so a pick of anyone
+  // else doesn't re-run this.
+  if (isDynasty) {
+    const carried = await ctx.db
+      .query("rosterPlayers")
+      .withIndex("by_season", (q) => q.eq("seasonId", draft.seasonId))
+      .collect();
+    for (const row of carried) {
+      const pick = await ctx.db
+        .query("draftPicks")
+        .withIndex("by_draft_fpid", (q) =>
+          q.eq("draftId", args.draftId).eq("fpid", row.fpid),
+        )
+        .first();
+      if (!pick) keptFpids.add(row.fpid);
+    }
+  }
   const keptCountByPos: Partial<Record<Position, number>> = {};
   let keptDollars = 0;
   for (const keeper of keepers) {
@@ -439,7 +471,7 @@ async function computeDraftValues(
         )
       : settings.teamCount * settings.salaryCap;
 
-  return await computeDraftValuesForSettings(ctx, {
+  const rows = await computeDraftValuesForSettings(ctx, {
     week: args.week,
     scoringConfig: args.scoringConfig,
     rosterSlots: settings.rosterSlots,
@@ -452,6 +484,33 @@ async function computeDraftValues(
     keptDollars,
     keeperCount: keepers.length,
   });
+  if (!isDynasty) return rows;
+
+  // Dynasty leagues draft on FantasyCalc's dynasty values (story 477). One
+  // read of the cached pull, which the draft room keeps fresh
+  // (convex/infinidraft/draft/dynastyValues.ts); until it lands, the
+  // redraft values stand in.
+  const cached = await ctx.db
+    .query("fantasyCalcValues")
+    .withIndex("by_key", (q) =>
+      q.eq("key", fantasyCalcKey(fantasyCalcSettingsOf(settings, true))),
+    )
+    .first();
+  if (!cached) return rows;
+  const totalRosterSlots = Object.values(settings.rosterSlots).reduce(
+    (sum, n) => sum + n,
+    0,
+  );
+  return applyDynastyValues(
+    rows,
+    new Map(cached.values.map((row) => [row.fpid, row.value])),
+    {
+      rosterSlots: settings.rosterSlots,
+      teamCount: settings.teamCount,
+      totalDraftDollars: totalCapDollars - keptDollars,
+      draftableSpots: settings.teamCount * totalRosterSlots - keepers.length,
+    },
+  );
 }
 
 // The cached board for one (draftId, week, scoring combo) - see schema.ts's
@@ -474,59 +533,10 @@ async function getDraftValueSet(
     .unique();
 }
 
-// Resolves the system-owned generic league's real draft (see convex/
-// genericLeague.ts's ensureGenericSeason) and that league's own fixed
-// scoring config - free users always see values for THIS scoring config,
-// never whatever their own real league happens to use. Ignoring the
-// caller's own scoringConfig entirely (rather than looking up a cache keyed
-// by it) is the actual fix for what used to let a free user get their real
-// league's exact numbers just by asking with their own scoring settings.
-async function getGenericDraftAndScoring(
-  ctx: QueryCtx,
-): Promise<{ draftId: Id<"drafts">; scoringConfig: ScoringConfig }> {
-  const config = await ctx.db.query("genericLeagueConfig").first();
-  if (!config) {
-    throw new Error(
-      "Generic league isn't set up - run genericLeague.ensureGenericSeason once.",
-    );
-  }
-  const season = await ctx.db.get(config.seasonId);
-  if (!season) {
-    throw new Error("Generic league's season is missing.");
-  }
-  const draft = await ctx.db
-    .query("drafts")
-    .withIndex("by_season_kind", (q) =>
-      q.eq("seasonId", config.seasonId).eq("kind", "real"),
-    )
-    .first();
-  if (!draft) {
-    throw new Error("Generic league's draft is missing.");
-  }
-  return {
-    draftId: draft._id,
-    scoringConfig: scoringConfigFromSeason(season),
-  };
-}
-
-// Real values for one draft, cache-first - shared by getDraftValues' Pro
-// branch below and anything server-side that needs this draft's actual
-// values unconditionally, regardless of who (if anyone) is signed in to
-// the current request. Report Card (convex/infinidraft/draft/reportCard.ts) is the
-// reason this needs to be its own function rather than inline in
-// getDraftValues: it's reached via convex/infinidraft/draft/status.ts's
-// syncDraftStatus scheduling an internalMutation with no signed-in caller
-// at all, or via the public getDraftReportCardPublic query where the
-// *viewer* (who might not be Pro, or signed in at all) is not who the
-// Report Card's own Pro gate is checked against (the drafting league's
-// owner is - see getDraftReportCardPublic's comment). Calling
-// getDraftValues directly from there would silently fall through to
-// isGeneric: true - a completely different league's roster shape/scoring/
-// values - any time the caller isn't personally a signed-in Pro user, even
-// though the actual league being graded is real and Pro. Confirmed live:
-// this is exactly what corrupted report card snapshots for superflex
-// leagues (QBs valued as single-QB, every other position's $ inflated to
-// compensate) before this function existed.
+// Real values for one draft, cache-first - shared by getDraftValues below
+// and anything server-side that needs this draft's values with no
+// signed-in caller (Report Card's scheduled snapshot job, see
+// convex/infinidraft/draft/status.ts).
 export async function getRealDraftValues(
   ctx: QueryCtx | MutationCtx,
   args: { draftId: Id<"drafts">; week: string; scoringConfig: ScoringConfig },
@@ -538,38 +548,8 @@ export async function getRealDraftValues(
 // Public, frontend-facing entry point - takes a seasonId (what every route/
 // component actually has on hand) and resolves it to that season's real
 // draft internally, same lookup convex/lib/access.ts's requireRealDraft
-// does.
-//
-// Gated on the caller's Pro plan: a free-plan (or signed-out) caller gets
-// the system-owned generic league's values (isGeneric: true) instead of
-// this season's real ones - computed for ITS OWN fixed scoring config, not
-// whatever args.scoringConfig the caller's real league happens to use - so
-// free users still see directionally-useful numbers without leaking a
-// specific league's exact auction math or its own custom scoring. This is a
-// deliberate, narrow change to this query's contract - previously it had no
-// auth check at all (read-only derived data, cheap to expose by id) - see
-// the monetization plan for why. Report Card (convex/infinidraft/draft/reportCard.ts)
-// does NOT call this - it calls getRealDraftValues above directly, since
-// its own Pro gate is checked against the drafting league's owner, not
-// whoever (if anyone) is making the request (see getRealDraftValues'
-// comment for what went wrong when it used to go through this instead).
-// Shared generic-league fallback for getDraftValues and getDraftValuesPublic
-// below - what a non-Pro (or, on the public board, not-signed-in-at-all)
-// viewer sees instead of a real league's own numbers: the system-owned
-// generic league's values, computed for ITS OWN fixed scoring config, never
-// the caller's real one (see getGenericDraftAndScoring's comment for why).
-async function getGenericDraftValueRows(
-  ctx: QueryCtx,
-  week: string,
-): Promise<DraftValueRow[]> {
-  const { draftId, scoringConfig } = await getGenericDraftAndScoring(ctx);
-
-  const cached = await getDraftValueSet(ctx, { draftId, week, scoringConfig });
-  return cached
-    ? cached.rows
-    : await computeDraftValues(ctx, { draftId, week, scoringConfig });
-}
-
+// does. No auth check: read-only derived data, cheap to expose by id. Every
+// league gets its own tuned values (InfiniDraft has no paid tier, sc-496).
 export const getDraftValues = query({
   args: {
     seasonId: v.id("seasons"),
@@ -581,32 +561,13 @@ export const getDraftValues = query({
     position: v.optional(positionValidator),
   },
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
-    const proAccess = userId ? await hasProAccess(ctx, userId) : false;
-
-    if (!proAccess) {
-      const rows = await getGenericDraftValueRows(ctx, args.week);
-
-      // No keeperValues here: the generic league never has any real picks
-      // against it (nobody drafts in the system draft), so there's nothing
-      // for estimateKeeperValues to estimate - every player already has a
-      // normal dollarValue entry in `values` above.
-      return {
-        isGeneric: true,
-        values: args.position
-          ? rows.filter((row) => row.position === args.position)
-          : rows,
-        keeperValues: [] as { fpid: number; dollarValue: number }[],
-      };
-    }
-
     const draft = await ctx.db
       .query("drafts")
       .withIndex("by_season_kind", (q) =>
         q.eq("seasonId", args.seasonId).eq("kind", "real"),
       )
       .first();
-    if (!draft) return { isGeneric: false, values: [] };
+    if (!draft) return { values: [] as DraftValueRow[], keeperValues: [] };
 
     const rows = await getRealDraftValues(ctx, {
       draftId: draft._id,
@@ -622,7 +583,6 @@ export const getDraftValues = query({
     });
 
     return {
-      isGeneric: false,
       values: args.position
         ? rows.filter((row) => row.position === args.position)
         : rows,
@@ -631,19 +591,10 @@ export const getDraftValues = query({
   },
 });
 
-// Points-only counterpart to getDraftValues for surfaces with no signed-in
-// caller to gate against - the TV board (src/pages/DraftBoard/DraftBoard.tsx),
-// viewed on a second screen/projector that's frequently not logged in at all
-// even while the host's own device is. Gates Pro access against the drafting
-// league's OWNER instead of getAuthUserId(ctx) - the same fix
-// getDraftReportCardPublic already applies (see getRealDraftValues' comment
-// for what breaks otherwise: an anonymous or non-Pro viewer would silently
-// see the unrelated generic league's numbers even for a real Pro league).
-// Unlike Report Card, a non-Pro league doesn't get a blocked
-// "requires_upgrade" state here - it falls back to the same generic-league
-// values a non-Pro signed-in viewer gets from getDraftValues, since this
-// only drives the board's own lineup-ordering display, not a $-value feature
-// being sold on its own.
+// Points-only counterpart to getDraftValues for the TV board
+// (src/pages/DraftBoard/DraftBoard.tsx), viewed on a second screen that's
+// frequently not logged in. Skips the keeper-value estimate the board
+// doesn't use.
 export const getDraftValuesPublic = query({
   args: {
     seasonId: v.id("seasons"),
@@ -652,17 +603,7 @@ export const getDraftValuesPublic = query({
   },
   handler: async (ctx, args) => {
     const season = await ctx.db.get(args.seasonId);
-    if (!season) return { isGeneric: true, values: [] as DraftValueRow[] };
-
-    const league = await ctx.db.get(season.leagueId);
-    const proAccess = league ? await hasProAccess(ctx, league.ownerId) : false;
-
-    if (!proAccess) {
-      return {
-        isGeneric: true,
-        values: await getGenericDraftValueRows(ctx, args.week),
-      };
-    }
+    if (!season) return { values: [] as DraftValueRow[] };
 
     const draft = await ctx.db
       .query("drafts")
@@ -670,14 +611,14 @@ export const getDraftValuesPublic = query({
         q.eq("seasonId", args.seasonId).eq("kind", "real"),
       )
       .first();
-    if (!draft) return { isGeneric: false, values: [] as DraftValueRow[] };
+    if (!draft) return { values: [] as DraftValueRow[] };
 
     const rows = await getRealDraftValues(ctx, {
       draftId: draft._id,
       week: args.week,
       scoringConfig: args.scoringConfig,
     });
-    return { isGeneric: false, values: rows };
+    return { values: rows };
   },
 });
 

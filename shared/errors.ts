@@ -29,7 +29,11 @@ function looksWrapped(message: string): boolean {
 // falls back to the caller-supplied generic message.
 export function getErrorMessage(error: unknown, fallback: string): string {
   if (error instanceof ConvexError) {
-    return typeof error.data === "string" ? error.data : fallback;
+    if (typeof error.data === "string") return error.data;
+    // Structured errors (e.g. a keeper round that's taken) carry their
+    // readable text in data.message.
+    const message = (error.data as { message?: unknown } | null)?.message;
+    return typeof message === "string" ? message : fallback;
   }
 
   if (!(error instanceof Error)) {

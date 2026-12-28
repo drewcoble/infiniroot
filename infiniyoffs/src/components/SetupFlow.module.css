@@ -15,7 +15,7 @@
   flex: 1;
   height: 4px;
   border-radius: 2px;
-  background: rgba(255, 255, 255, 0.12);
+  background: rgb(255 255 255 / calc(0.12 * var(--glass-hi-k)));
 }
 
 .stepDone {
@@ -44,6 +44,6 @@
   border-color: color-mix(in srgb, var(--mantine-primary-color-4) 80%, transparent);
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--mantine-primary-color-4) 60%, transparent),
-    0 4px 12px rgba(0, 0, 0, 0.12),
-    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    0 4px 12px rgb(0 0 0 / calc(0.12 * var(--glass-shadow-k))),
+    inset 0 1px 0 rgb(255 255 255 / calc(0.16 * var(--glass-hi-k)));
 }

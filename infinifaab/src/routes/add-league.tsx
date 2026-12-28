@@ -21,7 +21,7 @@ function AddLeaguePage() {
         <AddLeague
           app="infinifaab"
           onConnected={(seasonId) =>
-            void navigate({ to: "/league/$leagueId", params: { leagueId: seasonId } })
+            void navigate({ to: "/league/$leagueId/setup", params: { leagueId: seasonId } })
           }
           onCancel={() => void navigate({ to: "/" })}
         />

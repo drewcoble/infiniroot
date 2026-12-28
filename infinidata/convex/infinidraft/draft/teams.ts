@@ -3,12 +3,16 @@ import { mutation, query } from "../../_generated/server";
 import {
   requireSeasonOwner,
   requireRealDraft,
-  requireDraftNotStarted,
+  requireNoRealPick,
 } from "../../lib/access";
+import { assertTeamBudgetFitsSpend } from "./settingsChecks";
+import { syncDraftStatus } from "./status";
 import { insertSeasonTeams } from "../../lib/seasonTeams";
+import { deleteTeamRosterData } from "../../rosterSync";
 import { invalidateDraftValues } from "../../draftValues";
 import { scheduleEnsureSeasonRosVor } from "../../rosVor";
 import { resolveDraftType } from "../../draftType";
+import { reconcileKeeperSlots } from "./draftOrder";
 
 export const listSeasonTeams = query({
   args: { seasonId: v.id("seasons") },
@@ -75,7 +79,7 @@ export const initializeSeasonTeams = mutation({
     opponentEspnTeamIds: v.optional(v.array(v.union(v.string(), v.null()))),
   },
   handler: async (ctx, args) => {
-    const { season, draft } = await requireDraftNotStarted(ctx, args.seasonId);
+    const { season, draft } = await requireNoRealPick(ctx, args.seasonId, "the teams");
 
     const existing = await ctx.db
       .query("seasonTeams")
@@ -119,7 +123,8 @@ export const initializeSeasonTeams = mutation({
 export const addSeasonTeam = mutation({
   args: { seasonId: v.id("seasons"), name: v.string() },
   handler: async (ctx, args) => {
-    const { season, draft } = await requireDraftNotStarted(ctx, args.seasonId);
+    // Team count is a hard stop at the first real pick (story 491).
+    const { season, draft } = await requireNoRealPick(ctx, args.seasonId, "the team count");
 
     const name = args.name.trim();
     if (!name) {
@@ -147,9 +152,10 @@ export const addSeasonTeam = mutation({
       });
     }
     if (draft.draftOrder) {
-      await ctx.db.patch(draft._id, {
-        draftOrder: [...draft.draftOrder, teamId],
-      });
+      const draftOrder = [...draft.draftOrder, teamId];
+      await ctx.db.patch(draft._id, { draftOrder });
+      // A new team changes snake positions, so keepers' picks move too.
+      await reconcileKeeperSlots(ctx, season, draft, draftOrder, draft.reversalRounds ?? []);
     }
 
     // This team's cap adds to the $ value engine's total auction pool size
@@ -158,6 +164,8 @@ export const addSeasonTeam = mutation({
     await invalidateDraftValues(ctx, draft._id);
     // teamCount is part of the league's shape (lib/leagueShape.ts).
     await scheduleEnsureSeasonRosVor(ctx, season._id);
+    // A started draft with no real pick yet: who's up first can change.
+    if (draft.startedAt !== undefined) await syncDraftStatus(ctx, draft._id);
     return teamId;
   },
 });
@@ -179,7 +187,7 @@ export const removeSeasonTeam = mutation({
     if (team.isSelf) {
       throw new Error("Can't remove your own team.");
     }
-    const { season, draft } = await requireDraftNotStarted(ctx, team.seasonId);
+    const { season, draft } = await requireNoRealPick(ctx, team.seasonId, "the team count");
 
     const teams = await ctx.db
       .query("seasonTeams")
@@ -200,12 +208,24 @@ export const removeSeasonTeam = mutation({
       );
     }
 
-    for (const row of await ctx.db
-      .query("rosterPlayers")
-      .withIndex("by_team", (q) => q.eq("teamId", args.teamId))
-      .collect()) {
-      await ctx.db.delete(row._id);
+    // A pick traded to or from this team would leave its keepers' picks
+    // unaccounted for, so those trades are undone first. Its own forfeited
+    // picks go with it.
+    const slotRows = await ctx.db
+      .query("draftPickSlots")
+      .withIndex("by_draft_round", (q) => q.eq("draftId", draft._id))
+      .collect();
+    const touching = slotRows.filter(
+      (row) => row.originalTeamId === args.teamId || row.currentTeamId === args.teamId,
+    );
+    if (touching.some((row) => row.currentTeamId !== null)) {
+      throw new Error(
+        "This team has traded draft picks - undo those trades before deleting the team.",
+      );
     }
+    for (const row of touching) await ctx.db.delete(row._id);
+
+    await deleteTeamRosterData(ctx, args.teamId);
     await ctx.db.delete(args.teamId);
 
     // Renumber the remaining teams' `order` to stay contiguous, and keep
@@ -226,9 +246,9 @@ export const removeSeasonTeam = mutation({
       });
     }
     if (draft.draftOrder?.includes(args.teamId)) {
-      await ctx.db.patch(draft._id, {
-        draftOrder: draft.draftOrder.filter((id) => id !== args.teamId),
-      });
+      const draftOrder = draft.draftOrder.filter((id) => id !== args.teamId);
+      await ctx.db.patch(draft._id, { draftOrder });
+      await reconcileKeeperSlots(ctx, season, draft, draftOrder, draft.reversalRounds ?? []);
     }
     const turn = await ctx.db
       .query("draftNominationTurns")
@@ -246,6 +266,7 @@ export const removeSeasonTeam = mutation({
     await invalidateDraftValues(ctx, draft._id);
     // teamCount is part of the league's shape (lib/leagueShape.ts).
     await scheduleEnsureSeasonRosVor(ctx, season._id);
+    if (draft.startedAt !== undefined) await syncDraftStatus(ctx, draft._id);
     return null;
   },
 });
@@ -274,17 +295,24 @@ export const setTeamSalaryCap = mutation({
     if (!team) {
       throw new Error("Team not found.");
     }
-    await requireSeasonOwner(ctx, team.seasonId);
+    const { season } = await requireSeasonOwner(ctx, team.seasonId);
     if (args.salaryCap !== null && args.salaryCap <= 0) {
       throw new Error("Salary cap must be a positive number.");
     }
+    // A team's budget can't go below what it has already spent (story 491).
+    const draft = await requireRealDraft(ctx, team.seasonId);
+    await assertTeamBudgetFitsSpend(
+      ctx,
+      draft,
+      team,
+      args.salaryCap ?? season.salaryCap,
+    );
     await ctx.db.patch(args.teamId, {
       salaryCapOverride: args.salaryCap ?? undefined,
     });
     // This team's override feeds the $ value engine's total auction pool
     // size (see convex/draftValues.ts), so the cache needs the same
     // invalidation a league-settings edit already triggers.
-    const draft = await requireRealDraft(ctx, team.seasonId);
     await invalidateDraftValues(ctx, draft._id);
     return await ctx.db.get(args.teamId);
   },

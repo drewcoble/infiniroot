@@ -5,7 +5,8 @@ import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import { useMutation, useQuery } from "convex/react";
 import { useMemo, useRef, useState } from "react";
 import { api } from "@infinidata/api";
-import type { Doc, Id } from "@infinidata/dataModel";
+import { MOBILE_STATS_ROW_HEIGHT } from "../../constants/general";
+import type { Id } from "@infinidata/dataModel";
 import { GlassPositionFilter } from "@shared/glass/GlassPositionFilter";
 import { GlassSearch } from "@shared/glass/GlassSearch";
 import { GlassSegmented } from "@shared/glass/GlassSegmented";
@@ -17,9 +18,12 @@ import {
 import { draftPlayerStats } from "../../components/cards/draftPlayerStats";
 import { tagActions } from "../../components/cards/draftCardActions";
 import { useOpenRowRange } from "../../components/cards/useOpenRowRange";
-import { GenericValuesNotice } from "../../components/GenericValuesNotice";
 import { PlayerDetailModal } from "../../components/PlayerDetailModal";
-import { useRookieFpids } from "../../hooks/useRookieFpids";
+import {
+  useDraftRoomPlayers,
+  type DraftRoomPlayer,
+} from "../../hooks/useDraftRoomPlayers";
+import { useDraftInjuries } from "../../hooks/useDraftInjuries";
 import {
   computeConsistencyThresholds,
   getConsistencyLabel,
@@ -91,12 +95,7 @@ export function PlayersTable({ week, selectedLeagueId }: PlayersTableProps) {
   const [search, setSearch] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>("rank");
   const [show, setShow] = useState<"all" | "targets">("all");
-  const allProjections = useQuery(api.projections.getAllProjections, {
-    week,
-  });
-  const allRankings = useQuery(api.rankings.getAllRankings, { week });
-  const injuries = useQuery(api.injuries.getInjuries, {});
-  const rookieFpids = useRookieFpids();
+  const injuriesByFpid = useDraftInjuries();
   const draftSettingsList = useQuery(api.leagues.listSeasons, {});
   const selectedSettings = draftSettingsList?.find(
     (league) => league._id === selectedLeagueId,
@@ -183,6 +182,12 @@ export function PlayersTable({ week, selectedLeagueId }: PlayersTableProps) {
     api.infinidraft.draft.picks.listDraftPicks,
     seasonId ? { seasonId } : "skip",
   );
+  // Keepers are passed so one outside the draft-relevant set still resolves.
+  const {
+    players: allProjections,
+    adpByFpid,
+    rookieFpids,
+  } = useDraftRoomPlayers(week, picks);
   const showKeeperYear =
     selectedSettings?.keeperRules?.maxConsecutiveYears !== undefined;
   const keeperInfoByFpid = useMemo(() => {
@@ -226,7 +231,6 @@ export function PlayersTable({ week, selectedLeagueId }: PlayersTableProps) {
     seasonId ? { seasonId, week, scoringConfig } : "skip",
   );
   interface DraftValuesResult {
-    isGeneric: boolean;
     rows: DraftTierRow[];
   }
   const { data: draftValuesResult, isFetching: isRecalculatingValues } =
@@ -257,25 +261,6 @@ export function PlayersTable({ week, selectedLeagueId }: PlayersTableProps) {
     selectedLeagueId !== undefined &&
     (draftSettingsList === undefined ||
       (seasonId !== undefined && draftValues === undefined));
-
-  const injuriesByFpid = useMemo(() => {
-    const map = new Map<number, { status: string; statusShort: string }>();
-    for (const injury of injuries ?? []) {
-      map.set(injury.fpid, injury);
-    }
-    return map;
-  }, [injuries]);
-
-  const adpByFpid = useMemo(() => {
-    const map = new Map<
-      number,
-      { adpStd: number; adpHalf: number; adpPpr: number }
-    >();
-    for (const ranking of allRankings ?? []) {
-      map.set(ranking.fpid, ranking);
-    }
-    return map;
-  }, [allRankings]);
 
   const valueGapByFpid = useMemo(() => {
     const map = new Map<number, ValueGap>();
@@ -356,7 +341,7 @@ export function PlayersTable({ week, selectedLeagueId }: PlayersTableProps) {
     // loaded, which compareSortValues always sorts last), pts/player/team
     // come straight off the row so they still work with no league selected.
     const sortValueFor = (
-      row: Doc<"projections">,
+      row: DraftRoomPlayer,
       key: SortKey,
     ): number | string | undefined => {
       switch (key) {
@@ -452,7 +437,7 @@ export function PlayersTable({ week, selectedLeagueId }: PlayersTableProps) {
     return new Map(ranked.map((row, index) => [row.fpid, index + 1]));
   }, [isAuction, ourRankByFpid, relevantProjections, draftValueByFpid]);
 
-  const rowData = (row: Doc<"projections">): GlassDraftPlayerRowData => {
+  const rowData = (row: DraftRoomPlayer): GlassDraftPlayerRowData => {
     const draftValue = draftValueByFpid.get(row.fpid);
     const keeper = selectedSettings ? keeperInfoByFpid.get(row.fpid) : undefined;
     let value = "";
@@ -502,7 +487,7 @@ export function PlayersTable({ week, selectedLeagueId }: PlayersTableProps) {
     };
   };
 
-  const statsFor = (row: Doc<"projections">) => () => {
+  const statsFor = (row: DraftRoomPlayer) => () => {
     const draftValue = draftValueByFpid.get(row.fpid);
     return draftPlayerStats({
       isAuction,
@@ -530,12 +515,11 @@ export function PlayersTable({ week, selectedLeagueId }: PlayersTableProps) {
   });
 
   const isLoading =
-    allProjections === undefined || allRankings === undefined || isInitialValuesLoad;
+    allProjections === undefined || isInitialValuesLoad;
 
   return (
     <Stack gap="md" py="sm">
       <AiInsightsCard seasonId={seasonId} week={week} scoringConfig={scoringConfig} />
-      {draftValuesResult?.isGeneric && <GenericValuesNotice />}
       <GlassSearch
         value={search}
         onChange={setSearch}
@@ -582,6 +566,14 @@ export function PlayersTable({ week, selectedLeagueId }: PlayersTableProps) {
         positions={activePositions}
         selected={selectedPositions}
         onChange={setSelectedPositions}
+        // Clears the auction stats row, which shows before the start too
+        // (story 490) unless the draft follows a live-synced platform.
+        mobileStickyOffset={
+          isAuction &&
+          !(selectedSettings?.sleeperSyncEnabled || selectedSettings?.yahooSyncEnabled)
+            ? MOBILE_STATS_ROW_HEIGHT
+            : 0
+        }
       />
       <Group justify="space-between" gap="xs" px={2}>
         <span className={glass.sectionLabel}>
@@ -615,7 +607,7 @@ export function PlayersTable({ week, selectedLeagueId }: PlayersTableProps) {
             if (!row) return null;
             return (
               <div
-                key={row._id}
+                key={row.fpid}
                 data-index={item.index}
                 ref={virtualizer.measureElement}
                 style={{

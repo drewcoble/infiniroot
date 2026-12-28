@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { getAuthUserId } from "@convex-dev/auth/server";
+import { getCurrentUserId } from "../../lib/currentUser";
 import { mutation, query } from "../../_generated/server";
 import { requireLeagueOwner } from "../../lib/access";
 import type { Id } from "../../_generated/dataModel";
@@ -62,7 +62,7 @@ export const createLeagueInvite = mutation({
   args: { seasonId: v.id("seasons") },
   handler: async (ctx, args) => {
     const { league } = await requireLeagueOwner(ctx, args.seasonId);
-    const userId = await getAuthUserId(ctx);
+    const userId = await getCurrentUserId(ctx);
     if (!userId) {
       throw new Error("You must be signed in.");
     }
@@ -135,7 +135,7 @@ export const removeCollaborator = mutation({
 export const redeemLeagueInvite = mutation({
   args: { token: v.string() },
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getCurrentUserId(ctx);
     if (!userId) {
       throw new Error("You must be signed in.");
     }

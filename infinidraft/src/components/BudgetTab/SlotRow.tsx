@@ -146,11 +146,11 @@ export function SlotRow({
             label={`Spent $${filledPlayer.price} vs. $${amount} budgeted - update the amount to match`}
             withArrow
           >
-            <CircleAlert size={15} color="var(--mantine-color-orange-4)" aria-label="Budget mismatch" />
+            <CircleAlert size={15} color="light-dark(var(--mantine-color-orange-7), var(--mantine-color-orange-4))" aria-label="Budget mismatch" />
           </Tooltip>
         ) : (
           isFilled && (
-            <CircleCheck size={15} color="var(--mantine-color-green-4)" aria-label="Slot filled" />
+            <CircleCheck size={15} color="light-dark(var(--mantine-color-green-7), var(--mantine-color-green-4))" aria-label="Slot filled" />
           )
         )}
         <Popover withArrow shadow="md" width={260} position="bottom" withinPortal>

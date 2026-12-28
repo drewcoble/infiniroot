@@ -81,7 +81,7 @@ export function RankDumbbell({
                       width={end - start + 8}
                       height={height - HEADER}
                       rx={4}
-                      fill="rgba(255, 255, 255, 0.035)"
+                      fill="rgb(var(--glass-fg-rgb) / 0.035)"
                     />
                   )}
                   <text

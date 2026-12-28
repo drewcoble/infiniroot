@@ -20,6 +20,7 @@ import { Route as LeagueLeagueIdMyBidsRouteImport } from './routes/league/$leagu
 import { Route as LeagueLeagueIdPlayersRouteImport } from './routes/league/$leagueId/players'
 import { Route as LeagueLeagueIdResultsRouteImport } from './routes/league/$leagueId/results'
 import { Route as LeagueLeagueIdSettingsRouteImport } from './routes/league/$leagueId/settings'
+import { Route as LeagueLeagueIdSetupRouteImport } from './routes/league/$leagueId/setup'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -76,6 +77,11 @@ const LeagueLeagueIdSettingsRoute = LeagueLeagueIdSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => LeagueLeagueIdRouteRoute,
 } as any)
+const LeagueLeagueIdSetupRoute = LeagueLeagueIdSetupRouteImport.update({
+  id: '/setup',
+  path: '/setup',
+  getParentRoute: () => LeagueLeagueIdRouteRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -88,6 +94,7 @@ export interface FileRoutesByFullPath {
   '/league/$leagueId/players': typeof LeagueLeagueIdPlayersRoute
   '/league/$leagueId/results': typeof LeagueLeagueIdResultsRoute
   '/league/$leagueId/settings': typeof LeagueLeagueIdSettingsRoute
+  '/league/$leagueId/setup': typeof LeagueLeagueIdSetupRoute
   '/league/$leagueId/': typeof LeagueLeagueIdIndexRoute
 }
 export interface FileRoutesByTo {
@@ -100,6 +107,7 @@ export interface FileRoutesByTo {
   '/league/$leagueId/players': typeof LeagueLeagueIdPlayersRoute
   '/league/$leagueId/results': typeof LeagueLeagueIdResultsRoute
   '/league/$leagueId/settings': typeof LeagueLeagueIdSettingsRoute
+  '/league/$leagueId/setup': typeof LeagueLeagueIdSetupRoute
   '/league/$leagueId': typeof LeagueLeagueIdIndexRoute
 }
 export interface FileRoutesById {
@@ -114,6 +122,7 @@ export interface FileRoutesById {
   '/league/$leagueId/players': typeof LeagueLeagueIdPlayersRoute
   '/league/$leagueId/results': typeof LeagueLeagueIdResultsRoute
   '/league/$leagueId/settings': typeof LeagueLeagueIdSettingsRoute
+  '/league/$leagueId/setup': typeof LeagueLeagueIdSetupRoute
   '/league/$leagueId/': typeof LeagueLeagueIdIndexRoute
 }
 export interface FileRouteTypes {
@@ -129,6 +138,7 @@ export interface FileRouteTypes {
     | '/league/$leagueId/players'
     | '/league/$leagueId/results'
     | '/league/$leagueId/settings'
+    | '/league/$leagueId/setup'
     | '/league/$leagueId/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -141,6 +151,7 @@ export interface FileRouteTypes {
     | '/league/$leagueId/players'
     | '/league/$leagueId/results'
     | '/league/$leagueId/settings'
+    | '/league/$leagueId/setup'
     | '/league/$leagueId'
   id:
     | '__root__'
@@ -154,6 +165,7 @@ export interface FileRouteTypes {
     | '/league/$leagueId/players'
     | '/league/$leagueId/results'
     | '/league/$leagueId/settings'
+    | '/league/$leagueId/setup'
     | '/league/$leagueId/'
   fileRoutesById: FileRoutesById
 }
@@ -245,6 +257,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LeagueLeagueIdSettingsRouteImport
       parentRoute: typeof LeagueLeagueIdRouteRoute
     }
+    '/league/$leagueId/setup': {
+      id: '/league/$leagueId/setup'
+      path: '/setup'
+      fullPath: '/league/$leagueId/setup'
+      preLoaderRoute: typeof LeagueLeagueIdSetupRouteImport
+      parentRoute: typeof LeagueLeagueIdRouteRoute
+    }
   }
 }
 
@@ -253,6 +272,7 @@ interface LeagueLeagueIdRouteRouteChildren {
   LeagueLeagueIdPlayersRoute: typeof LeagueLeagueIdPlayersRoute
   LeagueLeagueIdResultsRoute: typeof LeagueLeagueIdResultsRoute
   LeagueLeagueIdSettingsRoute: typeof LeagueLeagueIdSettingsRoute
+  LeagueLeagueIdSetupRoute: typeof LeagueLeagueIdSetupRoute
   LeagueLeagueIdIndexRoute: typeof LeagueLeagueIdIndexRoute
 }
 
@@ -261,6 +281,7 @@ const LeagueLeagueIdRouteRouteChildren: LeagueLeagueIdRouteRouteChildren = {
   LeagueLeagueIdPlayersRoute: LeagueLeagueIdPlayersRoute,
   LeagueLeagueIdResultsRoute: LeagueLeagueIdResultsRoute,
   LeagueLeagueIdSettingsRoute: LeagueLeagueIdSettingsRoute,
+  LeagueLeagueIdSetupRoute: LeagueLeagueIdSetupRoute,
   LeagueLeagueIdIndexRoute: LeagueLeagueIdIndexRoute,
 }
 

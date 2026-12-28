@@ -75,7 +75,8 @@ async function requestYahooTokens(
   body: Record<string, string>,
 ): Promise<YahooTokenResponse> {
   const { clientId, clientSecret } = requireYahooEnv();
-  const response = await fetch(TOKEN_URL, {
+  const response = await fetchWithRetry("token", () =>
+    fetch(TOKEN_URL, {
     method: "POST",
     headers: {
       "Content-Type": "application/x-www-form-urlencoded",
@@ -86,7 +87,8 @@ async function requestYahooTokens(
       Authorization: `Basic ${btoa(`${clientId}:${clientSecret}`)}`,
     },
     body: new URLSearchParams(body).toString(),
-  });
+    }),
+  );
   if (!response.ok) {
     const responseBody = await response.text().catch(() => "");
     throw new Error(
@@ -128,25 +130,17 @@ export async function refreshYahooTokens(
 export async function fetchYahooApi<T>(
   accessToken: string,
   path: string,
+  retry?: YahooRetryOptions,
 ): Promise<T> {
   const separator = path.includes("?") ? "&" : "?";
-  let response: Response | undefined;
-  try {
-    response = await fetch(`${YAHOO_API_BASE_URL}${path}${separator}format=json`, {
-      headers: { Authorization: `Bearer ${accessToken}` },
-    });
-  } catch (error) {
-    // Yahoo answers a caller it's throttling or blocking with HTTP 999 -
-    // outside the 200-599 range a Response can hold, so the runtime's fetch
-    // throws this RangeError instead of returning one (it surfaced in the app
-    // as "Failed to construct 'Response'"). Usually clears on its own.
-    if (!(error instanceof RangeError)) throw error;
-  }
-  if (response === undefined) {
-    throw new Error(
-      "Yahoo is temporarily refusing requests (likely rate limiting) - try again in a few minutes.",
-    );
-  }
+  const response = await fetchWithRetry(
+    path,
+    () =>
+      fetch(`${YAHOO_API_BASE_URL}${path}${separator}format=json`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      }),
+    retry,
+  );
   if (!response.ok) {
     const body = await response.text().catch(() => "");
     throw new Error(
@@ -156,6 +150,78 @@ export async function fetchYahooApi<T>(
   }
   return await response.json();
 }
+
+export interface YahooRetryOptions {
+  maxAttempts?: number;
+  // Injectable so tests don't wait out real backoff.
+  sleep?: (ms: number) => Promise<void>;
+}
+
+const DEFAULT_MAX_ATTEMPTS = 4;
+const BACKOFF_BASE_MS = 1000;
+const BACKOFF_CAP_MS = 15_000;
+
+// Throttling (429, or Yahoo's HTTP 999) and server-side hiccups (5xx) usually
+// clear within seconds. 4xx other than 429 never will, so those return at once.
+export function isRetryableYahooStatus(status: number): boolean {
+  return status === 429 || status === 999 || (status >= 500 && status <= 599);
+}
+
+function retryDelayMs(attempt: number, retryAfter: string | null): number {
+  const seconds = retryAfter === null ? NaN : Number(retryAfter);
+  if (Number.isFinite(seconds) && seconds >= 0) {
+    return Math.min(seconds * 1000, BACKOFF_CAP_MS);
+  }
+  return Math.min(BACKOFF_BASE_MS * 2 ** (attempt - 1), BACKOFF_CAP_MS);
+}
+
+// Runs `send`, retrying throttling and 5xx responses with exponential
+// backoff (honouring Retry-After) and logging every retry and the final
+// failure. The last response is returned as-is when attempts run out, so the
+// caller's usual `!response.ok` error path reports the real status.
+//
+// Yahoo answers a caller it's throttling or blocking with HTTP 999 - outside
+// the 200-599 range a Response can hold, so the runtime's fetch throws a
+// RangeError instead of returning one (it surfaced in the app as "Failed to
+// construct 'Response'"). That's treated as a 999 here. Network-level
+// TypeErrors are retried the same way; anything else is rethrown.
+export async function fetchWithRetry(
+  label: string,
+  send: () => Promise<Response>,
+  options: YahooRetryOptions = {},
+): Promise<Response> {
+  const maxAttempts = options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
+  const sleep = options.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  for (let attempt = 1; ; attempt++) {
+    let response: Response | undefined;
+    let failure: string;
+    let retryAfter: string | null = null;
+    try {
+      response = await send();
+      if (!isRetryableYahooStatus(response.status)) return response;
+      failure = `HTTP ${response.status}`;
+      retryAfter = response.headers.get("retry-after");
+    } catch (error) {
+      if (error instanceof RangeError) failure = "HTTP 999 (Yahoo throttling)";
+      else if (error instanceof TypeError) failure = `network error: ${error.message}`;
+      else throw error;
+    }
+    if (attempt >= maxAttempts) {
+      console.error(`Yahoo ${label}: ${failure}, giving up after ${attempt} attempts`);
+      if (response !== undefined) return response;
+      throw new YahooUnavailableError(
+        `Yahoo is temporarily refusing requests (${failure}) - try again in a few minutes.`,
+      );
+    }
+    const delay = retryDelayMs(attempt, retryAfter);
+    console.warn(`Yahoo ${label}: ${failure}, retrying in ${delay}ms (attempt ${attempt}/${maxAttempts})`);
+    await sleep(delay);
+  }
+}
+
+// Yahoo never answered with a usable response (throttled or unreachable)
+// across every retry - distinct from an HTTP error status.
+export class YahooUnavailableError extends Error {}
 
 /**
  * Yahoo's `?format=json` output is a direct translation of its XML schema -

@@ -12,6 +12,7 @@ import {
 } from "./playerValue";
 import { loadSeasonRosVorRows } from "./leagueShape";
 import { loadPlatformPositions } from "./platformPosition";
+import { leagueRemainingFaab, readInfiniFaabMode } from "./faabLedger";
 
 type Position = (typeof POSITIONS)[number];
 
@@ -275,6 +276,31 @@ const BID_CEILING_BY_POSITION: Partial<Record<Position, number>> = {
   DST: 6,
 };
 
+// Each team's remaining FAAB for pricing, floored at $0. A league that uses
+// InfiniFaab reads InfiniFaab's ledger - the same number as its Dashboard
+// and InfiniLeague's standings, never moved by open bids - in one ledger
+// read for the whole league. Any other league: budget - platform spent.
+export async function remainingBudgetsByTeam(
+  ctx: QueryCtx,
+  season: Doc<"seasons">,
+  teams: Doc<"seasonTeams">[],
+): Promise<Map<Id<"seasonTeams">, number>> {
+  const faabMode = await readInfiniFaabMode(ctx, season._id);
+  const ledgerRemaining =
+    faabMode !== null ? await leagueRemainingFaab(ctx, season, teams, faabMode) : null;
+  return new Map(
+    teams.map((team) => [
+      team._id,
+      Math.max(
+        ledgerRemaining
+          ? (ledgerRemaining.get(team._id) ?? 0)
+          : (team.faabBudgetOverride ?? season.faabBudget ?? 0) - (team.faabSpent ?? 0),
+        0,
+      ),
+    ]),
+  );
+}
+
 // Advisory FAAB bid suggestions for every current free agent.
 //
 // Replaces an earlier version of this formula that was a near-copy of the
@@ -384,13 +410,7 @@ export async function computeFaabSuggestions(
     freeAgentsByPosition.set(pos, rows);
   }
 
-  const remainingFaabByTeam = new Map(
-    teams.map((team) => [
-      team._id,
-      Math.max((team.faabBudgetOverride ?? settings.faabBudget ?? 0) - (team.faabSpent ?? 0), 0),
-    ]),
-  );
-  const remainingBudgets = [...remainingFaabByTeam.values()];
+  const remainingBudgets = [...(await remainingBudgetsByTeam(ctx, settings, teams)).values()];
   // Market is priced against a typical team's wallet, not the league's
   // combined FAAB, and capped at the second-deepest wallet - the most anyone
   // has to pay to beat every other team's max possible bid.

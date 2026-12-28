@@ -1,5 +1,6 @@
 import { POSITIONS } from "../positions";
 import type { Scoring, TeScoring } from "../scoring";
+import type { WaiverReadings } from "../lib/waiverSettingsCheck";
 
 type Position = (typeof POSITIONS)[number];
 
@@ -129,4 +130,61 @@ export function mapTeScoring(
   if (bonus >= 0.75) return "FULL";
   if (bonus >= 0.25) return "HALF";
   return "NONE";
+}
+
+// What InfiniFaab's waiver settings check reads from a Sleeper league
+// (lib/waiverSettingsCheck.ts, story 86): FAAB on (waiver_type 2, the same
+// test sleeper/league.ts's mapWaiverType makes) and the budget. Both are
+// confirmed live fields. A value that isn't a number (Sleeper sending null,
+// say) is left out, so it reads as "confirm by hand" rather than failing
+// the readings validator (story 208).
+export function mapSleeperWaiverReadings(
+  settings: { waiver_type?: number | null; waiver_budget?: number | null } | undefined,
+): WaiverReadings {
+  const waiverType = settings?.waiver_type;
+  const waiverBudget = settings?.waiver_budget;
+  return {
+    ...(isFiniteNumber(waiverType) ? { usesFaab: waiverType === 2 } : {}),
+    ...(isFiniteNumber(waiverBudget) ? { faabBudget: waiverBudget } : {}),
+  };
+}
+
+// The season's own waiver fields the roster sync writes every time
+// (rosterSync.ts's updateSeasonWaiverSettings). Same rule as the readings
+// above: a field Sleeper sends as null, or as anything but a number, is
+// left out, so the season keeps what it had instead of the mutation's
+// validator failing the whole roster sync (story 236).
+export function mapSleeperSeasonWaiverFields(
+  settings:
+    | {
+        waiver_budget?: number | null;
+        waiver_day_of_week?: number | null;
+        waiver_clear_days?: number | null;
+        daily_waivers?: number | null;
+        daily_waivers_hour?: number | null;
+      }
+    | undefined,
+): {
+  faabBudget?: number;
+  waiverDayOfWeek?: number;
+  waiverClearDays?: number;
+  dailyWaivers?: boolean;
+  dailyWaiversHour?: number;
+} {
+  const budget = settings?.waiver_budget;
+  const dayOfWeek = settings?.waiver_day_of_week;
+  const clearDays = settings?.waiver_clear_days;
+  const daily = settings?.daily_waivers;
+  const dailyHour = settings?.daily_waivers_hour;
+  return {
+    ...(isFiniteNumber(budget) ? { faabBudget: budget } : {}),
+    ...(isFiniteNumber(dayOfWeek) ? { waiverDayOfWeek: dayOfWeek } : {}),
+    ...(isFiniteNumber(clearDays) ? { waiverClearDays: clearDays } : {}),
+    ...(isFiniteNumber(daily) ? { dailyWaivers: daily === 1 } : {}),
+    ...(isFiniteNumber(dailyHour) ? { dailyWaiversHour: dailyHour } : {}),
+  };
+}
+
+export function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
 }

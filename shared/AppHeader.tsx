@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { useAuthActions } from "@convex-dev/auth/react";
 import {
   ActionIcon,
   Box,
@@ -22,6 +21,7 @@ import {
 import { MOBILE_HEADER_HEIGHT } from "./constants";
 import { AppLogo } from "./AppLogo";
 import { glassClasses, glassMenuProps } from "./glassClasses";
+import { useAppAuthActions } from "./auth/authProvider";
 
 interface AppHeaderProps {
   wordmark: "draft" | "faab" | "league" | "yoffs";
@@ -94,7 +94,7 @@ export function AppHeader({
   onSignIn,
 }: AppHeaderProps) {
   const navigate = useNavigate();
-  const { signOut } = useAuthActions();
+  const { signOut } = useAppAuthActions();
   const { colorScheme, setColorScheme } = useMantineColorScheme();
   const isDark = colorScheme === "dark";
   const menuProps = glass ? glassMenuProps : { withArrow: true };

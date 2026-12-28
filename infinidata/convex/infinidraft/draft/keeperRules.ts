@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import { mutation } from "../../_generated/server";
 import { positionValidator } from "../../positions";
-import { requireDraftNotStarted } from "../../lib/access";
+import { requireDraftOwner } from "../../lib/access";
 
 const keeperFormulaValidator = v.object({
   multiplier: v.number(),
@@ -44,6 +44,9 @@ const keeperRulesValidator = v.object({
   roundConflictResolution: v.optional(
     v.union(v.literal("earlier"), v.literal("later")),
   ),
+  // Story 473's keeper rule builder - see schema.ts.
+  keeperOrderMultipliers: v.optional(v.array(v.number())),
+  maxCost: v.optional(v.number()),
 });
 
 // Full replace of the season's keeper cost/eligibility config - called by
@@ -58,7 +61,7 @@ export const setKeeperRules = mutation({
     keeperRules: keeperRulesValidator,
   },
   handler: async (ctx, args) => {
-    await requireDraftNotStarted(ctx, args.seasonId);
+    await requireDraftOwner(ctx, args.seasonId);
     await ctx.db.patch(args.seasonId, {
       keeperRules: {
         ...args.keeperRules,
@@ -88,7 +91,7 @@ export const setKeeperTierPlayers = mutation({
     fpids: v.array(v.number()),
   },
   handler: async (ctx, args) => {
-    const { season } = await requireDraftNotStarted(ctx, args.seasonId);
+    const { season } = await requireDraftOwner(ctx, args.seasonId);
     const keeperRules = season.keeperRules;
     if (!keeperRules) {
       throw new Error("No keeper rules configured for this league.");

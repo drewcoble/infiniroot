@@ -27,7 +27,8 @@ import {
 import { expandRosterSlots } from "../../lib/rosterSlots";
 import { useTeamBudget } from "../../hooks/useTeamBudget";
 import { usePlanSlots } from "../../hooks/usePlanSlots";
-import { useRookieFpids } from "../../hooks/useRookieFpids";
+import { useDraftRoomPlayers } from "../../hooks/useDraftRoomPlayers";
+import { useDraftInjuries } from "../../hooks/useDraftInjuries";
 import {
   isNearAnyOpenSlot,
   matchPlanSlot,
@@ -45,7 +46,7 @@ import { buildBlendedAdpByFpid, buildOurRankByFpid } from "../../lib/valueRank";
 import { MOBILE_STATS_ROW_HEIGHT, WEEK } from "../../constants/general";
 import { BUDGET_MATCH_WINDOW } from "../../constants/playersLeft";
 import { PlayerDetailModal } from "../../components/PlayerDetailModal";
-import { GenericValuesNotice } from "../../components/GenericValuesNotice";
+import { isPickOpen, usePickClockView } from "../../hooks/usePickClock";
 import {
   computeConsistencyThresholds,
   getConsistencyLabel,
@@ -127,6 +128,10 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
   // table view read from the same rowsByPosition map below), rather than
   // needing a separate search per position.
   const [search, setSearch] = useState("");
+  // Dynasty leagues (story 477): the board reads dynasty values, and Win
+  // now swaps in this season's redraft values for a contender. Players tab
+  // only - the board, My Team and the report card stay on dynasty.
+  const [valueMode, setValueMode] = useState<"dynasty" | "winNow">("dynasty");
   // Deliberately a separate subscription from listDraftPicks below - this
   // query's only read dependencies are draftSettings + projections, so it
   // doesn't get invalidated/recomputed (the expensive VBD ranking) every
@@ -141,15 +146,21 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
           scoringConfig: scoringConfigFromSeason(settings),
         }
       : "skip",
-  ) as { isGeneric: boolean; rows: DraftTierRow[] } | undefined;
-  const tieredValues = draftBoardResult?.rows;
-  const usingGenericValues = draftBoardResult?.isGeneric ?? false;
+  ) as { rows: DraftTierRow[] } | undefined;
+  const isDynastyBoard = (draftBoardResult?.rows ?? []).some((row) => row.winNow);
+  const tieredValues = useMemo(() => {
+    const rows = draftBoardResult?.rows;
+    if (!rows || valueMode !== "winNow") return rows;
+    // Bars and Cards both order by tierRank themselves, so swapping the
+    // numbers is enough.
+    return rows.map((row) => (row.winNow ? { ...row, ...row.winNow } : row));
+  }, [draftBoardResult, valueMode]);
   const picks = useQuery(api.infinidraft.draft.picks.listDraftPicks, { seasonId });
   const activeNomination = useQuery(api.infinidraft.draft.picks.getActiveNomination, {
     seasonId,
   });
-  const allRankings = useQuery(api.rankings.getAllRankings, { week: WEEK });
-  const injuries = useQuery(api.injuries.getInjuries, {});
+  const { adpByFpid, rookieFpids } = useDraftRoomPlayers(WEEK, picks);
+  const injuriesByFpid = useDraftInjuries();
   const playerTags = useQuery(api.infinidraft.draft.tags.listPlayerTags, {
     seasonId,
   });
@@ -170,7 +181,13 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
     api.infinidraft.draft.pickSlots.getSnakeBoardPublic,
     isAuction ? "skip" : { seasonId },
   );
-  // Same "stable for the live draft" reasoning as tieredValues/allRankings
+  // The pick clock's few seconds between picks, when Draft isn't open.
+  const pickClock = useQuery(
+    api.infinidraft.draft.pickClock.getPickClockPublic,
+    isAuction ? "skip" : { seasonId },
+  );
+  const pickOpen = isPickOpen(usePickClockView(pickClock));
+  // Same "stable for the live draft" reasoning as tieredValues/ADP
   // above - last season's stats and this season's projections don't change
   // mid-draft, so this is its own subscription rather than folded into
   // getDraftBoard. `season` is only set on leagues advanced through
@@ -251,27 +268,6 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
     for (const row of playerTags ?? []) map.set(row.fpid, row.tag);
     return map;
   }, [playerTags]);
-
-  const rookieFpids = useRookieFpids();
-
-  const injuriesByFpid = useMemo(() => {
-    const map = new Map<number, { status: string; statusShort: string }>();
-    for (const injury of injuries ?? []) {
-      map.set(injury.fpid, injury);
-    }
-    return map;
-  }, [injuries]);
-
-  const adpByFpid = useMemo(() => {
-    const map = new Map<
-      number,
-      { adpStd: number; adpHalf: number; adpPpr: number }
-    >();
-    for (const ranking of allRankings ?? []) {
-      map.set(ranking.fpid, ranking);
-    }
-    return map;
-  }, [allRankings]);
 
   const pickByFpid = useMemo(() => {
     const map = new Map<number, Doc<"draftPicks">>();
@@ -367,7 +363,7 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
   // PlayersTable/DraftTab already use, or this tab renders (and Tooltips)
   // hundreds of bars nobody would ever nominate.
   const positionRows = useMemo(() => {
-    const relevant = settings
+    const adpRelevant = settings
       ? filterRelevantPlayers(
           board ?? [],
           activePositions,
@@ -376,6 +372,17 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
           (row) => row.points,
         )
       : [];
+    // A dynasty board (story 477) also keeps anyone FantasyCalc values -
+    // rookies and young stashes often have no redraft ADP yet - the same
+    // rule its server-side tiers use.
+    const adpRelevantFpids = new Set(adpRelevant.map((row) => row.fpid));
+    const relevant = isDynastyBoard
+      ? (board ?? []).filter(
+          (row) =>
+            adpRelevantFpids.has(row.fpid) ||
+            (activePositions.includes(row.position) && (row.dynastyValue ?? 0) > 0),
+        )
+      : adpRelevant;
     const query = search.trim().toLowerCase();
     const map = new Map<Position, DraftBoardRow[]>();
     // This league's overall rank over every draft-relevant player,
@@ -398,7 +405,7 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
       list.sort((a, b) => a.tierRank - b.tierRank);
     }
     return { map, overallRank };
-  }, [board, settings, activePositions, adpByFpid, search, isAuction]);
+  }, [board, settings, activePositions, adpByFpid, search, isAuction, isDynastyBoard]);
   const rowsByPosition = positionRows.map;
   const overallRankByFpid = positionRows.overallRank;
 
@@ -568,7 +575,7 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
 
   const handleDraft = (fpid: number) => {
     setActionError(null);
-    draftPick({ seasonId, fpid, teamId: snakeBoard?.onClockTeamId ?? selfTeamId }).catch((err) => {
+    draftPick({ seasonId, fpid, teamId: snakeBoard?.onClockTeamId ?? snakeBoard?.upNextTeamId ?? selfTeamId }).catch((err) => {
       setActionError(getErrorMessage(err, "Failed to draft player."));
     });
   };
@@ -669,13 +676,29 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
           { label: "Cards", value: "table" as const },
         ]}
       />
-      {usingGenericValues && <GenericValuesNotice />}
       <GlassSearch
         value={search}
         onChange={setSearch}
         placeholder="Search players"
         label="Search players"
       />
+      {isDynastyBoard && (
+        <Group gap="sm" wrap="nowrap">
+          <span className={glass.strengthLabel}>Values</span>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <GlassSegmented
+              compact
+              label="Values"
+              value={valueMode}
+              onChange={setValueMode}
+              options={[
+                { label: "Dynasty", value: "dynasty" as const },
+                { label: "Win now", value: "winNow" as const },
+              ]}
+            />
+          </div>
+        </Group>
+      )}
       {view === "table" && (
         <Group gap="sm" wrap="nowrap">
           <span className={glass.strengthLabel}>Sort</span>
@@ -877,6 +900,7 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
                           label: "Draft",
                           color: "saddlebrown",
                           tinted: true,
+                          disabled: !pickOpen,
                           onClick: () => handleDraft(row.fpid),
                         },
                   ]}

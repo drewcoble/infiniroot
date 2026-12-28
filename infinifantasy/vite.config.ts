@@ -15,6 +15,8 @@ export default defineConfig({
         league: path.resolve(__dirname, 'league/index.html'),
         draft: path.resolve(__dirname, 'draft/index.html'),
         yoffs: path.resolve(__dirname, 'yoffs/index.html'),
+        privacy: path.resolve(__dirname, 'privacy/index.html'),
+        terms: path.resolve(__dirname, 'terms/index.html'),
       },
     },
   },

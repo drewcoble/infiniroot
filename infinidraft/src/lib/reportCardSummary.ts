@@ -6,7 +6,7 @@ type ReportCardResult = FunctionReturnType<
   typeof api.infinidraft.draft.reportCard.getDraftReportCardPublic
 >;
 // The "ok" branch's payload - the only branch with real data to summarize.
-// "not_ready"/"requires_upgrade" are handled by DraftReportCard.tsx before
+// "not_ready" is handled by DraftReportCard.tsx before
 // either summary builder below is ever called.
 export type ReportCard = Extract<ReportCardResult, { status: "ok" }>["data"];
 export type TeamCard = ReportCard["teams"][number];

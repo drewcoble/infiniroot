@@ -67,8 +67,8 @@ the function has to be a real Convex function both apps' provider syncs invoke.
 
 ## Naming
 
-- Reserve the bare word `auth` for identity/session (`auth.ts`, `auth.config.ts`,
-  `authPasswordReset.ts`). A permission/ownership check module is `access.ts`, not
+- Reserve the bare word `auth` for identity/session (`auth.ts`, `auth.config.ts`).
+  A permission/ownership check module is `access.ts`, not
   `auth.ts` — draft-scoped authorization now lives at `convex/lib/access.ts`
   (turned out to be shared, not draft-room-specific — see migration status below).
 - Don't nest a file with the same name as its folder (`players/players.ts` →
@@ -103,7 +103,8 @@ the function has to be a real Convex function both apps' provider syncs invoke.
 
 Done, in this order:
 
-- `email/resendClient.ts` → `lib/email.ts`.
+- `email/resendClient.ts` → `lib/email.ts` (since deleted: every email now goes
+  through `internal.email.send`, see EMAIL.md).
 - `billing/entitlements.ts` → `lib/entitlements.ts` (kept shared — a plain helper
   consumed by both `leagues.ts`, a shared root file, and infinidraft-only
   billing/draft code); the rest of `billing/` → `infinidraft/billing/`.

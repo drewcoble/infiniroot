@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { api } from "@infinidata/api";
 import type { Doc, Id } from "@infinidata/dataModel";
 import { PlayerDetailModal } from "../../components/PlayerDetailModal";
-import { GenericValuesNotice } from "../../components/GenericValuesNotice";
+import { DraftStartBanner } from "../../components/DraftStartBanner";
 import {
   filterRelevantPlayers,
   scoringConfigFromSeason,
@@ -15,8 +15,9 @@ import { WEEK } from "../../constants/general";
 import { POSITIONS, type DraftTierRow, type ValueGap } from "../../types";
 import { GlassPickList } from "../../components/cards/GlassPickList";
 import type { DraftCardContext } from "../../components/cards/draftCardData";
-import { useRookieFpids } from "../../hooks/useRookieFpids";
-import type { PlayerTag, Position } from "../../types";
+import { useDraftRoomPlayers } from "../../hooks/useDraftRoomPlayers";
+import { useDraftInjuries } from "../../hooks/useDraftInjuries";
+import type { PlayerTag } from "../../types";
 import { GlassTargetsList } from "./components/GlassTargetsList";
 import { GlassRecommendedNominations } from "./components/GlassRecommendedNominations";
 import { getErrorMessage } from "@shared/errors";
@@ -52,9 +53,6 @@ export function DraftTab({ seasonId, teams }: DraftTabProps) {
     settings?.draftStatus === "pre_draft",
   );
   const thisSeason = settings?.year ?? String(new Date().getFullYear());
-  const allProjections = useQuery(api.projections.getAllProjections, {
-    week: WEEK,
-  });
   const picks = useQuery(api.infinidraft.draft.picks.listDraftPicks, { seasonId });
   const playerTags = useQuery(api.infinidraft.draft.tags.listPlayerTags, {
     seasonId,
@@ -62,9 +60,14 @@ export function DraftTab({ seasonId, teams }: DraftTabProps) {
   const activeNomination = useQuery(api.infinidraft.draft.picks.getActiveNomination, {
     seasonId,
   });
-  const allRankings = useQuery(api.rankings.getAllRankings, { week: WEEK });
-  const injuries = useQuery(api.injuries.getInjuries, {});
-  const rookieFpids = useRookieFpids();
+  // Picks are passed so a drafted player outside the draft-relevant set
+  // still has a name in the picks list.
+  const {
+    playerByFpid: nameByFpid,
+    adpByFpid,
+    rookieFpids,
+  } = useDraftRoomPlayers(WEEK, picks);
+  const injuriesByFpid = useDraftInjuries();
   const standardValues = useQuery(api.standardValues.getStandardValues, {
     season: thisSeason,
   });
@@ -97,23 +100,14 @@ export function DraftTab({ seasonId, teams }: DraftTabProps) {
           scoringConfig: scoringConfigFromSeason(settings),
         }
       : "skip",
-  ) as { isGeneric: boolean; rows: DraftTierRow[] } | undefined;
+  ) as { rows: DraftTierRow[] } | undefined;
   const tieredValues = draftBoardResult?.rows;
-  const usingGenericValues = draftBoardResult?.isGeneric ?? false;
 
   const removePick = useMutation(api.infinidraft.draft.picks.removePick);
   const reorderShortlist = useMutation(api.infinidraft.draft.tags.reorderShortlist);
   const clearPlayerTag = useMutation(api.infinidraft.draft.tags.clearPlayerTag);
   const nominate = useMutation(api.infinidraft.draft.picks.nominate);
   const setPlayerTag = useMutation(api.infinidraft.draft.tags.setPlayerTag);
-
-  const nameByFpid = useMemo(() => {
-    const map = new Map<number, { name: string; team: string | null; position: Position }>();
-    for (const row of allProjections ?? []) {
-      map.set(row.fpid, row);
-    }
-    return map;
-  }, [allProjections]);
 
   const teamNameById = useMemo(() => {
     const map = new Map<string, string>();
@@ -202,12 +196,6 @@ export function DraftTab({ seasonId, teams }: DraftTabProps) {
     );
   }, [settings]);
 
-  const adpByFpid = useMemo(() => {
-    const map = new Map<number, { adpStd: number; adpHalf: number; adpPpr: number }>();
-    for (const row of allRankings ?? []) map.set(row.fpid, row);
-    return map;
-  }, [allRankings]);
-
   const valueGapByFpid = useMemo(() => {
     const map = new Map<number, ValueGap>();
     for (const gap of valueGaps ?? []) map.set(gap.fpid, gap);
@@ -265,12 +253,6 @@ export function DraftTab({ seasonId, teams }: DraftTabProps) {
     return map;
   }, [playerTags]);
 
-  const injuriesByFpid = useMemo(() => {
-    const map = new Map<number, { status: string; statusShort: string }>();
-    for (const injury of injuries ?? []) map.set(injury.fpid, injury);
-    return map;
-  }, [injuries]);
-
   // Same overall $ rank as the Players board's rank chip (PlayersLeftTab):
   // every draft-relevant player, drafted or not, in $ order.
   const rankByFpid = useMemo(() => {
@@ -316,6 +298,9 @@ export function DraftTab({ seasonId, teams }: DraftTabProps) {
           {actionError}
         </Text>
       )}
+      {!isStarted && (
+        <DraftStartBanner scheduledStartAt={settings?.draftScheduledStartAt} />
+      )}
       {!isStarted && settings?.sleeperDraftScheduledAt !== undefined && (
         <Text size="sm">
           Sleeper draft scheduled for{" "}
@@ -336,8 +321,9 @@ export function DraftTab({ seasonId, teams }: DraftTabProps) {
           })()}
         </Text>
       )}
-      {usingGenericValues && <GenericValuesNotice />}
-      {isStarted && nominationResults && (
+      {/* Before the start too: the first nomination starts the draft
+          (story 490). */}
+      {nominationResults && (
         <GlassRecommendedNominations
           results={nominationResults}
           ctx={cardContext}

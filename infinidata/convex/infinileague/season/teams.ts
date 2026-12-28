@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 import { mutation } from "../../_generated/server";
-import { requireDraftNotStarted } from "../../lib/access";
+import { requireNoRealPick } from "../../lib/access";
 import { insertSeasonTeams } from "../../lib/seasonTeams";
 import { resolveDraftType } from "../../draftType";
 
@@ -37,7 +37,7 @@ export const initializeSeasonTeams = mutation({
     opponentEspnTeamIds: v.optional(v.array(v.union(v.string(), v.null()))),
   },
   handler: async (ctx, args) => {
-    const { season, draft } = await requireDraftNotStarted(ctx, args.seasonId);
+    const { season, draft } = await requireNoRealPick(ctx, args.seasonId, "the teams");
 
     const existing = await ctx.db
       .query("seasonTeams")

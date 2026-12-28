@@ -1,7 +1,7 @@
 import { useMemo, useState, type CSSProperties } from "react";
 import { Stack, Text } from "@mantine/core";
 import { useMutation, useQuery } from "convex/react";
-import { ListChecks, X } from "lucide-react";
+import { ListChecks, Plus, X } from "lucide-react";
 import { api } from "@infinidata/api";
 import type { Doc, Id } from "@infinidata/dataModel";
 import { GlassPositionFilter } from "@shared/glass/GlassPositionFilter";
@@ -11,7 +11,16 @@ import glass from "@shared/glass/GlassMatchupCard.module.css";
 import { draftCardData, draftCardStats, type DraftCardContext } from "../../../components/cards/draftCardData";
 import { GlassDraftPlayerRow } from "../../../components/cards/GlassDraftPlayerRow";
 import { useRookieFpids } from "../../../hooks/useRookieFpids";
+import { useDraftRoomPlayers } from "../../../hooks/useDraftRoomPlayers";
+import { useDraftInjuries } from "../../../hooks/useDraftInjuries";
 import { PlayerDetailModal } from "../../../components/PlayerDetailModal";
+import { PickClockReadout } from "../../../components/PickClockReadout";
+import { AutopickControls } from "../../../components/AutopickControls";
+import {
+  formatPickClock,
+  isPickOpen,
+  usePickClockView,
+} from "../../../hooks/usePickClock";
 import { WEEK } from "../../../constants/general";
 import { getErrorMessage } from "@shared/errors";
 import { scoringConfigFromSeason } from "@shared/relevantPlayers";
@@ -27,6 +36,8 @@ import { BottomSheet, DraftFab, TeamChipRow } from "./mobileDraftSheet";
 interface MobileSnakeDraftProps {
   seasonId: Id<"seasons">;
   teams: Doc<"seasonTeams">[];
+  // Your own team, for the floating button's "your pick" state.
+  selfTeamId?: Id<"seasonTeams"> | null;
 }
 
 // Same sort convention as SnakeDraftTab.tsx's own SortKey (the desktop
@@ -44,7 +55,7 @@ const DEFAULT_SORT_DIR: Record<SortKey, SortDir> = {
   pts: "desc",
 };
 
-// Snake/linear counterpart to MobileNomination's nominate/assign FAB - the
+// Snake/linear counterpart to MobileNomination's nominate/assign button - the
 // mobile way to actually make a pick, reachable from every Draft Room tab
 // rather than only the Draft one (SnakeDraftTab's inline table is the
 // desktop equivalent, and stays as-is). Self-contained the same way
@@ -52,7 +63,7 @@ const DEFAULT_SORT_DIR: Record<SortKey, SortDir> = {
 // thread props down from, and Convex dedupes identical query subscriptions,
 // so re-querying here costs nothing extra when the Draft tab is also
 // mounted (same reasoning DraftTab.tsx's getDraftBoard comment gives).
-export function MobileSnakeDraft({ seasonId, teams }: MobileSnakeDraftProps) {
+export function MobileSnakeDraft({ seasonId, teams, selfTeamId }: MobileSnakeDraftProps) {
   const [opened, setOpened] = useState(false);
   const [search, setSearch] = useState("");
   const [selectedPositions, setSelectedPositions] = useState<Position[]>([...POSITIONS]);
@@ -87,15 +98,21 @@ export function MobileSnakeDraft({ seasonId, teams }: MobileSnakeDraftProps) {
           scoringConfig: scoringConfigFromSeason(settings),
         }
       : "skip",
-  ) as { isGeneric: boolean; rows: DraftTierRow[] } | undefined;
-  const allRankings = useQuery(api.rankings.getAllRankings, { week: WEEK });
+  ) as { rows: DraftTierRow[] } | undefined;
+  const { adpByFpid } = useDraftRoomPlayers(WEEK, picks);
+  // The available list here isn't trimmed to draft-relevant players, so
+  // rookie badges come from the full (indexed) rookie list instead.
+  const rookieFpids = useRookieFpids();
   const standardValues = useQuery(api.standardValues.getStandardValues, {
     season: thisSeason,
   });
 
   const draftPick = useMutation(api.infinidraft.draft.picks.draftPick);
-  const injuries = useQuery(api.injuries.getInjuries, {});
-  const rookieFpids = useRookieFpids();
+  const pickClock = useQuery(api.infinidraft.draft.pickClock.getPickClock, {
+    seasonId,
+  });
+  const clockView = usePickClockView(pickClock?.live);
+  const injuriesByFpid = useDraftInjuries();
 
   // Same ordering rationale as SnakeDraftTab's - the chip row should read in
   // the order teams actually pick in (board.teamOrder is drafts.draftOrder
@@ -116,15 +133,6 @@ export function MobileSnakeDraft({ seasonId, teams }: MobileSnakeDraftProps) {
     () => new Set((picks ?? []).map((pick) => pick.fpid)),
     [picks],
   );
-
-  const adpByFpid = useMemo(() => {
-    const map = new Map<
-      number,
-      { adpStd: number; adpHalf: number; adpPpr: number }
-    >();
-    for (const row of allRankings ?? []) map.set(row.fpid, row);
-    return map;
-  }, [allRankings]);
 
   // Same blended ADP/our-rank this app uses everywhere else (PlayersTable.tsx
   // pre-draft, PlayersLeftTab.tsx in-draft, SnakeDraftTab.tsx's desktop
@@ -210,7 +218,8 @@ export function MobileSnakeDraft({ seasonId, teams }: MobileSnakeDraftProps) {
     blendedAdpByFpid,
   ]);
 
-  const currentTeamId = board?.onClockTeamId ?? null;
+  // Before the start, the team that's up first (story 490).
+  const currentTeamId = board?.onClockTeamId ?? board?.upNextTeamId ?? null;
   const effectivePickingTeamId =
     pickingTeamId ?? currentTeamId ?? orderedTeams[0]?._id ?? null;
 
@@ -224,6 +233,14 @@ export function MobileSnakeDraft({ seasonId, teams }: MobileSnakeDraftProps) {
     if (!cell) return null;
     return `${board.onClockRound}.${String(cell.position).padStart(2, "0")}, ${board.currentOverallPick}/${board.totalPicks}`;
   }, [board]);
+
+  // Your team is up (on the clock, or first up before the start): the
+  // floating button stretches to "Pick" plus the clock while it runs.
+  const isYourPick = !!selfTeamId && currentTeamId === selfTeamId;
+  const fabClock =
+    clockView?.kind === "running" && !clockView.waitingToStart
+      ? formatPickClock(clockView.remainingMs)
+      : null;
 
   const handleDraft = async (fpid: number) => {
     if (!effectivePickingTeamId) return;
@@ -254,7 +271,7 @@ export function MobileSnakeDraft({ seasonId, teams }: MobileSnakeDraftProps) {
     ourRankByFpid,
     valueGapByFpid: new Map(),
     tagByFpid: new Map(),
-    injuriesByFpid: new Map((injuries ?? []).map((injury) => [injury.fpid, injury])),
+    injuriesByFpid,
     rookieFpids,
   };
   const confirmRow = availableRows.find((row) => row.fpid === confirmFpid);
@@ -272,11 +289,15 @@ export function MobileSnakeDraft({ seasonId, teams }: MobileSnakeDraftProps) {
 
   return (
     <>
-      <DraftFab
-        icon={opened ? <X size={24} /> : <ListChecks size={24} />}
-        label={opened ? "Close draft a player" : "Draft a player"}
-        onClick={() => setOpened((current) => !current)}
-      />
+      {/* Hidden while the sheet is open: it has its own close button. */}
+      {!opened && (
+        <DraftFab
+          icon={isYourPick ? <ListChecks size={20} /> : <Plus size={24} />}
+          label="Draft a player"
+          extended={isYourPick ? { text: "Pick", clock: fabClock } : null}
+          onClick={() => setOpened(true)}
+        />
+      )}
 
       <BottomSheet opened={opened} onDismiss={() => setOpened(false)}>
         <Stack gap={12}>
@@ -289,15 +310,18 @@ export function MobileSnakeDraft({ seasonId, teams }: MobileSnakeDraftProps) {
                 </div>
               )}
             </div>
-            <button
-              type="button"
-              className={glass.closeButton}
-              style={{ margin: 0 }}
-              onClick={() => setOpened(false)}
-              aria-label="Close"
-            >
-              <X size={16} strokeWidth={2.5} />
-            </button>
+            <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
+              {clockView && <PickClockReadout view={clockView} size="small" />}
+              <button
+                type="button"
+                className={glass.closeButton}
+                style={{ margin: 0 }}
+                onClick={() => setOpened(false)}
+                aria-label="Close"
+              >
+                <X size={16} strokeWidth={2.5} />
+              </button>
+            </div>
           </div>
 
           {actionError && (
@@ -312,7 +336,7 @@ export function MobileSnakeDraft({ seasonId, teams }: MobileSnakeDraftProps) {
               {currentTeamId && (
                 <>
                   {" · on the clock: "}
-                  <span style={{ color: "var(--mantine-color-saddlebrown-3)" }}>
+                  <span style={{ color: "light-dark(var(--mantine-color-saddlebrown-7), var(--mantine-color-saddlebrown-3))" }}>
                     {teams.find((t) => t._id === currentTeamId)?.name ?? "—"}
                   </span>
                 </>
@@ -324,6 +348,13 @@ export function MobileSnakeDraft({ seasonId, teams }: MobileSnakeDraftProps) {
               onSelect={(id) => setPickingTeamId(id)}
             />
           </Stack>
+          {pickClock?.live && (
+            <AutopickControls
+              seasonId={seasonId}
+              teams={orderedTeams}
+              pickingTeamId={effectivePickingTeamId}
+            />
+          )}
 
           <GlassSearch
             value={search}
@@ -373,7 +404,8 @@ export function MobileSnakeDraft({ seasonId, teams }: MobileSnakeDraftProps) {
                     label: "Draft",
                     color: "saddlebrown",
                     tinted: true,
-                    disabled: isPicking || !effectivePickingTeamId,
+                    disabled:
+                      isPicking || !effectivePickingTeamId || !isPickOpen(clockView),
                     onClick: () => void handleDraft(row.fpid),
                   },
                 ]}
@@ -391,7 +423,7 @@ export function MobileSnakeDraft({ seasonId, teams }: MobileSnakeDraftProps) {
                 position: "sticky",
                 bottom: 0,
                 borderRadius: 16,
-                borderBottom: "1px solid rgba(255, 255, 255, 0.12)",
+                borderBottom: "1px solid rgb(var(--glass-line-rgb) / calc(0.12 * var(--glass-line-k)))",
                 padding: 12,
                 display: "flex",
                 flexDirection: "column",
@@ -418,7 +450,9 @@ export function MobileSnakeDraft({ seasonId, teams }: MobileSnakeDraftProps) {
                       "--pill-tint": "var(--mantine-color-saddlebrown-6)",
                     } as CSSProperties
                   }
-                  disabled={isPicking || !effectivePickingTeamId}
+                  disabled={
+                    isPicking || !effectivePickingTeamId || !isPickOpen(clockView)
+                  }
                   onClick={() => void handleDraft(confirmRow.fpid)}
                 >
                   Draft

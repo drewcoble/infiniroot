@@ -150,7 +150,9 @@ export function BottomNav({
     </Menu>
   );
 
-  const buttons = [...items.map(renderItem), moreButton];
+  // Without a More menu there's no button to count, so the tabs still split
+  // evenly around the FAB.
+  const buttons = [...items.map(renderItem), ...(moreButton ? [moreButton] : [])];
   const leftButtons = hasFab
     ? buttons.slice(0, Math.ceil(buttons.length / 2))
     : buttons;

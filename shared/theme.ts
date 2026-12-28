@@ -32,6 +32,9 @@ import {
   wr,
   yahoo,
 } from "@shared-core/colors";
+// Glass UI color tokens (text, tints, hairlines, shadows) for both color
+// schemes - loaded here so every app that uses this theme gets them.
+import "./glass/glassTokens.css";
 
 // Position/status badges (QB/RB/WR/..., HOLD/WAIT, target/avoid tags, etc.)
 // all use variant="light" with a plain color name and no explicit shade
@@ -311,14 +314,14 @@ export const theme = createTheme({
 // distinct "surface" to pop off of. Dark mode already has that contrast
 // for free (body is dark-7, Card/Popover default to the lighter dark-6),
 // so this gives light mode the same relationship: body drops to a plain
-// gray-2, while Card/Popover's gray-1 default (see the Popover entry
+// gray-3, while Card/Popover's gray-1 default (see the Popover entry
 // above) reads as a distinctly lighter surface again. Only --mantine-
 // color-body changes - theme.white itself (button text contrast, etc.)
 // is untouched.
 export const cssVariablesResolver: CSSVariablesResolver = () => ({
   variables: {},
   light: {
-    "--mantine-color-body": "var(--mantine-color-gray-2)",
+    "--mantine-color-body": "var(--mantine-color-gray-3)",
   },
   dark: {},
 });

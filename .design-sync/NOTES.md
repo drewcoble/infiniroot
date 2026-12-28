@@ -11,7 +11,7 @@
   over a dummy/unreachable URL (which would leave those three components
   as permanent floor cards). Confirmed with the user on 2026-09-06.
 - Provider chain mirrors the real app's `main.tsx` exactly:
-  `ConvexAuthProvider(client=previewConvexClient)` → `MantineProvider(theme,
+  `AppAuthProvider(client=previewConvexClient)` → `MantineProvider(theme,
   defaultColorScheme="dark", cssVariablesResolver)` — no
   `QueryClientProvider`, since none of shared/*.tsx use TanStack Query
   directly.
@@ -40,7 +40,7 @@
   `.tsx` files (imported via a relative path, not through `cfg.provider` -
   `RouterProvider` owns rendering rather than accepting a plain `children`
   prop, so it can't sit in the provider chain the way
-  MantineProvider/ConvexAuthProvider do). (2) `@tanstack/react-router` is
+  MantineProvider/AppAuthProvider do). (2) `@tanstack/react-router` is
   also in `cfg.extraEntries` - without it, the preview file's own esbuild
   pass bundles a SEPARATE copy of the library from the one already inlined
   in `_ds_bundle.js`, so `SignedOutHeader`'s `Link` (reading context from
@@ -91,3 +91,8 @@
   state for a static design-system preview, but it means "signed in"
   variants of AppHeader/AuthPanel are necessarily mocked/composed rather
   than a real authenticated render.
+- Since story 165 (Dec 2026) the provider is `AppAuthProvider` from
+  `@infiniroot/shared`, not `@convex-dev/auth/react`'s `ConvexAuthProvider`:
+  `AppHeader` and `AuthPanel` call `useAppAuthActions()`, which throws
+  outside it. Previews are built without `VITE_AUTH_PROVIDER`, so it renders
+  `ConvexAuthProvider` inside, exactly as before.

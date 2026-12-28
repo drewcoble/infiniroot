@@ -4,7 +4,10 @@ import { useMemo, useState } from "react";
 import { api } from "@infinidata/api";
 import type { Doc, Id } from "@infinidata/dataModel";
 import { PlayerDetailModal } from "../../components/PlayerDetailModal";
-import { GenericValuesNotice } from "../../components/GenericValuesNotice";
+import { PickClockReadout } from "../../components/PickClockReadout";
+import { AutopickControls } from "../../components/AutopickControls";
+import { isPickOpen, usePickClockView } from "../../hooks/usePickClock";
+import { DraftStartBanner } from "../../components/DraftStartBanner";
 import { getErrorMessage } from "@shared/errors";
 import { GlassPositionFilter } from "@shared/glass/GlassPositionFilter";
 import { GlassSearch } from "@shared/glass/GlassSearch";
@@ -15,6 +18,8 @@ import { tagActions } from "../../components/cards/draftCardActions";
 import { GlassDraftPlayerRow } from "../../components/cards/GlassDraftPlayerRow";
 import { GlassPickList } from "../../components/cards/GlassPickList";
 import { useRookieFpids } from "../../hooks/useRookieFpids";
+import { useDraftRoomPlayers } from "../../hooks/useDraftRoomPlayers";
+import { useDraftInjuries } from "../../hooks/useDraftInjuries";
 import { scoringConfigFromSeason } from "@shared/relevantPlayers";
 import { formatSleeperDraftSchedule } from "../../lib/sleeperDraftSchedule";
 import { buildStandardValueByFpid } from "../../lib/standardValues";
@@ -100,15 +105,17 @@ export function SnakeDraftTab({ seasonId, teams }: SnakeDraftTabProps) {
           scoringConfig: scoringConfigFromSeason(settings),
         }
       : "skip",
-  ) as { isGeneric: boolean; rows: DraftTierRow[] } | undefined;
-  const allRankings = useQuery(api.rankings.getAllRankings, { week: WEEK });
+  ) as { rows: DraftTierRow[] } | undefined;
+  const { adpByFpid } = useDraftRoomPlayers(WEEK, picks);
+  // The available list here isn't trimmed to draft-relevant players, so
+  // rookie badges come from the full (indexed) rookie list instead.
+  const rookieFpids = useRookieFpids();
   const standardValues = useQuery(api.standardValues.getStandardValues, {
     season: thisSeason,
   });
 
   const playerTags = useQuery(api.infinidraft.draft.tags.listPlayerTags, { seasonId });
-  const injuries = useQuery(api.injuries.getInjuries, {});
-  const rookieFpids = useRookieFpids();
+  const injuriesByFpid = useDraftInjuries();
   const valueGaps = useQuery(
     api.valueGaps.getAllValueGaps,
     settings
@@ -122,6 +129,17 @@ export function SnakeDraftTab({ seasonId, teams }: SnakeDraftTabProps) {
   const setPlayerTag = useMutation(api.infinidraft.draft.tags.setPlayerTag);
   const draftPick = useMutation(api.infinidraft.draft.picks.draftPick);
   const undoLastPick = useMutation(api.infinidraft.draft.picks.undoLastPick);
+  // Story 458's pick clock - null when it's off, pre-draft or done.
+  const pickClock = useQuery(api.infinidraft.draft.pickClock.getPickClock, {
+    seasonId,
+  });
+  const clockView = usePickClockView(pickClock?.live);
+  const pausePickClock = useMutation(
+    api.infinidraft.draft.pickClock.pausePickClock,
+  );
+  const resumePickClock = useMutation(
+    api.infinidraft.draft.pickClock.resumePickClock,
+  );
 
   const teamNameById = useMemo(() => {
     const map = new Map<string, string>();
@@ -151,15 +169,6 @@ export function SnakeDraftTab({ seasonId, teams }: SnakeDraftTabProps) {
     () => new Set((picks ?? []).map((pick) => pick.fpid)),
     [picks],
   );
-
-  const adpByFpid = useMemo(() => {
-    const map = new Map<
-      number,
-      { adpStd: number; adpHalf: number; adpPpr: number }
-    >();
-    for (const row of allRankings ?? []) map.set(row.fpid, row);
-    return map;
-  }, [allRankings]);
 
   // Same blended ADP/our-rank this app uses everywhere else (PlayersTable.tsx
   // pre-draft, PlayersLeftTab.tsx in-draft) via lib/valueRank.ts, so this
@@ -262,11 +271,6 @@ export function SnakeDraftTab({ seasonId, teams }: SnakeDraftTabProps) {
     for (const row of playerTags ?? []) map.set(row.fpid, row.tag);
     return map;
   }, [playerTags]);
-  const injuriesByFpid = useMemo(() => {
-    const map = new Map<number, { status: string; statusShort: string }>();
-    for (const injury of injuries ?? []) map.set(injury.fpid, injury);
-    return map;
-  }, [injuries]);
   const valueGapByFpid = useMemo(() => {
     const map = new Map<number, ValueGap>();
     for (const gap of valueGaps ?? []) map.set(gap.fpid, gap);
@@ -303,7 +307,9 @@ export function SnakeDraftTab({ seasonId, teams }: SnakeDraftTabProps) {
       )
     : [...POSITIONS];
 
-  const currentTeamId = board?.onClockTeamId ?? null;
+  // Before the start, the team that's up first (story 490: the first pick
+  // starts the draft).
+  const currentTeamId = board?.onClockTeamId ?? board?.upNextTeamId ?? null;
   const effectivePickingTeamId =
     pickingTeamId ?? currentTeamId ?? orderedTeams[0]?._id ?? null;
 
@@ -347,7 +353,9 @@ export function SnakeDraftTab({ seasonId, teams }: SnakeDraftTabProps) {
 
   return (
     <Stack gap="md" py="sm">
-      {draftBoardResult?.isGeneric && <GenericValuesNotice />}
+      {settings?.draftStatus === "pre_draft" && (
+        <DraftStartBanner scheduledStartAt={settings.draftScheduledStartAt} />
+      )}
       {settings?.draftStatus === "pre_draft" &&
         settings.sleeperDraftScheduledAt !== undefined && (
           <Text size="sm">
@@ -375,13 +383,23 @@ export function SnakeDraftTab({ seasonId, teams }: SnakeDraftTabProps) {
         </Text>
       )}
       <div className={glass.card} style={{ padding: 16, gap: 12 }}>
-        <div>
-          <span className={glass.sectionLabel}>
-            {board?.draftStarted ? "On the clock" : "Draft not started"}
-          </span>
-          <div className={glass.expandedName}>
-            {currentTeamId ? (teamNameById.get(currentTeamId) ?? "—") : "—"}
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "flex-start",
+            gap: 12,
+          }}
+        >
+          <div style={{ minWidth: 0 }}>
+            <span className={glass.sectionLabel}>
+              {board?.draftStarted ? "On the clock" : "Up first"}
+            </span>
+            <div className={glass.expandedName}>
+              {currentTeamId ? (teamNameById.get(currentTeamId) ?? "—") : "—"}
+            </div>
           </div>
+          {clockView && <PickClockReadout view={clockView} />}
         </div>
         <Select
           label="Picking as"
@@ -390,6 +408,13 @@ export function SnakeDraftTab({ seasonId, teams }: SnakeDraftTabProps) {
           onChange={(value) => setPickingTeamId(value as Id<"seasonTeams"> | null)}
           allowDeselect={false}
         />
+        {pickClock?.live && (
+          <AutopickControls
+            seasonId={seasonId}
+            teams={orderedTeams}
+            pickingTeamId={effectivePickingTeamId}
+          />
+        )}
         <div className={glass.actionRow}>
           <button
             type="button"
@@ -399,6 +424,24 @@ export function SnakeDraftTab({ seasonId, teams }: SnakeDraftTabProps) {
           >
             Undo last pick
           </button>
+          {/* The commissioner's manual pause - for a break or a dispute.
+              Nothing to pause once time has run out. */}
+          {clockView && clockView.kind !== "expired" && (
+            <button
+              type="button"
+              className={glass.actionButton}
+              disabled={isPicking}
+              onClick={() =>
+                runAction(() =>
+                  clockView.kind === "paused"
+                    ? resumePickClock({ seasonId })
+                    : pausePickClock({ seasonId }),
+                )
+              }
+            >
+              {clockView.kind === "paused" ? "Resume clock" : "Pause clock"}
+            </button>
+          )}
         </div>
       </div>
 
@@ -457,7 +500,8 @@ export function SnakeDraftTab({ seasonId, teams }: SnakeDraftTabProps) {
                     label: "Draft",
                     color: "saddlebrown",
                     tinted: true,
-                    disabled: isPicking || !effectivePickingTeamId,
+                    disabled:
+                      isPicking || !effectivePickingTeamId || !isPickOpen(clockView),
                     onClick: () => handleDraft(row.fpid),
                   },
                 ]}

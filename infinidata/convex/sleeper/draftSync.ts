@@ -14,6 +14,7 @@ import { resolveDraftType } from "../draftType";
 import { resolveTeamPositionInRound } from "../infinidraft/draft/pickOrder";
 import { countForfeitedByRound, countRealSlotsThroughRound } from "../infinidraft/draft/pickSlots";
 import { syncDraftStatus } from "../infinidraft/draft/status";
+import { syncDraftClock } from "../infinidraft/draft/pickClock";
 import { upsertSyncStatus } from "../infinidraft/draft/draftSyncShared";
 import { expandRosterSlots } from "../lib/rosterSlots";
 import { invalidateDraftValues } from "../draftValues";
@@ -48,7 +49,8 @@ import {
 const FAST_INTERVAL_MS = 3_000;
 const SLOW_INTERVAL_MS = 60_000;
 // How far ahead of Sleeper's scheduled start_time to auto-start the in-app
-// draft, so the host doesn't have to remember to click "Start Draft".
+// draft, so it starts with the platform's draft rather than waiting for
+// the first synced pick.
 const AUTO_START_WINDOW_MS = 10 * 60 * 1000;
 // After this many consecutive failed polls, auto-disable rather than retry
 // forever silently - see recordSyncError.
@@ -132,6 +134,8 @@ export const enableSync = internalMutation({
       syncError: undefined,
       syncErrorCount: undefined,
     });
+    // A live-synced draft follows the platform's own clock, so stop ours.
+    await syncDraftClock(ctx, args.draftId);
     return generation;
   },
 });
@@ -218,6 +222,8 @@ export const disableLiveSync = mutation({
   handler: async (ctx, args) => {
     const { draft } = await requireDraftOwner(ctx, args.seasonId);
     await ctx.db.patch(draft._id, { sleeperSyncEnabled: false });
+    // Back to manual entry: our pick clock (if on) takes over.
+    await syncDraftClock(ctx, draft._id);
     return null;
   },
 });
@@ -571,6 +577,7 @@ export const recordSyncError = internalMutation({
     });
     if (disabled) {
       await ctx.db.patch(args.draftId, { sleeperSyncEnabled: false });
+      await syncDraftClock(ctx, args.draftId);
     }
     return {
       stopped: disabled,

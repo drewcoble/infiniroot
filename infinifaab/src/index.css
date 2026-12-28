@@ -8,3 +8,36 @@
     font-size: 16px !important;
   }
 }
+
+/* The glass rank chips run off the left edge on mobile (see
+   .rosterRow > .slotChip) - clip rather than letting the page scroll
+   sideways. `clip`, not `hidden`, so body doesn't become a scroll container
+   and position: sticky keeps working. */
+html,
+body {
+  overflow-x: clip;
+}
+
+/* Badges get the glass pills' rounded-rectangle shape (radius ~38% of
+   height) instead of Mantine's full pill. */
+.mantine-Badge-root {
+  border-radius: calc(var(--badge-height) * 0.38);
+}
+
+/* Same font variables as the other glass apps - the shared glass
+   stylesheet reads these. No Lumen dot-matrix: it's for live scoreboards
+   only, so the scoreboard and player-points fonts fall back to the plain
+   number font. */
+:root {
+  --app-font-body: "Barlow", sans-serif;
+  --app-font-heading: "Barlow", sans-serif;
+  --app-heading-weight: 600;
+  --font-badge: "Red Hat Mono", var(--app-font-body);
+  --font-badge-weight: 600;
+  --font-numeric: "Barlow", var(--mantine-font-family);
+  --font-numeric-weight: 600;
+  --font-scoreboard: var(--font-numeric);
+  --font-scoreboard-weight: var(--font-numeric-weight);
+  --font-player-points: var(--font-numeric);
+  --font-player-points-weight: var(--font-numeric-weight);
+}

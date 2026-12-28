@@ -1,5 +1,6 @@
 import { cronJobs } from 'convex/server'
 import { internal } from './_generated/api'
+import { SYNC_INTERVAL_MINUTES } from './infinileague/auction/platformSync'
 
 const crons = cronJobs()
 
@@ -36,8 +37,8 @@ crons.cron(
 
 // Tank01's weekly game schedule - re-enabled (was parked): infinifaab's
 // Sleeper bid-eligibility now directly gates on kickoff time (see
-// convex/infinileague/auction/eligibility.ts's rule 1 and convex/sleeper/
-// transactions.ts's drop-cycle exception check), making fresh nflGames data
+// convex/infinileague/auction/eligibility.ts and drops.ts's pin-to-weekly
+// check), making fresh nflGames data
 // a hard dependency rather than the abandoned drop-derived waiver-clear
 // computation this used to only feed. Every 6h (not once/day like the
 // depth-charts cron above) since staleness here now has real bidding
@@ -87,16 +88,36 @@ crons.interval(
   {},
 )
 
-// Sleeper's own equivalent of the refresh above - detects drop transactions
-// and opens a dedicated bid cycle for the dropped player (see convex/
-// sleeper/transactions.ts's detectSleeperDrops for the full mechanism, and
-// its own comment for why this is a separate cron entry rather than folded
-// into refreshAllSeasons above, which is Yahoo-only by design). Same 20-min
-// cadence, a no-op for every Yahoo-linked or disabled league.
+// Detects dropped players on every provider and puts each in a later day's
+// daily auction run (see convex/infinileague/auction/drops.ts). Same 20-min
+// cadence as the refresh above, a no-op for every disabled league.
 crons.interval(
-  'detect sleeper player drops',
+  'detect player drops',
   { minutes: 20 },
-  internal.sleeper.transactions.detectSleeperDropsAllSeasons,
+  internal.infinileague.auction.drops.detectDropsAllSeasons,
+  {},
+)
+
+// InfiniFaab's scheduled roster (and platform FAAB spent) sync for every
+// auction-enabled league, so closes and the board never depend on someone
+// opening InfiniLeague. Schedules one staggered sync per league - see
+// convex/infinileague/auction/platformSync.ts. Every close also syncs
+// right before it, on top of this. Every 30 minutes keeps a Yahoo league
+// to a few calls per run (one rosters call plus standings and settings).
+crons.interval(
+  'sync auction rosters',
+  { minutes: SYNC_INTERVAL_MINUTES },
+  internal.infinileague.auction.platformSync.scheduleAuctionSyncs,
+  {},
+)
+
+// Catches a dead commissioner Yahoo token between syncs: refreshes each
+// auction commissioner's token and, if Yahoo refuses, raises the reconnect
+// alert and emails the link (infinidraft/yahoo/alerts.ts).
+crons.interval(
+  'watch yahoo tokens',
+  { hours: 1 },
+  internal.infinidraft.yahoo.alerts.watchYahooTokens,
   {},
 )
 
@@ -109,6 +130,35 @@ crons.interval(
   'ensure auction cycles',
   { minutes: 15 },
   internal.infinileague.auction.cycles.ensureAuctionCycles,
+  {},
+)
+
+// Story 120: leagues that keep teams out of the playoffs from bidding
+// re-read their bracket (convex/infinileague/auction/calendar.ts). Only
+// those leagues are read, and Yahoo's bracket is cached for an hour.
+crons.interval(
+  'refresh auction playoff eliminations',
+  { hours: 2 },
+  internal.infinileague.auction.calendar.refreshPlayoffEliminations,
+  {},
+)
+
+// InfiniFaab's alerts are kept 60 days (convex/infinileague/auction/
+// alerts.ts's purgeOldAlerts deletes older ones a batch at a time).
+crons.daily(
+  'purge old InfiniFaab alerts',
+  { hourUTC: 9, minuteUTC: 15 },
+  internal.infinileague.auction.alerts.purgeOldAlerts,
+  {},
+)
+
+// Resend's delivery events are kept 90 days (convex/emailEvents.ts's
+// purgeOldEmailEvents deletes older ones 100 at a time). The do-not-send
+// list itself (emailSuppressions) is never purged.
+crons.daily(
+  'purge old email events',
+  { hourUTC: 9, minuteUTC: 30 },
+  internal.emailEvents.purgeOldEmailEvents,
   {},
 )
 

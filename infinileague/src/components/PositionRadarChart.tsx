@@ -56,10 +56,10 @@ export function PositionRadarChart({
       dataKey="category"
       series={[{ name: "rank", color: `${gradeColor(gradeScore)}.5`, opacity: 0.35 }]}
       withPolarRadiusAxis
-      polarGridProps={{ stroke: "rgba(255, 255, 255, 0.16)" }}
+      polarGridProps={{ stroke: "rgb(var(--glass-line-rgb) / calc(0.16 * var(--glass-line-k)))" }}
       polarAngleAxisProps={{
         tick: {
-          fill: "rgba(248, 250, 252, 0.8)",
+          fill: "rgb(var(--glass-fg-rgb) / 0.8)",
           fontSize: 12,
           fontWeight: 600,
           fontFamily: "var(--app-font-body)",
@@ -81,7 +81,7 @@ export function PositionRadarChart({
           return (
             <div className={classes.radarTooltip}>
               <div style={{ fontSize: 13, fontWeight: 700 }}>{point.category}</div>
-              <div style={{ fontSize: 12, color: "rgba(248, 250, 252, 0.7)" }}>
+              <div style={{ fontSize: 12, color: "rgb(var(--glass-fg-rgb) / 0.7)" }}>
                 {rankDescriptor(point.rank, totalTeams)} in the league
               </div>
             </div>

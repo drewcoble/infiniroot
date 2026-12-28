@@ -1,4 +1,4 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
+import { getCurrentUserId } from "./currentUser";
 import { QueryCtx, MutationCtx } from "../_generated/server";
 import { Doc, Id } from "../_generated/dataModel";
 
@@ -37,7 +37,7 @@ export async function requireSeasonOwner(
   ctx: QueryCtx | MutationCtx,
   seasonId: Id<"seasons">,
 ): Promise<{ season: Doc<"seasons">; league: Doc<"leagues"> }> {
-  const userId = await getAuthUserId(ctx);
+  const userId = await getCurrentUserId(ctx);
   if (!userId) {
     throw new Error("You must be signed in.");
   }
@@ -65,7 +65,7 @@ export async function requireLeagueOwner(
   ctx: QueryCtx | MutationCtx,
   seasonId: Id<"seasons">,
 ): Promise<{ season: Doc<"seasons">; league: Doc<"leagues"> }> {
-  const userId = await getAuthUserId(ctx);
+  const userId = await getCurrentUserId(ctx);
   if (!userId) {
     throw new Error("You must be signed in.");
   }
@@ -118,10 +118,10 @@ export async function requireDraftOwner(
   return { season, draft };
 }
 
-// Guards every mutation that edits league configuration locked once the
-// draft starts (scoring/roster slots, keeper rules, team count/league
-// salary cap, adding/removing teams) - see convex/infinidraft/draft/lifecycle.ts's
-// startDraft/reopenPreDraft for the only two mutations that flip startedAt.
+// Guards the few mutations that only make sense before the draft starts
+// (its start time). Most league settings
+// stay editable after the start (story 491, requireNoRealPick below) - see
+// convex/infinidraft/draft/lifecycle.ts for what starts a draft (story 490).
 export async function requireDraftNotStarted(
   ctx: QueryCtx | MutationCtx,
   seasonId: Id<"seasons">,
@@ -129,21 +129,56 @@ export async function requireDraftNotStarted(
   const result = await requireDraftOwner(ctx, seasonId);
   if (result.draft.startedAt !== undefined) {
     throw new Error(
-      "This draft has already started - reopen pre-draft to change league settings.",
+      "This draft has already started, so league settings are locked.",
     );
   }
   return result;
 }
 
-// Guards every mutation that only makes sense once the auction is live
-// (nominate, bid, resolve a pick).
+// Story 491 (warn, not lock): after the start most league settings can
+// still change - the app warns first - but draft type and team count stop
+// at the first real (non-keeper) pick, since every pick already made was
+// made for that draft type and team count. Before any real pick, even a
+// started draft (its set time passed) can still change both.
+export async function draftHasRealPick(
+  ctx: QueryCtx | MutationCtx,
+  draftId: Id<"drafts">,
+): Promise<boolean> {
+  const picks = await ctx.db
+    .query("draftPicks")
+    .withIndex("by_draft_sequence", (q) => q.eq("draftId", draftId))
+    .collect();
+  return picks.some((p) => p.isKeeper !== true);
+}
+
+export async function requireNoRealPick(
+  ctx: QueryCtx | MutationCtx,
+  seasonId: Id<"seasons">,
+  what: string,
+): Promise<{ season: Doc<"seasons">; draft: Doc<"drafts"> }> {
+  const result = await requireDraftOwner(ctx, seasonId);
+  if (
+    result.draft.startedAt !== undefined &&
+    (await draftHasRealPick(ctx, result.draft._id))
+  ) {
+    throw new Error(
+      `The first pick has been made, so ${what} can't change now.`,
+    );
+  }
+  return result;
+}
+
+// Guards every mutation that only makes sense once the draft is live
+// (bid, resolve or undo a nomination, the pick clock). The first
+// nomination or pick starts the draft instead - see lifecycle.ts's
+// requireDraftOwnerAndStart.
 export async function requireDraftStarted(
   ctx: QueryCtx | MutationCtx,
   seasonId: Id<"seasons">,
 ): Promise<{ season: Doc<"seasons">; draft: Doc<"drafts"> }> {
   const result = await requireDraftOwner(ctx, seasonId);
   if (result.draft.startedAt === undefined) {
-    throw new Error("Start the draft before nominating players.");
+    throw new Error("The draft hasn't started yet.");
   }
   return result;
 }
@@ -180,7 +215,7 @@ export async function requireSeasonParticipant(
   // every team's leadingTeamId was trivially a member of that full set.
   displayTeamIds: Id<"seasonTeams">[];
 }> {
-  const userId = await getAuthUserId(ctx);
+  const userId = await getCurrentUserId(ctx);
   if (!userId) {
     throw new Error("You must be signed in.");
   }
@@ -235,15 +270,22 @@ export async function requireTeamAccess(
   ctx: QueryCtx | MutationCtx,
   seasonId: Id<"seasons">,
   teamId: Id<"seasonTeams">,
-): Promise<{ season: Doc<"seasons">; league: Doc<"leagues"> }> {
-  const { season, league, teamIds } = await requireSeasonParticipant(
+): Promise<{
+  season: Doc<"seasons">;
+  league: Doc<"leagues">;
+  // The caller manages this team themselves (displayTeamIds), rather than
+  // acting for it as the commissioner - only they may see its secrets, like
+  // its drop lists.
+  ownTeam: boolean;
+}> {
+  const { season, league, teamIds, displayTeamIds } = await requireSeasonParticipant(
     ctx,
     seasonId,
   );
   if (!teamIds.includes(teamId)) {
     throw new Error("Not authorized to act for this team.");
   }
-  return { season, league };
+  return { season, league, ownTeam: displayTeamIds.includes(teamId) };
 }
 
 // infiniyoffs' access boundary - read-only, league-wide. The commissioner
@@ -266,7 +308,7 @@ export async function requireSeasonViewer(
   // In only because the league is public.
   watching: boolean;
 }> {
-  const userId = await getAuthUserId(ctx);
+  const userId = await getCurrentUserId(ctx);
   if (!userId) {
     throw new Error("You must be signed in.");
   }

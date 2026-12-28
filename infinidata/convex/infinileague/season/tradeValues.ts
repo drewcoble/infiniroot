@@ -3,6 +3,7 @@ import { action, ActionCtx, internalMutation, internalQuery } from "../../_gener
 import { api, internal } from "../../_generated/api";
 import { Id } from "../../_generated/dataModel";
 import { sleeperPlayerIdToFpid } from "../../sleeper/league";
+import { fantasyCalcKey, fantasyCalcUrl, type FantasyCalcSettings } from "../../lib/dynastyValues";
 
 export interface TradeValueRow {
   fpid: number;
@@ -130,11 +131,13 @@ export const saveCachedValues = internalMutation({
 // fresh, otherwise fetched and cached. A failed fetch falls back to a stale
 // cache when there is one, and to no market values at all (projection-only)
 // when there isn't, rather than breaking the Trade tab.
-async function marketValues(
+// Also the dynasty draft values' fetch (story 477, dynasty: true, kept
+// under its own key).
+export async function marketValues(
   ctx: ActionCtx,
-  settings: { teams: number; qbs: number; ppr: number },
+  settings: FantasyCalcSettings,
 ): Promise<Map<number, number> | null> {
-  const key = `${settings.teams}:${settings.qbs}:${settings.ppr}`;
+  const key = fantasyCalcKey(settings);
   const cached = await ctx.runQuery(internal.infinileague.season.tradeValues.getCachedValues, {
     key,
   });
@@ -143,10 +146,7 @@ async function marketValues(
   if (cached && Date.now() - cached.fetchedAt < CACHE_MS) return toMap(cached.values);
 
   try {
-    const url =
-      `https://api.fantasycalc.com/values/current?isDynasty=false` +
-      `&numQbs=${settings.qbs}&numTeams=${settings.teams}&ppr=${settings.ppr}`;
-    const response = await fetch(url);
+    const response = await fetch(fantasyCalcUrl(settings));
     if (!response.ok) throw new Error(`FantasyCalc responded ${response.status}`);
     const rows = (await response.json()) as FantasyCalcRow[];
     const values = rows.flatMap((row) => {
@@ -191,6 +191,7 @@ export async function loadTradeValues(
     teams: teams.length,
     qbs: season.rosterSlots.SUPERFLEX > 0 ? 2 : 1,
     ppr: season.scoring === "PPR" ? 1 : season.scoring === "HALF" ? 0.5 : 0,
+    dynasty: false,
   });
 
   const rosterSpots =

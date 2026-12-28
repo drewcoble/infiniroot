@@ -1,25 +1,60 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { useState } from "react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import type { GenericId as Id } from "convex/values";
-import { Badge, Card, Center, Group, Loader, Stack, Text } from "@mantine/core";
+import { Anchor, Center, Loader, Stack, Text } from "@mantine/core";
+import glass from "@shared/glass/GlassMatchupCard.module.css";
+import { pillStyle, rankPillStyle } from "@shared/glass/pills";
 import { useAuctionDashboard } from "@shared-core/useAuctionDashboard";
+import { useMyParticipation } from "@shared-core/useMyParticipation";
+import { FaabLedgerCard } from "../../../components/FaabLedgerCard";
+import { PlatformSyncNotice } from "../../../components/PlatformSyncNotice";
+import { AuctionJobsNotice } from "../../../components/AuctionJobsNotice";
+import { HowInfiniFaabWorksModal, WelcomeCard } from "../../../components/HowInfiniFaabWorks";
+import { LeagueFaabTable } from "../../../components/desktop/LeagueFaabTable";
+import { useIsDesktop } from "../../../lib/desktop";
+
+// ?welcome=1 is set by the invite page (routes/join/$token.tsx) on a
+// manager's first join, so the Dashboard opens with the how-it-works card.
+interface DashboardSearch {
+  welcome?: boolean;
+}
 
 export const Route = createFileRoute("/league/$leagueId/")({
   component: DashboardTab,
+  validateSearch: (search: Record<string, unknown>): DashboardSearch =>
+    search.welcome === true || search.welcome === 1 || search.welcome === "1"
+      ? { welcome: true }
+      : {},
 });
 
-// Card layout matches the rest of the app's list style (PlayerCard/
-// TeamCard's "left label, flexible middle, stat stack right" shape),
-// simplified to just the three fields asked for. Data fetching lives in
-// shared-core's useAuctionDashboard, not here - see MOBILE_SPLIT_PLAN.md /
-// INFINIFAAB_MOBILE_PLAN.md for why (shared between the web and future
-// native FAAB apps).
+// FAAB standings as glass team rows: rank chip, team name | FAAB left, and
+// a Winning pill when the team leads any open auctions - then your team's
+// FAAB ledger (any team's, for the commissioner). The commissioner sees a
+// notice on top while rosters can't sync from the platform. Data fetching lives
+// in shared-core's useAuctionDashboard, not here - see MOBILE_SPLIT_PLAN.md
+// / INFINIFAAB_MOBILE_PLAN.md for why.
 function DashboardTab() {
   const { leagueId } = Route.useParams();
   const seasonId = leagueId as Id<"seasons">;
 
-  const rows = useAuctionDashboard(seasonId);
+  const { welcome } = Route.useSearch();
+  const navigate = useNavigate();
+  const [howOpen, setHowOpen] = useState(false);
 
-  if (rows === undefined) {
+  const rows = useAuctionDashboard(seasonId);
+  const participation = useMyParticipation(seasonId);
+  // Story 104: a desktop-width window gets one table of every team's FAAB.
+  const isDesktop = useIsDesktop();
+
+  const dismissWelcome = () =>
+    void navigate({
+      to: "/league/$leagueId",
+      params: { leagueId },
+      search: {},
+      replace: true,
+    });
+
+  if (rows === undefined || participation === undefined) {
     return (
       <Center py="xl">
         <Loader />
@@ -36,27 +71,62 @@ function DashboardTab() {
   }
 
   return (
-    <Stack gap={8}>
-      {rows.map((row, index) => (
-        <Card key={row.teamId} padding="xs" radius="md">
-          <Group wrap="nowrap" gap="sm">
-            <Text size="sm" fw={700} c="dimmed" w={28} ta="right">
-              {index + 1}
-            </Text>
-            <Text size="sm" fw={500} style={{ flex: 1 }} truncate>
-              {row.teamName}
-            </Text>
-            {row.activeWinningBids > 0 && (
-              <Badge size="sm" variant="light" color="green">
-                Winning {row.activeWinningBids}
-              </Badge>
-            )}
-            <Text size="sm" fw={700} w={70} ta="right">
-              ${row.faabRemaining}
-            </Text>
-          </Group>
-        </Card>
-      ))}
+    <Stack gap="lg">
+      {welcome && <WelcomeCard seasonId={seasonId} onDismiss={dismissWelcome} />}
+      {participation.isCommissioner && <PlatformSyncNotice seasonId={seasonId} />}
+      {participation.isCommissioner && <AuctionJobsNotice seasonId={seasonId} />}
+      {isDesktop ? (
+        <LeagueFaabTable seasonId={seasonId} rows={rows} />
+      ) : (
+        <Stack gap={8}>
+          {rows.map((row, index) => (
+            <div key={row.teamId} className={glass.rosterRow}>
+              <span
+                className={`${glass.pill} ${glass.slotChip} ${glass.rankChip}`}
+                style={rankPillStyle(false)}
+                aria-hidden
+              >
+                {index + 1}
+              </span>
+              <div className={`${glass.card} ${glass.wide} ${glass.playerRow}`}>
+                <div className={`${glass.wideName} ${glass.teamCardName}`}>
+                  <span className={glass.name}>{row.teamName}</span>
+                </div>
+                <div className={`${glass.widePoints} ${glass.points}`}>${row.faabRemaining}</div>
+                <div className={glass.wideDetail}>
+                  {row.activeWinningBids > 0 ? (
+                    <span className={glass.pill} style={pillStyle("green")}>
+                      Winning {row.activeWinningBids}
+                    </span>
+                  ) : (
+                    <span className={glass.teamCardSecondary}>No winning bids</span>
+                  )}
+                </div>
+                <div className={glass.wideProj}>FAAB left</div>
+              </div>
+            </div>
+          ))}
+        </Stack>
+      )}
+      <FaabLedgerCard
+        seasonId={seasonId}
+        isCommissioner={participation.isCommissioner}
+        teams={participation.teams}
+      />
+      <Anchor
+        component="button"
+        type="button"
+        size="sm"
+        onClick={() => setHowOpen(true)}
+        style={{ alignSelf: "center" }}
+      >
+        How InfiniFaab works
+      </Anchor>
+      <HowInfiniFaabWorksModal
+        seasonId={seasonId}
+        opened={howOpen}
+        onClose={() => setHowOpen(false)}
+      />
     </Stack>
   );
 }

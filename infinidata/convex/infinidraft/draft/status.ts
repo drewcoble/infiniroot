@@ -4,6 +4,7 @@ import { internal } from "../../_generated/api";
 import { isDraftComplete } from "../../lib/rosterSlots";
 import { scoringConfigFromSeason } from "../../scoring";
 import { countForfeitedByRound } from "./pickSlots";
+import { syncDraftClock } from "./pickClock";
 
 // Mirrors src/constants/general.ts's WEEK - no shared module across the
 // convex/ bundler boundary (same duplication convention as
@@ -14,7 +15,8 @@ const REPORT_CARD_WEEK = "0";
 // Keeps drafts.status in sync with startedAt + actual pick count - called at
 // the end of every mutation that changes draftPicks row count (resolvePick,
 // addKeeper, removePick, removeKeeper, undoLastPick in convex/infinidraft/draft/
-// picks.ts) as well as convex/infinidraft/draft/lifecycle.ts's startDraft/reopenPreDraft.
+// picks.ts) as well as convex/infinidraft/draft/lifecycle.ts's start and
+// revert helpers.
 // Driving this off every pick write rather than just resolvePick makes it
 // self-healing: a commissioner correction via the League tab that drops a
 // team below a full roster automatically reverts status from "complete"
@@ -56,7 +58,8 @@ export async function syncDraftStatus(
       picks.length,
       forfeitedSlotsCount,
     );
-    newStatus = complete ? "complete" : "in_progress";
+    // Ended early by the commissioner (story 492): complete with empty spots.
+    newStatus = complete || draft.endedAt !== undefined ? "complete" : "in_progress";
   }
 
   if (draft.status !== newStatus) {
@@ -64,9 +67,7 @@ export async function syncDraftStatus(
 
     // Only fire on the actual transition into "complete" (not every
     // idempotent re-check), and only for real drafts - mock drafts are
-    // practice/testing and shouldn't burn a Gemini call. generateReportSummary
-    // itself re-derives Pro access and no-ops if the league owner isn't Pro,
-    // so this doesn't need to check that here.
+    // practice/testing and shouldn't burn a Gemini call.
     if (newStatus === "complete" && draft.kind === "real") {
       // Freezes the Report Card's numbers before anything else touches
       // them (see draftReportCardSnapshots' schema comment) - scheduled
@@ -93,4 +94,9 @@ export async function syncDraftStatus(
       );
     }
   }
+
+  // Every pick write ends here, so this is also where the snake/linear pick
+  // clock (story 458) notices the on-the-clock slot moved - a pick, undo,
+  // removal or start/reopen. A no-op read when the slot didn't change.
+  await syncDraftClock(ctx, draftId);
 }

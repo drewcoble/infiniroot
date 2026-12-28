@@ -92,13 +92,15 @@ export function MobileStatsRow({
             fontSize: 12,
           }}
         >
-          <span style={{ color: "rgba(248, 250, 252, 0.6)" }}>{stat.label}</span>
+          <span style={{ color: "rgb(var(--glass-fg-rgb) / 0.6)" }}>{stat.label}</span>
           <span
             className="num"
             style={{
               fontSize: 14,
               color:
-                stat.color === "inherit" ? "#f8fafc" : `var(--mantine-color-${stat.color}-4)`,
+                stat.color === "inherit"
+                  ? "var(--glass-fg)"
+                  : `light-dark(var(--mantine-color-${stat.color}-8), var(--mantine-color-${stat.color}-4))`,
             }}
           >
             {stat.value}

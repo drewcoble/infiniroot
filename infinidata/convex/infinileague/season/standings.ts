@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import { query, type QueryCtx } from "../../_generated/server";
 import { Doc, Id } from "../../_generated/dataModel";
 import { requireSeasonOwner } from "../../lib/access";
+import { leagueRemainingFaab, readInfiniFaabMode } from "../../lib/faabLedger";
 
 export interface StandingsRow {
   teamId: Id<"seasonTeams">;
@@ -16,10 +17,12 @@ export interface StandingsRow {
   ties: number;
   pointsFor: number;
   pointsAgainst: number;
-  // Exactly one of these is set, chosen by the season's waiverType (see
+  // At most one of these is set, chosen by the season's waiverType (see
   // schema.ts's seasons.waiverType comment) - explicit named fields rather
   // than one ambiguous "value" so a caller never has to guess which one a
-  // number means.
+  // number means. A league that uses InfiniFaab always gets faabRemaining,
+  // from InfiniFaab's ledger (the Dashboard's number), whatever the
+  // platform's own waiver type: InfiniFaab runs its waivers by FAAB.
   faabRemaining?: number;
   waiverPosition?: number;
 }
@@ -70,6 +73,12 @@ export async function standingsFor(
 
   const sorted = [...teams].sort(compareStandings);
 
+  // One settings read, plus one ledger read for the whole league when it
+  // uses InfiniFaab - never one per team.
+  const faabMode = await readInfiniFaabMode(ctx, season._id);
+  const ledgerRemaining =
+    faabMode !== null ? await leagueRemainingFaab(ctx, season, teams, faabMode) : null;
+
   return sorted.map((team, index) => ({
     teamId: team._id,
     name: team.name,
@@ -81,14 +90,20 @@ export async function standingsFor(
     ties: team.ties ?? 0,
     pointsFor: team.pointsFor ?? 0,
     pointsAgainst: team.pointsAgainst ?? 0,
-    ...(season.waiverType === "faab"
-      ? {
-          faabRemaining:
-            (team.faabBudgetOverride ?? season.faabBudget ?? 0) -
-            (team.faabSpent ?? 0),
-        }
-      : team.waiverPosition !== undefined
-        ? { waiverPosition: team.waiverPosition }
-        : {}),
+    ...waiverField(season, team, ledgerRemaining),
   }));
+}
+
+function waiverField(
+  season: Doc<"seasons">,
+  team: Doc<"seasonTeams">,
+  ledgerRemaining: Map<Id<"seasonTeams">, number> | null,
+): Pick<StandingsRow, "faabRemaining" | "waiverPosition"> {
+  if (ledgerRemaining) return { faabRemaining: ledgerRemaining.get(team._id) ?? 0 };
+  if (season.waiverType === "faab") {
+    return {
+      faabRemaining: (team.faabBudgetOverride ?? season.faabBudget ?? 0) - (team.faabSpent ?? 0),
+    };
+  }
+  return team.waiverPosition !== undefined ? { waiverPosition: team.waiverPosition } : {};
 }

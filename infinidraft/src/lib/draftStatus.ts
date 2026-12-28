@@ -12,5 +12,6 @@ export const DRAFT_STATUS_META: Record<
 > = {
   pre_draft: { label: "Pre-Draft", color: "gray", pillColor: "gray" },
   in_progress: { label: "Drafting", color: "saddlebrown.8", pillColor: "saddlebrown" },
-  complete: { label: "Post-Draft", color: "green.8", pillColor: "green" },
+  // No post-draft phase (story 493): a finished draft just reads as done.
+  complete: { label: "Finished", color: "green.8", pillColor: "green" },
 };

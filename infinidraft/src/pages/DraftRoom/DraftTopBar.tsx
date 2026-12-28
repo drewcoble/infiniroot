@@ -6,6 +6,7 @@ import type { Id } from "@infinidata/dataModel";
 import { PlayerDetailModal } from "../../components/PlayerDetailModal";
 import { WEEK } from "../../constants/general";
 import { usePlanSlots } from "../../hooks/usePlanSlots";
+import { useDraftRoomPlayers } from "../../hooks/useDraftRoomPlayers";
 import { useTeamBudget } from "../../hooks/useTeamBudget";
 import {
   computeConsistencyThresholds,
@@ -66,10 +67,18 @@ export function DraftTopBar({ seasonId, selfTeamId }: DraftTopBarProps) {
     nominationConfig?.nominationOrder ? { seasonId } : "skip",
   );
   const planSlots = usePlanSlots(seasonId, selfTeamId);
-  const allProjections = useQuery(api.projections.getAllProjections, {
-    week: WEEK,
-  });
-  const allRankings = useQuery(api.rankings.getAllRankings, { week: WEEK });
+  // Picks and the active nomination are passed so either still has a name
+  // when they're outside the draft-relevant set (a deep pick, a nomination
+  // synced from the platform).
+  const neededPlayers = useMemo(
+    () => [...(picks ?? []), ...(activeNomination ? [activeNomination] : [])],
+    [picks, activeNomination],
+  );
+  const {
+    players: allProjections,
+    playerByFpid: nameByFpid,
+    adpByFpid,
+  } = useDraftRoomPlayers(WEEK, neededPlayers);
   const standardValues = useQuery(api.standardValues.getStandardValues, {
     season: thisSeason,
   });
@@ -84,7 +93,6 @@ export function DraftTopBar({ seasonId, selfTeamId }: DraftTopBarProps) {
       : "skip",
   );
   const draftValues = draftValuesResult?.values;
-  const usingGenericValues = draftValuesResult?.isGeneric ?? false;
 
   // Target/avoid tag, value-gap (breakout/undervalued/overvalued/falloff),
   // and consistency (Reliable/Boom-Bust/Low Output) badges - same bulk-
@@ -133,14 +141,6 @@ export function DraftTopBar({ seasonId, selfTeamId }: DraftTopBarProps) {
     ? (currentNominator?.currentTeamId ?? undefined)
     : selfTeamId;
 
-  const nameByFpid = useMemo(() => {
-    const map = new Map<number, { name: string; team: string | null }>();
-    for (const row of allProjections ?? []) {
-      map.set(row.fpid, row);
-    }
-    return map;
-  }, [allProjections]);
-
   const draftValueByFpid = useMemo(() => {
     const map = new Map<number, { dollarValue: number }>();
     for (const value of draftValues ?? []) {
@@ -159,20 +159,16 @@ export function DraftTopBar({ seasonId, selfTeamId }: DraftTopBarProps) {
     [standardValues, settings],
   );
 
-  const adpByFpid = useMemo(() => {
-    const map = new Map<
-      number,
-      { adpStd: number; adpHalf: number; adpPpr: number }
-    >();
-    for (const ranking of allRankings ?? []) {
-      map.set(ranking.fpid, ranking);
-    }
-    return map;
-  }, [allRankings]);
-
+  // A dynasty league's carried-over players (story 477) can't be drafted
+  // either, so search skips them like a drafted player.
+  const carriedFpids = useQuery(
+    api.infinidraft.draft.carried.listCarriedFpids,
+    settings?.leagueType === "dynasty" ? { seasonId } : "skip",
+  );
   const draftedFpids = useMemo(
-    () => new Set((picks ?? []).map((pick) => pick.fpid)),
-    [picks],
+    () =>
+      new Set([...(picks ?? []).map((pick) => pick.fpid), ...(carriedFpids ?? [])]),
+    [picks, carriedFpids],
   );
 
   // Nominating-team pickers (the desktop turn Select, the mobile team chip
@@ -480,7 +476,6 @@ export function DraftTopBar({ seasonId, selfTeamId }: DraftTopBarProps) {
               setSearch("");
             }}
             onAddCustomPlayer={onAddCustomPlayer}
-            usingGenericValues={usingGenericValues}
             actionError={actionError}
             onSelectPlayer={setSelectedFpid}
           />
@@ -519,6 +514,7 @@ export function DraftTopBar({ seasonId, selfTeamId }: DraftTopBarProps) {
         }
         teams={orderedTeams}
         selfTeamId={selfTeamId}
+        selfHasOpenSpot={stats.openSlots > 0}
         activeNomination={activeNomination ?? undefined}
         nominatedPlayer={nominatedPlayer}
         nominatedValue={nominatedValue}
@@ -567,7 +563,6 @@ export function DraftTopBar({ seasonId, selfTeamId }: DraftTopBarProps) {
           setSearch("");
         }}
         onAddCustomPlayer={onAddCustomPlayer}
-        usingGenericValues={usingGenericValues}
         onSelectPlayer={setSelectedFpid}
       />
 

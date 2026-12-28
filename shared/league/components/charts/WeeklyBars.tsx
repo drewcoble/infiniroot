@@ -35,7 +35,7 @@ function markPaint(series: ChartSeries | undefined): {
   if (!series?.glass) return { fill: color };
   return {
     fill: `color-mix(in srgb, ${color} 38%, ${SURFACE})`,
-    stroke: `color-mix(in srgb, ${color} 50%, rgba(255, 255, 255, 0.15))`,
+    stroke: `color-mix(in srgb, ${color} 50%, rgb(var(--glass-line-rgb) / calc(0.15 * var(--glass-line-k))))`,
     strokeWidth: 1,
   };
 }

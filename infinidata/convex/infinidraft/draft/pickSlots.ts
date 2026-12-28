@@ -6,14 +6,12 @@ import {
   type QueryCtx,
 } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
-import {
-  requireDraftNotStarted,
-  requireDraftOwner,
-  requireRealDraft,
-} from "../../lib/access";
+import { requireDraftOwner, requireRealDraft } from "../../lib/access";
 import { resolveTeamPositionInRound } from "./pickOrder";
 import { resolveDraftType } from "../../draftType";
 import { expandRosterSlots } from "../../lib/rosterSlots";
+import { assertKeepersFitPicks, reconcileKeeperSlots } from "./draftOrder";
+import { syncDraftStatus } from "./status";
 
 // Traded/forfeited draft-slot ownership (SNAKE_DRAFT.md §9) - see
 // schema.ts's draftPickSlots comment for the full data-model reasoning.
@@ -39,11 +37,81 @@ import { expandRosterSlots } from "../../lib/rosterSlots";
 
 // Every touched slot for a draft, keyed by round - a league with zero
 // trades/forfeits/round-keepers never has rows here at all.
-async function listTouchedSlots(ctx: QueryCtx, draftId: Id<"drafts">) {
+export async function listTouchedSlots(ctx: QueryCtx, draftId: Id<"drafts">) {
   return await ctx.db
     .query("draftPickSlots")
     .withIndex("by_draft_round", (q) => q.eq("draftId", draftId))
     .collect();
+}
+
+// Who owns each touched slot, keyed "round:originalTeamId" - null for a
+// forfeited slot. A slot with no entry still belongs to its original team.
+export async function loadSlotOverrides(
+  ctx: QueryCtx,
+  draftId: Id<"drafts">,
+): Promise<Map<string, Id<"seasonTeams"> | null>> {
+  const rows = await listTouchedSlots(ctx, draftId);
+  return new Map(
+    rows.map((row) => [`${row.round}:${row.originalTeamId}`, row.currentTeamId]),
+  );
+}
+
+// The team that picks in (round, pickInRound), after trades - null when
+// the slot is forfeited or the position is out of range. The same
+// resolution getSnakeBoardPublic uses for its cells.
+export function slotOwner(
+  draftOrder: readonly Id<"seasonTeams">[],
+  mode: "linear" | "snake",
+  reversalRounds: readonly number[],
+  overrides: ReadonlyMap<string, Id<"seasonTeams"> | null>,
+  round: number,
+  pickInRound: number,
+): Id<"seasonTeams"> | null {
+  const originalTeamId = draftOrder.find(
+    (teamId) =>
+      resolveTeamPositionInRound(draftOrder, mode, reversalRounds, round, teamId) ===
+      pickInRound,
+  );
+  if (!originalTeamId) return null;
+  const key = `${round}:${originalTeamId}`;
+  return overrides.has(key) ? overrides.get(key)! : originalTeamId;
+}
+
+// The positions a team picks at in `round` after trades and forfeits, in
+// pick order - more than one when it traded for another team's pick there,
+// none when it traded or forfeited its own.
+export function teamPositionsInRound(
+  draftOrder: readonly Id<"seasonTeams">[],
+  mode: "linear" | "snake",
+  reversalRounds: readonly number[],
+  overrides: ReadonlyMap<string, Id<"seasonTeams"> | null>,
+  round: number,
+  teamId: Id<"seasonTeams">,
+): number[] {
+  const positions: number[] = [];
+  for (let position = 1; position <= draftOrder.length; position++) {
+    if (slotOwner(draftOrder, mode, reversalRounds, overrides, round, position) === teamId) {
+      positions.push(position);
+    }
+  }
+  return positions;
+}
+
+// The same count without a draft order (story 473 keepers set before it):
+// the team's own pick unless traded or forfeited, plus any picks in that
+// round traded to it from other teams.
+export function teamPickCountInRound(
+  overrides: ReadonlyMap<string, Id<"seasonTeams"> | null>,
+  round: number,
+  teamId: Id<"seasonTeams">,
+): number {
+  const ownKey = `${round}:${teamId}`;
+  let count = !overrides.has(ownKey) || overrides.get(ownKey) === teamId ? 1 : 0;
+  for (const [key, owner] of overrides) {
+    if (owner !== teamId || key === ownKey) continue;
+    if (key.startsWith(`${round}:`)) count += 1;
+  }
+  return count;
 }
 
 // How many of this round's teamCount slots are forfeited - the only thing
@@ -137,47 +205,6 @@ export function findNextOpenSlot(
     round += 1;
   }
   throw new Error("Could not find an open draft slot.");
-}
-
-// A team's own slot in `baseRound` may already be spoken for by another
-// keeper/pick (two keepers can independently compute to the same round -
-// SNAKE_DRAFT.md §8's round-conflict setting) - walks from baseRound in
-// `direction` until it finds this specific team's first open round,
-// checking baseRound itself first so the common (non-colliding) case
-// returns it unchanged. Assumes teamId is already known to be part of
-// draftOrder (callers should check that separately for a clearer error
-// message - every round would otherwise "fail" identically, indistinguishable
-// from a genuine no-open-round result). Returns both the resolved round and
-// that round's position, since callers need the position anyway and this
-// already computed it. null if it walks off either end (below round 1, or
-// past maxRound) without finding one - the caller should fall back to
-// manual entry in that case, same as any other "couldn't resolve" signal
-// elsewhere in this file.
-export function resolveRoundConflict(
-  baseRound: number,
-  direction: "earlier" | "later",
-  maxRound: number,
-  teamId: Id<"seasonTeams">,
-  draftOrder: readonly Id<"seasonTeams">[],
-  mode: "linear" | "snake",
-  reversalRounds: readonly number[],
-  filled: ReadonlySet<string>,
-  forfeited: ReadonlySet<string>,
-): { round: number; position: number } | null {
-  const step = direction === "earlier" ? -1 : 1;
-  for (let round = baseRound; round >= 1 && round <= maxRound; round += step) {
-    const position = resolveTeamPositionInRound(
-      draftOrder,
-      mode,
-      reversalRounds,
-      round,
-      teamId,
-    );
-    if (position === null) continue;
-    const key = slotKey(round, position);
-    if (!filled.has(key) && !forfeited.has(key)) return { round, position };
-  }
-  return null;
 }
 
 // Total real (non-forfeited) slots across every round up to and including
@@ -311,6 +338,11 @@ export const getSnakeBoardPublic = query({
     }
 
     let onClockTeamId: Id<"seasonTeams"> | null = null;
+    // The team holding the next open slot whether or not the draft has
+    // started - before the start, the team that's up first (story 490: the
+    // first real pick starts the draft, so the draft room needs to know
+    // who makes it). onClockTeamId stays null until the start.
+    let upNextTeamId: Id<"seasonTeams"> | null = null;
 
     const rounds = Array.from({ length: totalRounds }, (_, i) => i + 1).map(
       (round) => {
@@ -348,18 +380,19 @@ export const getSnakeBoardPublic = query({
             override.currentTeamId !== null &&
             override.currentTeamId !== originalTeamId;
           const pick = pickByPositionKey.get(slotKey(round, position));
-          const isOnClock =
+          const isNextSlot =
             !isForfeited &&
             !pick &&
             onClock !== null &&
             onClock.round === round &&
-            onClock.position === position &&
-            // No team is "on the clock" until the host actually starts the
-            // draft (or a live draft integration flips it) - onClock itself
-            // stays meaningful pre-draft (see the comment above), but the
-            // TEAM assignment shouldn't display until then, and reverting to
-            // pre-draft (reopenPreDraft) should immediately clear it too.
-            draft.startedAt !== undefined;
+            onClock.position === position;
+          if (isNextSlot) upNextTeamId = currentTeamId;
+          // No team is "on the clock" until the draft starts (its set time,
+          // its first real pick, or a live draft integration) - onClock
+          // itself stays meaningful pre-draft (see the comment above), and
+          // upNextTeamId carries the team, but the on-the-clock glow waits
+          // for the start, and clears if the start is taken back.
+          const isOnClock = isNextSlot && draft.startedAt !== undefined;
           if (isOnClock) onClockTeamId = currentTeamId;
 
           return {
@@ -382,6 +415,7 @@ export const getSnakeBoardPublic = query({
                   fpid: pick.fpid,
                   position: pick.position,
                   isKeeper: pick.isKeeper ?? false,
+                  isAutopick: pick.isAutopick ?? false,
                   teamId: pick.teamId,
                 }
               : null,
@@ -410,6 +444,7 @@ export const getSnakeBoardPublic = query({
       rounds,
       onClockRound: onClock?.round ?? null,
       onClockTeamId,
+      upNextTeamId,
       onClockTeamName: onClockTeamId
         ? (teamById.get(onClockTeamId)?.name ?? "")
         : null,
@@ -420,10 +455,33 @@ export const getSnakeBoardPublic = query({
   },
 });
 
+// Story 491: pick trades and forfeits stay editable after the start, but
+// only for rounds no real pick has reached yet - changing a slot in a round
+// that's under way or done would retroactively change who "should" have
+// picked already-recorded picks.
+async function requireSlotEditable(
+  ctx: MutationCtx,
+  seasonId: Id<"seasons">,
+  round: number,
+): Promise<{ season: Doc<"seasons">; draft: Doc<"drafts"> }> {
+  const result = await requireDraftOwner(ctx, seasonId);
+  if (result.draft.startedAt === undefined) return result;
+  const picks = await ctx.db
+    .query("draftPicks")
+    .withIndex("by_draft_sequence", (q) => q.eq("draftId", result.draft._id))
+    .collect();
+  const latestRound = picks
+    .filter((p) => p.isKeeper !== true)
+    .reduce((max, p) => Math.max(max, p.round ?? 0), 0);
+  if (round <= latestRound) {
+    throw new Error(
+      `The draft has reached round ${latestRound}, so only picks in later rounds can be traded or forfeited now.`,
+    );
+  }
+  return result;
+}
+
 // Reassigns one team's slot in `round` to a different team (a trade).
-// Locked to pre-draft, same as setDraftOrder - reassigning a slot after
-// picks have started would retroactively change who "should" have picked
-// already-recorded rounds.
 export const tradePickSlot = mutation({
   args: {
     seasonId: v.id("seasons"),
@@ -433,7 +491,7 @@ export const tradePickSlot = mutation({
     note: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { draft } = await requireDraftNotStarted(ctx, args.seasonId);
+    const { season, draft } = await requireSlotEditable(ctx, args.seasonId, args.round);
     if (!draft.draftOrder?.includes(args.originalTeamId)) {
       throw new Error("That team isn't part of this draft's order.");
     }
@@ -444,6 +502,14 @@ export const tradePickSlot = mutation({
       currentTeamId: args.newTeamId,
       ...(args.note !== undefined ? { note: args.note } : {}),
     });
+    // Keepers sit on their team's picks: follow the pick that moved.
+    await assertKeepersFitPicks(ctx, season, draft, args.round);
+    if (draft.draftOrder?.length) {
+      await reconcileKeeperSlots(ctx, season, draft, draft.draftOrder, draft.reversalRounds ?? []);
+    }
+    // A forfeit changes how many picks finish the draft, and a trade can
+    // change who's up (both only in rounds still ahead, after the start).
+    if (draft.startedAt !== undefined) await syncDraftStatus(ctx, draft._id);
     return null;
   },
 });
@@ -457,7 +523,7 @@ export const forfeitPickSlot = mutation({
     note: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { draft } = await requireDraftNotStarted(ctx, args.seasonId);
+    const { season, draft } = await requireSlotEditable(ctx, args.seasonId, args.round);
     if (!draft.draftOrder?.includes(args.originalTeamId)) {
       throw new Error("That team isn't part of this draft's order.");
     }
@@ -465,6 +531,14 @@ export const forfeitPickSlot = mutation({
       currentTeamId: null,
       ...(args.note !== undefined ? { note: args.note } : {}),
     });
+    // Keepers sit on their team's picks: follow the pick that moved.
+    await assertKeepersFitPicks(ctx, season, draft, args.round);
+    if (draft.draftOrder?.length) {
+      await reconcileKeeperSlots(ctx, season, draft, draft.draftOrder, draft.reversalRounds ?? []);
+    }
+    // A forfeit changes how many picks finish the draft, and a trade can
+    // change who's up (both only in rounds still ahead, after the start).
+    if (draft.startedAt !== undefined) await syncDraftStatus(ctx, draft._id);
     return null;
   },
 });
@@ -479,7 +553,7 @@ export const restorePickSlot = mutation({
     originalTeamId: v.id("seasonTeams"),
   },
   handler: async (ctx, args) => {
-    const { draft } = await requireDraftNotStarted(ctx, args.seasonId);
+    const { season, draft } = await requireSlotEditable(ctx, args.seasonId, args.round);
     const existing = await ctx.db
       .query("draftPickSlots")
       .withIndex("by_draft_round", (q) =>
@@ -490,6 +564,14 @@ export const restorePickSlot = mutation({
     if (existing) {
       await ctx.db.delete(existing._id);
     }
+    // Keepers sit on their team's picks: follow the pick that moved.
+    await assertKeepersFitPicks(ctx, season, draft, args.round);
+    if (draft.draftOrder?.length) {
+      await reconcileKeeperSlots(ctx, season, draft, draft.draftOrder, draft.reversalRounds ?? []);
+    }
+    // A forfeit changes how many picks finish the draft, and a trade can
+    // change who's up (both only in rounds still ahead, after the start).
+    if (draft.startedAt !== undefined) await syncDraftStatus(ctx, draft._id);
     return null;
   },
 });

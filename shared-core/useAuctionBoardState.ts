@@ -20,6 +20,10 @@ export interface AuctionBoardRow {
   currentPrice: number;
   leadingTeamName: string | null;
   bidCount: number;
+  // The leader holds it on an applied waiver - shown to every team.
+  onWaiver: boolean;
+  // The leader is short a drop for it (flagged) - never which players.
+  leaderShortDrop: boolean;
 }
 
 // The public board across every currently-open cycle (current price/

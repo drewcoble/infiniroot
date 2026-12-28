@@ -4,26 +4,16 @@ import { api } from "../../_generated/api";
 import { positionValidator, POSITIONS } from "../../positions";
 import { scoringConfigValidator } from "../../scoring";
 import { requireDraftOwner } from "../../lib/access";
-import { computeTiers } from "./tiers";
+import { computeTiers, type TierResult } from "./tiers";
+import type { DraftValueRow } from "../../draftValues";
+import { loadDraftRoomAdp } from "./roomPlayers";
 
 type Position = (typeof POSITIONS)[number];
 
-// Matches draftValues.getDraftValues' return shape - annotated explicitly
+// getDraftValues' rows are typed with draftValues.ts's DraftValueRow
 // (rather than inferred through ctx.runQuery) to avoid a TS7022 circular-type
 // error: this file's own export feeds back into the `api` object that
 // draftValues.getDraftValues's reference is read from.
-interface DraftValueRow {
-  fpid: number;
-  name: string;
-  team: string | null;
-  position: Position;
-  points: number;
-  positionRank: number;
-  replacementPoints: number;
-  usedFallback: boolean;
-  valueOverReplacement: number;
-  dollarValue: number;
-}
 
 // Wraps draftValues.getDraftValues (the existing VBD $ engine) with tiers -
 // deliberately NOT joined with draftPicks here. This query's only read
@@ -52,43 +42,68 @@ export const getDraftBoard = query({
   handler: async (ctx, args) => {
     await requireDraftOwner(ctx, args.seasonId);
 
-    const valuesResult: { isGeneric: boolean; values: DraftValueRow[] } =
+    const valuesResult: { values: DraftValueRow[] } =
       await ctx.runQuery(api.draftValues.getDraftValues, {
         seasonId: args.seasonId,
         week: args.week,
         scoringConfig: args.scoringConfig,
         ...(args.position ? { position: args.position } : {}),
       });
-    const { isGeneric, values } = valuesResult;
+    const { values } = valuesResult;
 
     // ADP doesn't change during a live draft (same reasoning as the keepers
     // read documented above), so joining it here doesn't reintroduce the
-    // per-pick recompute this query otherwise avoids. Positions are read off
-    // `values` itself (rather than re-deriving activePositions from the
-    // season) since that's already exactly the set of positions this call
-    // needs.
-    const positions = Array.from(new Set(values.map((row) => row.position)));
+    // per-pick recompute this query otherwise avoids. Read from the draft
+    // room's stored player set (one document, see roomPlayers.ts) rather
+    // than every rankings row; it holds every ADP under the relevance
+    // ceiling in any format, which is every ADP computeTiers uses.
     const adpByFpid = new Map<
       number,
       { adpStd: number; adpHalf: number; adpPpr: number }
     >();
-    for (const position of positions) {
-      const rankings = await ctx.db
-        .query("rankings")
-        .withIndex("by_position_week_fpid", (q) =>
-          q.eq("position", position).eq("week", args.week),
-        )
-        .collect();
-      for (const ranking of rankings) {
-        adpByFpid.set(ranking.fpid, ranking);
-      }
+    for (const ranking of await loadDraftRoomAdp(ctx, args.week)) {
+      adpByFpid.set(ranking.fpid, ranking);
     }
+    const positions = Array.from(new Set(values.map((row) => row.position)));
 
-    const tiersByFpid = computeTiers(values, adpByFpid, args.scoringConfig.scoring);
-    const withTiers = values.map((row) => ({
-      ...row,
-      ...tiersByFpid.get(row.fpid)!,
-    }));
+    // A dynasty league's rows carry their redraft numbers too (story 477):
+    // the board tiers on dynasty value, and each row also gets a "winNow"
+    // set - redraft dollars, rank and tiers - for the Players tab's Win now
+    // switch to swap in.
+    const isDynasty = values.some((row) => row.redraftDollarValue !== undefined);
+    const tiersByFpid = computeTiers(values, adpByFpid, args.scoringConfig.scoring, {
+      dynasty: isDynasty,
+    });
+    const winNowRows = isDynasty
+      ? values.map((row) => ({
+          ...row,
+          dollarValue: row.redraftDollarValue ?? row.dollarValue,
+          valueOverReplacement:
+            row.redraftValueOverReplacement ?? row.valueOverReplacement,
+          positionRank: row.redraftPositionRank ?? row.positionRank,
+        }))
+      : [];
+    const winNowTiers = isDynasty
+      ? computeTiers(winNowRows, adpByFpid, args.scoringConfig.scoring)
+      : new Map<number, TierResult>();
+    const withTiers = values.map((row, index) => {
+      const winNowRow = winNowRows[index];
+      const winNowTier = winNowTiers.get(row.fpid);
+      return {
+        ...row,
+        ...tiersByFpid.get(row.fpid)!,
+        ...(winNowRow && winNowTier
+          ? {
+              winNow: {
+                dollarValue: winNowRow.dollarValue,
+                valueOverReplacement: winNowRow.valueOverReplacement,
+                positionRank: winNowRow.positionRank,
+                ...winNowTier,
+              },
+            }
+          : {}),
+      };
+    });
 
     // Reorder to the blended tierRank (not the incoming points order) per
     // position, so rows arrive in contiguous tier order for consumers that
@@ -104,7 +119,6 @@ export const getDraftBoard = query({
     }
 
     return {
-      isGeneric,
       rows: positions.flatMap((position) => byPosition.get(position) ?? []),
     };
   },

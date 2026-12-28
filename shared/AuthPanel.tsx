@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useAuthActions } from "@convex-dev/auth/react";
 import {
   Alert,
+  Anchor,
   Button,
   Group,
   PasswordInput,
@@ -38,6 +39,9 @@ const ACCOUNT_ALREADY_EXISTS_PATTERN = /^Account .+ already exists$/;
 const GENERIC_SIGN_UP_FAILURE =
   "Something went wrong creating your account. Please try again.";
 
+// The Terms and Privacy Policy live on the marketing site, not in each app.
+const LEGAL_BASE_URL = "https://infinifantasy.com";
+
 interface AuthPanelProps {
   // Fired after a successful sign-in and after sign-out. infinidraft uses
   // this to always land on its dashboard afterward rather than whatever
@@ -47,19 +51,18 @@ interface AuthPanelProps {
   // Which form shows first - "signUp" on invite links, where most visitors
   // are new.
   initialMode?: "signIn" | "signUp";
-  // Appended to the "couldn't create an account" message when sign-up hits
-  // an existing-account error - infinifaab/infinileague use this to point
-  // the user at their shared-Convex-deployment sibling apps (each app names
-  // the *other* apps, not itself); infinidraft omits it.
-  existingAccountHint?: string;
   // The session is anonymous (infiniyoffs' public leagues) - show the form
   // anyway; signing in replaces that session.
   anonymous?: boolean;
 }
 
+// Convex Auth's email-and-password form, for builds that don't set
+// VITE_AUTH_PROVIDER=clerk. Apps don't render it directly: they render
+// SignInScreen (shared/SignInScreen.tsx), which shows the shared Clerk
+// sign-in (shared/auth/ClerkSignIn.tsx) under Clerk and this otherwise.
+// Removed with Convex Auth in the cutover story.
 export function AuthPanel({
   afterAuthChange,
-  existingAccountHint,
   initialMode = "signIn",
   anonymous = false,
 }: AuthPanelProps = {}) {
@@ -84,9 +87,7 @@ export function AuthPanel({
       return "Password must be at least 8 characters.";
     }
     if (ACCOUNT_ALREADY_EXISTS_PATTERN.test(rawMessage)) {
-      const base =
-        "Couldn't create an account with those details. Double-check the email, or try signing in instead";
-      return existingAccountHint ? `${base} - ${existingAccountHint}` : `${base}.`;
+      return "Couldn't create an account with those details. Double-check the email, or try signing in instead.";
     }
     return GENERIC_SIGN_UP_FAILURE;
   }
@@ -152,49 +153,78 @@ export function AuthPanel({
     );
   }
 
+  // A real <form> so Enter submits and password managers recognize it;
+  // noValidate keeps the browser's own bubbles out of the way of the
+  // status Alert below.
   return (
-    <Stack gap="sm" py="sm">
-      <Text fw={600}>{title}</Text>
-      {mode === "signUp" && (
+    <form
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        void handleSubmit();
+      }}
+    >
+      <Stack gap="sm" py="sm">
+        <Text fw={600}>{title}</Text>
+        {mode === "signUp" && (
+          <TextInput
+            label="Name"
+            description="Shown to your league's commissioner"
+            placeholder="Your name"
+            required
+            autoComplete="name"
+            maxLength={40}
+            value={name}
+            onChange={(event) => setName(event.currentTarget.value)}
+          />
+        )}
         <TextInput
-          label="Name"
-          description="Shown to your league's commissioner"
-          placeholder="Your name"
-          required
-          maxLength={40}
-          value={name}
-          onChange={(event) => setName(event.currentTarget.value)}
+          label="Email"
+          type="email"
+          autoComplete="email"
+          placeholder="you@example.com"
+          value={email}
+          onChange={(event) => setEmail(event.currentTarget.value)}
         />
-      )}
-      <TextInput
-        label="Email"
-        placeholder="you@example.com"
-        value={email}
-        onChange={(event) => setEmail(event.currentTarget.value)}
-      />
-      <PasswordInput
-        label="Password"
-        placeholder="At least 8 characters"
-        value={password}
-        onChange={(event) => setPassword(event.currentTarget.value)}
-      />
-      <Group>
-        <Button onClick={() => void handleSubmit()}>{title}</Button>
-        <Button
-          variant="default"
-          onClick={() => setMode(mode === "signIn" ? "signUp" : "signIn")}
-        >
-          {mode === "signIn" ? "Create account" : "Use existing account"}
-        </Button>
-      </Group>
-      {status && (
-        <Alert
-          color={status.kind === "success" ? "green" : "red"}
-          variant="light"
-        >
-          {status.message}
-        </Alert>
-      )}
-    </Stack>
+        <PasswordInput
+          label="Password"
+          autoComplete={mode === "signIn" ? "current-password" : "new-password"}
+          placeholder="At least 8 characters"
+          value={password}
+          onChange={(event) => setPassword(event.currentTarget.value)}
+        />
+        {mode === "signUp" && (
+          <Text size="sm" c="dimmed">
+            By creating an account, you agree to our{" "}
+            <Anchor href={`${LEGAL_BASE_URL}/terms/`} target="_blank" inherit>
+              Terms
+            </Anchor>{" "}
+            and{" "}
+            <Anchor href={`${LEGAL_BASE_URL}/privacy/`} target="_blank" inherit>
+              Privacy Policy
+            </Anchor>
+            .
+          </Text>
+        )}
+        <Group>
+          <Button type="submit">{title}</Button>
+          <Button
+            type="button"
+            variant="default"
+            onClick={() => setMode(mode === "signIn" ? "signUp" : "signIn")}
+          >
+            {mode === "signIn" ? "Create account" : "Use existing account"}
+          </Button>
+        </Group>
+        {status && (
+          <Alert
+            color={status.kind === "success" ? "green" : "red"}
+            variant="light"
+          >
+            {status.message}
+          </Alert>
+        )}
+      </Stack>
+    </form>
   );
 }

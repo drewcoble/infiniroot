@@ -3,6 +3,8 @@ import { createFileRoute } from "@tanstack/react-router";
 import type { GenericId as Id } from "convex/values";
 import {
   Alert,
+  Anchor,
+  Badge,
   Button,
   Card,
   Center,
@@ -16,13 +18,22 @@ import {
   Text,
   Title,
 } from "@mantine/core";
-import { Check, Copy } from "lucide-react";
+import { Check, Copy, Share2 } from "lucide-react";
 import { EditableNumberStepper } from "@shared/NumberStepper";
 import { getErrorMessage } from "@shared/errors";
+import { FaabTradesSettingCard } from "../../../components/FaabTradesSettingCard";
+import { HowTiesWork } from "../../../components/HowTiesWork";
+import { formatSyncTime } from "../../../lib/formatSyncTime";
+import { ScheduleTimingNote } from "../../../components/ScheduleTimingNote";
+import { SeasonCalendarCard } from "../../../components/SeasonCalendarCard";
+import { WaiverOrderCard } from "../../../components/WaiverOrderCard";
+import { SetupGuideCard } from "../../../components/setup/SetupGuideCard";
 import { copyToClipboard } from "../../../lib/clipboard";
+import { WEEKDAY_OPTIONS } from "../../../lib/schedule";
 import { useAuctionSettings, type AuctionSettings } from "@shared-core/useAuctionSettings";
 import { useCreateTeamInvite } from "@shared-core/useCreateTeamInvite";
 import { useMyParticipation } from "@shared-core/useMyParticipation";
+import { usePlatformSyncStatus } from "@shared-core/usePlatformSyncStatus";
 import { useRemoveTeamMember } from "@shared-core/useRemoveTeamMember";
 import { useRevokeTeamInvite } from "@shared-core/useRevokeTeamInvite";
 import { useTeamInvites, type TeamInviteRow } from "@shared-core/useTeamInvites";
@@ -32,20 +43,28 @@ export const Route = createFileRoute("/league/$leagueId/settings")({
   component: SettingsTab,
 });
 
-const WEEKDAY_OPTIONS = [
-  { value: "0", label: "Sunday" },
-  { value: "1", label: "Monday" },
-  { value: "2", label: "Tuesday" },
-  { value: "3", label: "Wednesday" },
-  { value: "4", label: "Thursday" },
-  { value: "5", label: "Friday" },
-  { value: "6", label: "Saturday" },
-];
-
-const TIE_BREAK_OPTIONS = [
-  { value: "earliest", label: "Earliest bid wins" },
-  { value: "waiverOrder", label: "Waiver order wins" },
-];
+// When InfiniFaab last read rosters from the league's platform - it syncs
+// every 30 minutes and right before each close
+// (convex/infinileague/auction/platformSync.ts).
+function RosterSyncCard({ seasonId }: { seasonId: Id<"seasons"> }) {
+  const status = usePlatformSyncStatus(seasonId);
+  if (!status?.provider) return null;
+  return (
+    <Card padding="md" radius="md">
+      <Stack gap={4}>
+        <Title order={5}>Roster sync</Title>
+        <Text size="sm">
+          {status.lastSyncedAt !== null
+            ? `Rosters last synced from ${status.provider}: ${formatSyncTime(status.lastSyncedAt)}`
+            : `Rosters haven't synced from ${status.provider} yet.`}
+        </Text>
+        <Text size="xs" c="dimmed">
+          InfiniFaab syncs every 30 minutes and right before each auction closes.
+        </Text>
+      </Stack>
+    </Card>
+  );
+}
 
 function SettingsTab() {
   const { leagueId } = Route.useParams();
@@ -65,6 +84,7 @@ function SettingsTab() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [howTiesOpen, setHowTiesOpen] = useState(false);
 
   useEffect(() => {
     if (settings && !form) setForm(settings);
@@ -97,8 +117,7 @@ function SettingsTab() {
         minIncrement: form.minIncrement,
         startingBid: form.startingBid,
         antiSnipeMinutes: form.antiSnipeMinutes,
-        tieBreakMode: form.tieBreakMode,
-        dropCycleDurationHours: form.dropCycleDurationHours,
+        dropDelayDays: form.dropDelayDays,
       });
       setSaved(true);
     } catch (err) {
@@ -128,6 +147,7 @@ function SettingsTab() {
 
   return (
     <Stack gap="lg">
+      {isCommissioner && <SetupGuideCard seasonId={seasonId} />}
       <Card padding="md" radius="md">
         <Stack gap="sm">
           <Title order={5}>Auction schedule</Title>
@@ -236,38 +256,42 @@ function SettingsTab() {
               />
             </Stack>
           </Group>
-          <Select
-            label="Tiebreak rule"
-            description="Which bidder wins when two teams bid the exact same max"
-            data={TIE_BREAK_OPTIONS}
-            value={form.tieBreakMode}
-            disabled={!isCommissioner}
-            onChange={(value) =>
-              (value === "earliest" || value === "waiverOrder") &&
-              setForm({ ...form, tieBreakMode: value })
-            }
-          />
+          <Group gap={6}>
+            <Text size="sm">Ties: first bid wins, with a waiver option.</Text>
+            <Anchor component="button" type="button" size="sm" onClick={() => setHowTiesOpen(true)}>
+              How ties work
+            </Anchor>
+          </Group>
           <Stack gap={4}>
             <Text size="sm" fw={500}>
-              Drop-triggered bid window (hours)
+              Days until a dropped player is up for bid
             </Text>
             <Text size="xs" c="dimmed">
-              When a player is dropped on Sleeper, this is how long their own
-              dedicated bid cycle stays open (unless their next game starts
-              sooner, in which case they join the regular weekly cycle
-              instead).
+              Dropped players run in that day's auction at your close time.
             </Text>
             <EditableNumberStepper
-              value={form.dropCycleDurationHours}
+              value={form.dropDelayDays}
               onChange={(value) =>
-                value !== undefined && setForm({ ...form, dropCycleDurationHours: value })
+                value !== undefined && setForm({ ...form, dropDelayDays: value })
               }
               min={1}
+              max={7}
               width={90}
-              label="drop-triggered bid window"
+              label="days until a dropped player is up for bid"
               disabled={!isCommissioner}
             />
           </Stack>
+          {isCommissioner && (
+            <ScheduleTimingNote
+              seasonId={seasonId}
+              schedule={{
+                closeWeekday: form.closeWeekday,
+                closeHour: form.closeHour,
+                closeMinute: form.closeMinute,
+                dropDelayDays: form.dropDelayDays,
+              }}
+            />
+          )}
           {!isCommissioner && (
             <Text size="sm" c="dimmed">
               Only the commissioner can change these settings.
@@ -293,6 +317,17 @@ function SettingsTab() {
         </Stack>
       </Card>
 
+      <SeasonCalendarCard seasonId={seasonId} isCommissioner={isCommissioner} settings={settings} />
+      <WaiverOrderCard seasonId={seasonId} isCommissioner={isCommissioner} />
+      <FaabTradesSettingCard
+        seasonId={seasonId}
+        isCommissioner={isCommissioner}
+        allowed={settings.faabTradesAllowed}
+        faabMode={settings.faabMode}
+      />
+      <RosterSyncCard seasonId={seasonId} />
+      <HowTiesWork opened={howTiesOpen} onClose={() => setHowTiesOpen(false)} />
+
       {isCommissioner && (
         <Card padding="md" radius="md">
           <Stack gap="sm">
@@ -301,6 +336,12 @@ function SettingsTab() {
               Send each team's real owner their own link - anyone who redeems it
               can bid for that team.
             </Text>
+            {invites !== undefined && invites.length > 0 && (
+              <Text size="sm">
+                {invites.filter((row) => row.members.length > 0).length} of {invites.length}{" "}
+                teams joined
+              </Text>
+            )}
             {invites === undefined ? (
               <Center py="md">
                 <Loader size="sm" />
@@ -343,6 +384,10 @@ interface InviteRowProps {
 function InviteRow({ row, onGenerate, onRevoke, onRemoveMember }: InviteRowProps) {
   const joinUrl = row.token ? `${window.location.origin}/join/${row.token}` : null;
   const [copied, setCopied] = useState(false);
+  // Phones get the system share sheet, to resend the link by text or any
+  // app (story 109); desktop browsers without it keep Copy link.
+  const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
+  const joined = row.members.length > 0;
 
   const handleCopy = async () => {
     if (!joinUrl) return;
@@ -353,15 +398,48 @@ function InviteRow({ row, onGenerate, onRevoke, onRemoveMember }: InviteRowProps
     }
   };
 
+  const handleShare = async () => {
+    if (!joinUrl) return;
+    try {
+      await navigator.share({
+        title: "InfiniFaab invite",
+        text: `Join ${row.teamName} on InfiniFaab`,
+        url: joinUrl,
+      });
+    } catch {
+      // Closed the share sheet - nothing to do.
+    }
+  };
+
   return (
     <Card padding="xs" radius="md">
       <Stack gap={6}>
-        <Group justify="space-between" wrap="nowrap">
-          <Text size="sm" fw={500} truncate>
-            {row.teamName}
-          </Text>
+        {/* Wraps on a phone, so the buttons drop under the team name. */}
+        <Group justify="space-between" wrap="wrap" gap={6}>
+          <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
+            <Text size="sm" fw={500} truncate>
+              {row.teamName}
+            </Text>
+            <Badge
+              size="sm"
+              variant="light"
+              color={joined ? "green" : joinUrl ? "yellow" : "gray"}
+            >
+              {joined ? "Joined" : joinUrl ? "Not joined" : "No link"}
+            </Badge>
+          </Group>
           {joinUrl ? (
             <Group gap={6} wrap="nowrap">
+              {canShare && (
+                <Button
+                  size="xs"
+                  variant="light"
+                  leftSection={<Share2 size={14} />}
+                  onClick={() => void handleShare()}
+                >
+                  Share
+                </Button>
+              )}
               <Button
                 size="xs"
                 variant="light"
@@ -395,7 +473,7 @@ function InviteRow({ row, onGenerate, onRevoke, onRemoveMember }: InviteRowProps
             {row.members.map((member) => (
               <Group key={member.userId} justify="space-between" wrap="nowrap">
                 <Text size="xs" c="dimmed" truncate>
-                  {member.name ?? "Unnamed user"}
+                  {member.name ?? "Unnamed user"} - joined {formatJoinedDate(member.joinedAt)}
                 </Text>
                 <Button
                   size="compact-xs"
@@ -412,4 +490,9 @@ function InviteRow({ row, onGenerate, onRevoke, onRemoveMember }: InviteRowProps
       </Stack>
     </Card>
   );
+}
+
+// "Dec 14" - when a manager joined from their link.
+function formatJoinedDate(at: number): string {
+  return new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }

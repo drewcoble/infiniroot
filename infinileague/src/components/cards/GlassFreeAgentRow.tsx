@@ -30,7 +30,7 @@ export interface GlassFreeAgentRowData {
 }
 
 const RANK_CHIP_STYLE = {
-  color: "#f8fafc",
+  color: "var(--glass-fg)",
   fontFamily: "var(--font-numeric)",
   "--pill-tint": "var(--mantine-color-gray-5)",
 } as CSSProperties;

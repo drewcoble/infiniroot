@@ -1,4 +1,4 @@
-import { ConvexAuthProvider } from "@convex-dev/auth/react";
+import { AppAuthProvider } from "@shared/auth/AppAuthProvider";
 import { ConvexQueryClient } from "@convex-dev/react-query";
 import { MantineProvider, mergeThemeOverrides } from "@mantine/core";
 import "@mantine/core/styles.css";
@@ -92,7 +92,7 @@ ReactDOM.createRoot(rootElement).render(
         the same reason as infinidraft: only the Password provider is
         configured, so there's no legitimate flow that puts a real sign-in
         `?code=` on this app's URLs. */}
-    <ConvexAuthProvider client={convex} shouldHandleCode={false}>
+    <AppAuthProvider client={convex}>
       <QueryClientProvider client={queryClient}>
         <MantineProvider
           theme={leagueTheme}
@@ -103,6 +103,6 @@ ReactDOM.createRoot(rootElement).render(
           <RouterProvider router={router} />
         </MantineProvider>
       </QueryClientProvider>
-    </ConvexAuthProvider>
+    </AppAuthProvider>
   </React.StrictMode>,
 );

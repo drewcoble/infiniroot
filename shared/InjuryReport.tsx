@@ -258,7 +258,7 @@ export function InjuryReport({
                   >
                     <span
                       className={glass.gameLineText}
-                      style={{ whiteSpace: "normal", fontSize: 13, color: "rgba(248, 250, 252, 0.72)" }}
+                      style={{ whiteSpace: "normal", fontSize: 13, color: "rgb(var(--glass-fg-rgb) / 0.72)" }}
                     >
                       {injury.status}
                       {injury.comment ? ` - ${injury.comment}` : ""}

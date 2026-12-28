@@ -7,7 +7,6 @@ import {
   Card,
   Center,
   Group,
-  List,
   Loader,
   Stack,
   Text,
@@ -18,9 +17,6 @@ import { ArrowLeft } from "lucide-react";
 import { api } from "@infinidata/api";
 import { AppHeader } from "../../components/AppHeader";
 import { PageContainer } from "@shared/PageContainer";
-import { PRO_FEATURES } from "../../constants/proFeatures";
-import { useProPricing } from "../../hooks/useProPricing";
-import { formatProPrice } from "../../lib/formatPrice";
 import { getErrorMessage } from "@shared/errors";
 
 function formatDate(epochMs: number): string {
@@ -31,12 +27,12 @@ function formatDate(epochMs: number): string {
   });
 }
 
-// The app's one paid plan - see convex/schema.ts's subscriptions table and
-// src/constants/proFeatures.ts for what this unlocks.
+// Not linked from anywhere: InfiniDraft is free (sc-496). Kept so a past
+// subscriber (or a comped account) can still reach the Stripe portal, and
+// so a Stripe Checkout return still lands somewhere. No new checkout starts
+// here.
 export function BillingPage() {
   const subscription = useQuery(api.infinidraft.billing.queries.getMySubscription);
-  const pricing = useProPricing();
-  const startCheckout = useAction(api.infinidraft.billing.actions.startCheckout);
   const openBillingPortal = useAction(api.infinidraft.billing.actions.openBillingPortal);
   const reconcileCheckoutSession = useAction(
     api.infinidraft.billing.actions.reconcileCheckoutSession,
@@ -64,21 +60,6 @@ export function BillingPage() {
       window.history.replaceState(null, "", window.location.pathname);
     }
   }, [reconcileCheckoutSession]);
-
-  const handleSubscribe = async () => {
-    setError(null);
-    setIsRedirecting(true);
-    try {
-      const { url } = await startCheckout({
-        successPath: "/billing",
-        cancelPath: "/billing",
-      });
-      window.location.href = url;
-    } catch (err) {
-      setError(getErrorMessage(err, "Failed to start checkout."));
-      setIsRedirecting(false);
-    }
-  };
 
   const handleManage = async () => {
     setError(null);
@@ -160,22 +141,6 @@ export function BillingPage() {
                   >
                     Manage subscription
                   </Button>
-                ) : subscription?.comped ? (
-                  <Stack gap={4}>
-                    <Button
-                      onClick={() => void handleSubscribe()}
-                      loading={isRedirecting}
-                      variant="light"
-                    >
-                      {pricing
-                        ? `Pay anyway - ${formatProPrice(pricing)}`
-                        : "Pay anyway"}
-                    </Button>
-                    <Text size="xs" c="dimmed">
-                      If you cancel later, you'll keep your complimentary Pro
-                      access.
-                    </Text>
-                  </Stack>
                 ) : (
                   <Text size="sm" c="dimmed">
                     Contact support to make changes to your complimentary
@@ -186,29 +151,10 @@ export function BillingPage() {
             </Card>
           ) : (
             <Card padding="lg">
-              <Stack gap="sm">
-                <Group justify="space-between" align="flex-end">
-                  <Title order={4}>Pro</Title>
-                  {pricing && (
-                    <Text size="lg" fw={700}>
-                      {formatProPrice(pricing)}
-                    </Text>
-                  )}
-                </Group>
-                <List size="sm" spacing={4}>
-                  {PRO_FEATURES.map((feature) => (
-                    <List.Item key={feature}>{feature}</List.Item>
-                  ))}
-                </List>
-                <Button
-                  onClick={() => void handleSubscribe()}
-                  loading={isRedirecting}
-                >
-                  {pricing
-                    ? `Subscribe - ${formatProPrice(pricing)}`
-                    : "Subscribe"}
-                </Button>
-              </Stack>
+              <Text size="sm">
+                Everything in InfiniDraft is free. There's nothing to
+                subscribe to.
+              </Text>
             </Card>
           )}
 

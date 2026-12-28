@@ -23,7 +23,6 @@ import { injuryColor } from "@shared/injuryColor";
 import { formatStatKey } from "../lib/playerFormatting";
 import { adpForScoring, pointsForScoringConfig } from "@shared/relevantPlayers";
 import { ValueGapIcon } from "../pages/Settings/components/ValueGapIcon";
-import { GenericValueBadge } from "./GenericValueBadge";
 import { RookieBadge } from "@shared/RookieBadge";
 import { PlayerSeasonGameLog } from "./PlayerSeasonGameLog";
 import {
@@ -234,7 +233,22 @@ export function PlayerDetailModal({
                 ADP {adpForScoring(detail.ranking, scoringConfig.scoring).toFixed(1)}
               </Text>
             )}
-            {draftValue && (
+            {/* Dynasty leagues (story 477): the dynasty value leads, and
+                this season's redraft value shows beside it. */}
+            {draftValue && draftValue.redraftDollarValue !== undefined && (
+              <>
+                <Text size="sm">
+                  Dynasty{" "}
+                  <Text span fw={600}>
+                    ${Math.round(draftValue.dollarValue)}
+                  </Text>
+                </Text>
+                <Text size="sm">
+                  Win now ${Math.round(draftValue.redraftDollarValue)}
+                </Text>
+              </>
+            )}
+            {draftValue && draftValue.redraftDollarValue === undefined && (
               <Text size="sm">
                 {draftValue.usedFallback ? (
                   <Text span fs="italic" c="dimmed">
@@ -242,12 +256,6 @@ export function PlayerDetailModal({
                   </Text>
                 ) : (
                   <>${Math.round(draftValue.dollarValue)}</>
-                )}
-                {draftValuesResult?.isGeneric && (
-                  <>
-                    {" "}
-                    <GenericValueBadge />
-                  </>
                 )}
               </Text>
             )}

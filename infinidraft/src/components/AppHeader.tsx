@@ -1,20 +1,20 @@
-import { Badge, Button, Menu, Text } from "@mantine/core";
+import { Badge, Button, Group, Menu, Text } from "@mantine/core";
 import { Link, useLocation, useNavigate, useParams } from "@tanstack/react-router";
 import { useConvexAuth, useQuery } from "convex/react";
 import {
   Check,
-  CreditCard,
   Database,
   HeartPulse,
   Plus,
+  Settings2,
   ShieldCheck,
-  Trophy,
+  Tv,
 } from "lucide-react";
 import { useMemo } from "react";
 import { api } from "@infinidata/api";
 import { AppHeader as SharedAppHeader } from "@shared/AppHeader";
+import { glassClasses } from "@shared/glassClasses";
 import { DRAFT_STATUS_META } from "../lib/draftStatus";
-import { BILLING_LINK_ENABLED } from "../lib/featureFlags";
 import { groupSeasonsByLeague } from "@shared/leagueGroups";
 import { setStoredLeagueId } from "../lib/leagueStorage";
 
@@ -22,7 +22,7 @@ const NEW_LEAGUE_VALUE = "new";
 
 interface AppHeaderProps {
   // Hides just the league picker + mode-switch button, keeping the
-  // overflow menu (Billing/Go Pro, Admin, Data, theme, sign out) - for the
+  // overflow menu (Admin, Data, theme, sign out) - for the
   // dashboard (routes/index.tsx), which has a signed-in user but no
   // "current league" to show either of those for (the dashboard's own
   // league-card grid already *is* the league picker).
@@ -30,9 +30,9 @@ interface AppHeaderProps {
 }
 
 // Thin infinidraft-specific wrapper around @shared/AppHeader: fetches this
-// app's own league/user/entitlement data, builds the league-picker dropdown
+// app's own league/user data, builds the league-picker dropdown
 // content (owned/shared split with draft-status badges, "New League"
-// footer) and the Billing/Admin/Data overflow items, and the Setup/Draft
+// footer) and the Admin/Data overflow items, and the Setup/Draft
 // Room mode-switch button - all things the other two apps don't have.
 //
 // Only ever rendered once a session is confirmed authenticated - the
@@ -51,15 +51,16 @@ export function AppHeader({ hideLeagueControls = false }: AppHeaderProps = {}) {
   // Still gated on isAuthenticated as a second line of defense - __root.tsx
   // only renders this component at all once it believes the user is
   // authenticated, but listSeasons throws (rather than degrading
-  // gracefully like getCurrentUser/getMyEntitlement above) if that belief
+  // gracefully like getCurrentUser above) if that belief
   // turns out to be premature.
   const seasonsList = useQuery(
     api.leagues.listSeasons,
     isAuthenticated ? {} : "skip",
   );
-  const entitlement = useQuery(api.infinidraft.billing.queries.getMyEntitlement);
 
   const inSeason = location.pathname.startsWith("/season");
+  const inLeague =
+    location.pathname.startsWith("/league/") && !!leagueId && leagueId !== NEW_LEAGUE_VALUE;
   const selectedLeague = seasonsList?.find((l) => l._id === leagueId);
   // The picker shows one entry per real-world league, not one per year -
   // group the flat seasons list (see leagues.listSeasons) by leagueId and
@@ -81,7 +82,7 @@ export function AppHeader({ hideLeagueControls = false }: AppHeaderProps = {}) {
     if (!value) return;
     if (value === NEW_LEAGUE_VALUE) {
       void navigate({
-        to: "/league/$leagueId/settings",
+        to: "/setup/$leagueId",
         params: { leagueId: NEW_LEAGUE_VALUE },
       });
       return;
@@ -150,7 +151,7 @@ export function AppHeader({ hideLeagueControls = false }: AppHeaderProps = {}) {
   // selected).
   const modeSwitchSlot = inSeason ? (
     <Link
-      to="/league/$leagueId/settings"
+      to="/league/$leagueId/draft"
       params={{ leagueId: leagueId ?? NEW_LEAGUE_VALUE }}
     >
       <Button component="span" variant="light" size="sm" color="burlywood">
@@ -162,6 +163,31 @@ export function AppHeader({ hideLeagueControls = false }: AppHeaderProps = {}) {
         </Text>
       </Button>
     </Link>
+  ) : inLeague && leagueId ? (
+    // Mobile only (story 473 part 2, design D15): TV Board and Options sit
+    // here, next to the overflow button, so the bottom nav holds just the
+    // four tabs. Desktop shows them at the end of the tab row, and Report
+    // Card is a row in Options once the draft is done.
+    <Group gap="xs" wrap="nowrap" hiddenFrom="sm" ml="auto">
+      <Link
+        to="/board/$leagueId"
+        params={{ leagueId }}
+        target="_blank"
+        aria-label="TV Board"
+        className={glassClasses.iconButton}
+      >
+        <Tv size={17} />
+      </Link>
+      <Link
+        to="/league/$leagueId/options"
+        params={{ leagueId }}
+        aria-label="Options"
+        className={glassClasses.iconButton}
+        aria-current={location.pathname.endsWith("/options") ? "page" : undefined}
+      >
+        <Settings2 size={17} />
+      </Link>
+    </Group>
   ) : null;
 
   return (
@@ -197,24 +223,6 @@ export function AppHeader({ hideLeagueControls = false }: AppHeaderProps = {}) {
               </Menu.Item>
             </Link>
           </>
-        )
-      }
-      userMenuItems={
-        BILLING_LINK_ENABLED && (
-          <Link to="/billing" style={{ textDecoration: "none" }}>
-            <Menu.Item
-              component="span"
-              leftSection={
-                entitlement?.hasProAccess ? (
-                  <CreditCard size={16} />
-                ) : (
-                  <Trophy size={16} />
-                )
-              }
-            >
-              {entitlement?.hasProAccess ? "Billing" : "Go Pro"}
-            </Menu.Item>
-          </Link>
         )
       }
     />

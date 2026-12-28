@@ -1,5 +1,4 @@
 import {
-  Anchor,
   Badge,
   Box,
   Button,
@@ -16,7 +15,6 @@ import {
   TextInput,
   Title,
 } from "@mantine/core";
-import { Link } from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
 import { LockedNotice } from "../../../components/LockedNotice";
 import {
@@ -82,10 +80,8 @@ interface SettingsFormProps {
     checked: boolean;
     onChange: (checked: boolean) => void;
     error: string | null;
-    // Locked read-only - either free-plan (Pro-only, see convex/leagues.ts's
-    // setUseKeepers) or configLocked (draft started). lockedMessage picks
-    // which explanation to show; defaults to the Pro-upgrade copy if
-    // disabled is true and no message is given.
+    // Locked read-only once the draft has started; lockedMessage explains
+    // why.
     disabled?: boolean;
     lockedMessage?: ReactNode;
   };
@@ -374,14 +370,7 @@ export function SettingsForm({
                     label="Use Keepers"
                     description={
                       useKeepersControl.disabled
-                        ? (useKeepersControl.lockedMessage ?? (
-                            <>
-                              Pro only.{" "}
-                              <Anchor component={Link} to="/billing" size="xs">
-                                Upgrade to enable keepers.
-                              </Anchor>
-                            </>
-                          ))
+                        ? useKeepersControl.lockedMessage
                         : undefined
                     }
                     checked={useKeepersControl.checked}

@@ -37,7 +37,7 @@ function LeagueRoute() {
   if (!selfTeamResult.selfTeam) {
     return (
       <Text c="dimmed" size="sm">
-        Add teams on the Settings tab first.
+        Add teams in Options first.
       </Text>
     );
   }

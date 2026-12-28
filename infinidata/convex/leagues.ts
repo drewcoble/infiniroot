@@ -7,7 +7,7 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "./_generated/server";
-import { getAuthUserId } from "@convex-dev/auth/server";
+import { getCurrentUserId } from "./lib/currentUser";
 import { internal } from "./_generated/api";
 import type { Id, Doc } from "./_generated/dataModel";
 import { positionValidator } from "./positions";
@@ -17,7 +17,8 @@ import {
   scoringConfigFromSeason,
 } from "./scoring";
 import { draftTypeValidator } from "./draftType";
-import { leagueTypeValidator } from "./leagueType";
+import { leagueTypeValidator, resolveLeagueType } from "./leagueType";
+import { invalidateSeasonDraftValues } from "./infinidraft/draft/carried";
 import {
   invalidateDraftValues,
   refreshDraftValuesForLeague,
@@ -27,14 +28,20 @@ import { scheduleEnsureSeasonRosVor } from "./rosVor";
 import {
   requireSeasonOwner,
   requireRealDraft,
-  requireDraftNotStarted,
+  requireDraftOwner,
+  requireNoRealPick,
+  draftHasRealPick,
 } from "./lib/access";
-import { insertSeasonTeams } from "./lib/seasonTeams";
 import {
-  countFreeLeagueGrantsForYear,
-  FREE_LEAGUES_PER_YEAR,
-  hasProAccess,
-} from "./lib/entitlements";
+  assertBudgetFitsSpend,
+  assertRosterFitsPicks,
+} from "./infinidraft/draft/settingsChecks";
+import { syncDraftStatus } from "./infinidraft/draft/status";
+import { insertSeasonTeams } from "./lib/seasonTeams";
+import { deleteTeamRosterData } from "./rosterSync";
+import { clearSeasonJobHealth } from "./infinileague/auction/jobHealth";
+import { seasonSettingsNeedChange } from "./lib/waiverSettingsCheck";
+import { deleteDraftClock } from "./infinidraft/draft/pickClock";
 
 // Mirrors src/constants/general.ts's WEEK - the single season-long
 // draft-prep dataset every Draft Room query reads (not a real NFL week). See
@@ -63,6 +70,12 @@ export interface SeasonWithLeagueName extends Doc<"seasons"> {
   // league grid (src/routes/index.tsx), which needs every league to render
   // even if one row is in a bad state.
   draftStatus: "pre_draft" | "in_progress" | "complete";
+  // The real draft's set start time, if any (story 490, see
+  // convex/infinidraft/draft/lifecycle.ts's setDraftStartTime).
+  draftScheduledStartAt?: number;
+  // Set when the commissioner ended the draft early (story 492); drives the
+  // Reopen row in Options.
+  draftEndedAt?: number;
   // Live-sync-from-Sleeper fields, joined from the same real draft doc (see
   // schema.ts's drafts.sleeper* fields and convex/sleeper/draftSync.ts) -
   // lets SeasonSettingsTab and the Draft Room read sync state off the same
@@ -105,7 +118,7 @@ export interface SeasonWithLeagueName extends Doc<"seasons"> {
 export const listSeasons = query({
   args: {},
   handler: async (ctx): Promise<SeasonWithLeagueName[]> => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getCurrentUserId(ctx);
     if (!userId) {
       throw new Error("You must be signed in.");
     }
@@ -168,7 +181,7 @@ export const listSeasons = query({
 export const listLinkedSeasons = query({
   args: {},
   handler: async (ctx): Promise<SeasonWithLeagueName[]> => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getCurrentUserId(ctx);
     if (!userId) {
       throw new Error("You must be signed in.");
     }
@@ -200,6 +213,10 @@ export const listLinkedSeasons = query({
           ...season,
           name: league.name,
           draftStatus: draft?.status ?? "pre_draft",
+          ...(draft?.endedAt !== undefined ? { draftEndedAt: draft.endedAt } : {}),
+          ...(draft?.scheduledStartAt !== undefined
+            ? { draftScheduledStartAt: draft.scheduledStartAt }
+            : {}),
           ...(draft?.sleeperDraftId !== undefined
             ? { sleeperDraftId: draft.sleeperDraftId }
             : {}),
@@ -234,6 +251,10 @@ async function seasonWithLeagueName(
     ...season,
     name: league.name,
     draftStatus: draft?.status ?? "pre_draft",
+    ...(draft?.endedAt !== undefined ? { draftEndedAt: draft.endedAt } : {}),
+    ...(draft?.scheduledStartAt !== undefined
+      ? { draftScheduledStartAt: draft.scheduledStartAt }
+      : {}),
     ...(draft?.sleeperDraftId !== undefined
       ? { sleeperDraftId: draft.sleeperDraftId }
       : {}),
@@ -256,13 +277,31 @@ async function seasonWithLeagueName(
 // SeasonWithLeagueName's own comment, which says listMyAuctionSeasons leaves
 // it unset) lets the card decide whether to show a real "Enable" control or
 // a read-only "ask your commissioner" message.
+// settingsNeedChange (owners only, 0 for anyone else) is how many of the
+// league's platform waiver settings drifted from InfiniFaab's
+// recommendations (story 86's settings check) - the card's warning. One
+// more indexed read, for an owner's league with the auction on.
+// hasNewerSeason: the league has a later season (story 114's rollover) -
+// this one's auction is over, but infinifaab still opens its Results. One
+// indexed read per season, since an invited member may not be on the newer
+// season and so can't tell from their own list. hasAuctionSettings: the
+// season ever had InfiniFaab set up (a faAuctionSettings row, already read
+// here) - unlike a past season imported only as draft history, it has
+// results worth linking to. setupStep (owners only, null for anyone else
+// and once the auction is on): the commissioner setup step to pick up on
+// (story 88, infinileague/auction/setup.ts), null before setup started.
 export interface SeasonWithAuctionInfo extends SeasonWithLeagueName {
   isOwner: boolean;
   auctionEnabled: boolean;
+  settingsNeedChange: number;
+  hasNewerSeason: boolean;
+  hasAuctionSettings: boolean;
+  setupStep: number | null;
 }
 
 async function withAuctionInfo(
   ctx: QueryCtx,
+  season: Doc<"seasons">,
   base: SeasonWithLeagueName,
   isOwner: boolean,
 ): Promise<SeasonWithAuctionInfo> {
@@ -270,7 +309,21 @@ async function withAuctionInfo(
     .query("faAuctionSettings")
     .withIndex("by_season", (q) => q.eq("seasonId", base._id))
     .unique();
-  return { ...base, isOwner, auctionEnabled: settings?.enabled ?? false };
+  const newerSeason = await ctx.db
+    .query("seasons")
+    .withIndex("by_league_year", (q) =>
+      q.eq("leagueId", season.leagueId).gt("year", season.year),
+    )
+    .first();
+  return {
+    ...base,
+    isOwner,
+    auctionEnabled: settings?.enabled ?? false,
+    settingsNeedChange: isOwner ? await seasonSettingsNeedChange(ctx, season, settings) : 0,
+    hasNewerSeason: newerSeason !== null,
+    hasAuctionSettings: settings !== null,
+    setupStep: isOwner && !settings?.enabled ? (settings?.setup?.step ?? null) : null,
+  };
 }
 
 // infinifaab's dashboard/league-switcher query - same provider-linked
@@ -284,7 +337,7 @@ async function withAuctionInfo(
 export const listMyAuctionSeasons = query({
   args: {},
   handler: async (ctx): Promise<SeasonWithAuctionInfo[]> => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getCurrentUserId(ctx);
     if (!userId) {
       throw new Error("You must be signed in.");
     }
@@ -311,7 +364,7 @@ export const listMyAuctionSeasons = query({
         }
         seenSeasonIds.add(season._id);
         result.push(
-          await withAuctionInfo(ctx, await seasonWithLeagueName(ctx, season, league), true),
+          await withAuctionInfo(ctx, season, await seasonWithLeagueName(ctx, season, league), true),
         );
       }
     }
@@ -328,7 +381,7 @@ export const listMyAuctionSeasons = query({
       const league = await ctx.db.get(season.leagueId);
       if (!league) continue;
       result.push(
-        await withAuctionInfo(ctx, await seasonWithLeagueName(ctx, season, league), false),
+        await withAuctionInfo(ctx, season, await seasonWithLeagueName(ctx, season, league), false),
       );
     }
 
@@ -358,6 +411,10 @@ export const getSeasonPublic = query({
       ...season,
       name: league.name,
       draftStatus: draft?.status ?? "pre_draft",
+      ...(draft?.endedAt !== undefined ? { draftEndedAt: draft.endedAt } : {}),
+      ...(draft?.scheduledStartAt !== undefined
+        ? { draftScheduledStartAt: draft.scheduledStartAt }
+        : {}),
       ...(draft?.sleeperDraftId !== undefined
         ? { sleeperDraftId: draft.sleeperDraftId }
         : {}),
@@ -409,7 +466,7 @@ export const createLeague = mutation({
     superflexPositions: v.array(positionValidator),
     // Opt in to keepers at creation time instead of only via the separate
     // setUseKeepers mutation after the fact - defaults to false (same as
-    // before this existed). Pro-gated the same way setUseKeepers is below.
+    // before this existed).
     useKeepers: v.optional(v.boolean()),
     // Set when this league is created via the "Import from Sleeper" wizard
     // (see convex/sleeper/league.ts's previewSleeperImport) - the league is
@@ -423,28 +480,15 @@ export const createLeague = mutation({
     espnLeagueId: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getCurrentUserId(ctx);
     if (!userId) {
       throw new Error("You must be signed in.");
     }
     const now = Date.now();
     const thisSeason = String(new Date().getFullYear());
-    const isPro = await hasProAccess(ctx, userId);
-    const freeLeaguesUsed = await countFreeLeagueGrantsForYear(
-      ctx,
-      userId,
-      thisSeason,
-    );
-    if (!isPro && freeLeaguesUsed >= FREE_LEAGUES_PER_YEAR) {
-      throw new Error(
-        `Free plan includes ${FREE_LEAGUES_PER_YEAR} leagues per year, and ` +
-          `you've already created ${freeLeaguesUsed} for ${thisSeason}. ` +
-          "Upgrade to Pro for more, or come back next year.",
-      );
-    }
-    if (args.useKeepers && !isPro) {
-      throw new Error("Keepers is a Pro feature. Upgrade to enable it.");
-    }
+    // InfiniDraft has no paid tier (sc-496): no yearly league cap and no
+    // keepers gate. The entitlement helpers in lib/entitlements.ts stay
+    // for InfiniLeague's future paid tools.
 
     const {
       name,
@@ -465,7 +509,7 @@ export const createLeague = mutation({
       leagueId,
       year: thisSeason,
       ...seasonFields,
-      // Keepers is a Pro feature (see setUseKeepers) and opt-in now - new
+      // Keepers is opt-in - new
       // leagues start with it explicitly off rather than relying on
       // "absent means true" (which stays true for every league created
       // before this, so existing leagues that rely on it keep working).
@@ -500,17 +544,6 @@ export const createLeague = mutation({
           { length: seasonFields.teamCount - 1 },
           (_, i) => `Team ${i + 2}`,
         ),
-      });
-    }
-
-    // Record the free-tier grant only once creation actually succeeds, and
-    // only for free users - a Pro user creating a league never consumes a
-    // year's free slot, so downgrading later still starts fresh.
-    if (!isPro) {
-      await ctx.db.insert("freeLeagueGrants", {
-        userId,
-        year: thisSeason,
-        createdAt: now,
       });
     }
 
@@ -570,28 +603,23 @@ export const updateSeason = mutation({
       );
     }
 
-    // Every field here except `name` is locked once the draft has started
-    // (see requireDraftNotStarted's comment) - compared field-by-field
-    // rather than rejecting the whole call so a rename still goes through
-    // mid-draft instead of needing its own dedicated mutation.
-    if (draft.startedAt !== undefined) {
-      const configUnchanged =
-        fields.teamCount === season.teamCount &&
-        fields.salaryCap === season.salaryCap &&
-        fields.scoring === season.scoring &&
-        fields.teScoring === (season.teScoring ?? "NONE") &&
-        fields.sixPointPassTds === (season.sixPointPassTds ?? false) &&
-        JSON.stringify(fields.rosterSlots) ===
-          JSON.stringify(season.rosterSlots) &&
-        JSON.stringify(fields.flexPositions) ===
-          JSON.stringify(season.flexPositions) &&
-        JSON.stringify(fields.superflexPositions) ===
-          JSON.stringify(season.superflexPositions);
-      if (!configUnchanged) {
+    // Story 491 (warn, not lock): after the start these settings still
+    // change (the app warns first), except where the picks already made
+    // can't fit - the budget can't drop below a team's spend, roster spots
+    // can't drop below a team's player count, and the team count stops at
+    // the first real pick (settingsChecks.ts).
+    const started = draft.startedAt !== undefined;
+    if (started) {
+      if (
+        fields.teamCount !== season.teamCount &&
+        (await draftHasRealPick(ctx, draft._id))
+      ) {
         throw new Error(
-          "This draft has already started - reopen pre-draft to change league settings.",
+          "The first pick has been made, so the team count can't change now.",
         );
       }
+      await assertBudgetFitsSpend(ctx, season, draft, fields.salaryCap);
+      await assertRosterFitsPicks(ctx, draft, fields.rosterSlots);
     }
 
     await ctx.db.patch(id, fields);
@@ -605,6 +633,9 @@ export const updateSeason = mutation({
     // These fields are also the league's shape (lib/leagueShape.ts), so
     // its rest-of-season board may need building for the new shape.
     await scheduleEnsureSeasonRosVor(ctx, id);
+    // More or fewer roster spots can finish or reopen a started draft, and
+    // move the pick clock (syncDraftStatus re-checks both).
+    if (started) await syncDraftStatus(ctx, draft._id);
     return await ctx.db.get(id);
   },
 });
@@ -688,6 +719,10 @@ export const importPreviousSeasonHistory = mutation({
       rosterSlots: newSeason.rosterSlots,
       flexPositions: newSeason.flexPositions,
       superflexPositions: newSeason.superflexPositions,
+      // A dynasty league was dynasty last season too (story 477).
+      ...(newSeason.leagueType !== undefined
+        ? { leagueType: newSeason.leagueType }
+        : {}),
       ...(args.sleeperLeagueId
         ? { sleeperLeagueId: args.sleeperLeagueId }
         : {}),
@@ -767,26 +802,15 @@ export const importPreviousSeasonHistory = mutation({
 // the whole league settings form. Doesn't touch keeperRules itself: turning
 // keepers back on later restores whatever formula/tier config was already
 // there.
-//
-// Keepers is a Pro feature - turning it on is rejected for a free-plan
-// owner server-side too, not just disabled in the UI (src/pages/Settings/
-// LeagueDetails.tsx), since this mutation is reachable directly. Turning
-// it off is always allowed (e.g. after a downgrade, or a Pro owner just
-// changing their mind) - only the true direction is gated.
 export const setUseKeepers = mutation({
   args: {
     id: v.id("seasons"),
     useKeepers: v.boolean(),
   },
   handler: async (ctx, args) => {
-    const { season } = await requireDraftNotStarted(ctx, args.id);
-    const league = await ctx.db.get(season.leagueId);
-    if (!league) {
-      throw new Error("League not found.");
-    }
-    if (args.useKeepers && !(await hasProAccess(ctx, league.ownerId))) {
-      throw new Error("Keepers is a Pro feature. Upgrade to enable it.");
-    }
+    // Still editable after the start (story 491) - existing keepers stay
+    // where they are either way.
+    await requireDraftOwner(ctx, args.id);
     await ctx.db.patch(args.id, { useKeepers: args.useKeepers });
     return await ctx.db.get(args.id);
   },
@@ -799,7 +823,7 @@ export const setUseKeepers = mutation({
 // for the case where the initial pick was simply wrong (e.g. a Sleeper
 // import that couldn't detect the linked league's draft type, or guessed
 // before the league's own draft settings existed) and nothing has actually
-// happened yet - guarded on requireDraftNotStarted AND zero existing
+// happened yet - guarded on requireNoRealPick AND zero existing
 // draftPicks (a pre-draft keeper is still a draftPicks row), not just the
 // former, since a keeper added under the old format would otherwise be left
 // with a price but no round (or vice versa).
@@ -809,7 +833,9 @@ export const setDraftType = mutation({
     draftType: draftTypeValidator,
   },
   handler: async (ctx, args) => {
-    const { season, draft } = await requireDraftNotStarted(ctx, args.id);
+    // A hard stop at the first real pick (story 491); keepers already block
+    // it below, since their cost is in that draft type's terms.
+    const { season, draft } = await requireNoRealPick(ctx, args.id, "the draft type");
     if (args.draftType === (season.draftType ?? "auction")) {
       return await ctx.db.get(args.id);
     }
@@ -823,13 +849,16 @@ export const setDraftType = mutation({
       );
     }
     await ctx.db.patch(args.id, { draftType: args.draftType });
+    // A started draft with no picks yet: snake/linear gets a pick clock,
+    // auction doesn't.
+    if (draft.startedAt !== undefined) await syncDraftStatus(ctx, draft._id);
     return await ctx.db.get(args.id);
   },
 });
 
 // Corrects a season's guillotine/redraft status after creation - unlike
 // setDraftType/setUseKeepers above, this is never locked to pre-draft (no
-// requireDraftNotStarted, no Pro gate): nothing about leagueType is tied to
+// requireNoRealPick, no Pro gate): nothing about leagueType is tied to
 // already-recorded picks or keeper prices, and a commissioner fixing a wrong
 // provider-import guess (see convex/sleeper/league.ts's isSleeperGuillotine
 // and yahoo/league.ts's scoring_type read) is exactly as likely to need
@@ -840,8 +869,13 @@ export const setLeagueType = mutation({
     leagueType: leagueTypeValidator,
   },
   handler: async (ctx, args) => {
-    await requireSeasonOwner(ctx, args.id);
+    const { season } = await requireSeasonOwner(ctx, args.id);
     await ctx.db.patch(args.id, { leagueType: args.leagueType });
+    // A dynasty league's carried rosters are off the draft board (story
+    // 477), so a change to or from dynasty clears the cached values.
+    if ((resolveLeagueType(season) === "dynasty") !== (args.leagueType === "dynasty")) {
+      await invalidateSeasonDraftValues(ctx, args.id);
+    }
     return await ctx.db.get(args.id);
   },
 });
@@ -921,12 +955,7 @@ async function deleteOneSeason(ctx: MutationCtx, seasonId: Id<"seasons">) {
     .withIndex("by_season", (q) => q.eq("seasonId", seasonId))
     .collect();
   for (const team of teams) {
-    for (const row of await ctx.db
-      .query("rosterPlayers")
-      .withIndex("by_team", (q) => q.eq("teamId", team._id))
-      .collect()) {
-      await ctx.db.delete(row._id);
-    }
+    await deleteTeamRosterData(ctx, team._id);
     await ctx.db.delete(team._id);
   }
 
@@ -991,6 +1020,7 @@ async function deleteOneSeason(ctx: MutationCtx, seasonId: Id<"seasons">) {
       .collect()) {
       await ctx.db.delete(row._id);
     }
+    await deleteDraftClock(ctx, draft._id);
     for (const row of await ctx.db
       .query("draftReportSummaries")
       .withIndex("by_draft_week_scoring", (q) => q.eq("draftId", draft._id))
@@ -1013,6 +1043,16 @@ async function deleteOneSeason(ctx: MutationCtx, seasonId: Id<"seasons">) {
   // leagueTeamMembers/Invites are what grant someone access to it.
   for (const row of await ctx.db
     .query("faAuctionSettings")
+    .withIndex("by_season", (q) => q.eq("seasonId", seasonId))
+    .collect()) {
+    await ctx.db.delete(row._id);
+  }
+  // Its scheduled jobs' health: nothing runs for a deleted season, so a
+  // failing row would never clear (story 196).
+  await clearSeasonJobHealth(ctx, seasonId);
+  // Its roster sync status - one row per season (story 264).
+  for (const row of await ctx.db
+    .query("faAuctionPlatformSync")
     .withIndex("by_season", (q) => q.eq("seasonId", seasonId))
     .collect()) {
     await ctx.db.delete(row._id);
@@ -1059,7 +1099,8 @@ const PURGE_BATCH_SIZE = 500;
 // from the first of these tables that still has any for the season, then
 // reschedules itself until they're all empty. Nothing reads these rows
 // without first loading their (already deleted) season, so it's fine for
-// them to linger for the few seconds this takes.
+// them to linger for the few seconds this takes (the bell, which reads
+// faAlerts by user, checks the season too - alerts.ts's liveSeasonIds).
 export const purgeSeasonData = internalMutation({
   args: { seasonId: v.id("seasons") },
   handler: async (ctx, { seasonId }) => {
@@ -1093,6 +1134,20 @@ export const purgeSeasonData = internalMutation({
         ctx.db
           .query("faAuctionProcessedDrops")
           .withIndex("by_season_txn_fpid", (q) => q.eq("seasonId", seasonId))
+          .take(PURGE_BATCH_SIZE),
+      // Story 264: a row per winning bid, and users' alerts about the
+      // league. Nothing acts on either once the season and its auction
+      // settings are gone, and the bell hides a deleted league's alerts
+      // until they're cleared here (alerts.ts's listMyAlerts).
+      () =>
+        ctx.db
+          .query("faAuctionMoveChecks")
+          .withIndex("by_season_status", (q) => q.eq("seasonId", seasonId))
+          .take(PURGE_BATCH_SIZE),
+      () =>
+        ctx.db
+          .query("faAlerts")
+          .withIndex("by_season", (q) => q.eq("seasonId", seasonId))
           .take(PURGE_BATCH_SIZE),
     ];
     for (const batch of batches) {

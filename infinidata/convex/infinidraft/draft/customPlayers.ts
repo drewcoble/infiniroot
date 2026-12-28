@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { mutation } from "../../_generated/server";
 import { positionValidator } from "../../positions";
+import { playerMatchFields } from "../../playerNameMatch";
 import { requireDraftStarted } from "../../lib/access";
 
 // Escape hatch for a real player the app has no data for - too recent a
@@ -18,9 +19,9 @@ export const addCustomPlayer = mutation({
     seasonId: v.id("seasons"),
     name: v.string(),
     position: positionValidator,
-    // Matches whatever week the caller's own getAllProjections subscription
-    // is reading (src/constants/general.ts's WEEK) so the projections row
-    // below actually shows up in it.
+    // Matches the week the draft room reads (src/constants/general.ts's
+    // WEEK) so the projections row below shows up in its custom-player read
+    // (roomPlayers.ts's getCustomDraftPlayers).
     week: v.string(),
   },
   handler: async (ctx, args) => {
@@ -65,6 +66,7 @@ export const addCustomPlayer = mutation({
     await ctx.db.insert("players", {
       fpid,
       name,
+      ...playerMatchFields(name),
       position: args.position,
       team: null,
       updatedAt: now,
@@ -73,8 +75,9 @@ export const addCustomPlayer = mutation({
     // $0/no-stats row, immune to the daily Sleeper/ESPN refetch's stale-row
     // prune (see projections.ts's upsertProjections, which skips negative
     // fpids specifically for this) - so this keeps resolving everywhere
-    // getAllProjections is read, indefinitely, without a parallel lookup
-    // path in every one of those call sites.
+    // projections are read, indefinitely, without a parallel lookup path in
+    // every one of those call sites (the draft room picks it up through
+    // roomPlayers.ts's getCustomDraftPlayers).
     await ctx.db.insert("projections", {
       fpid,
       season: season.year,

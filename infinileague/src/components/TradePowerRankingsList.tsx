@@ -78,7 +78,7 @@ export function TradePowerRankingsList({
                       <span
                         style={{
                           color:
-                            pointsDiff > 0 ? "#4ade80" : pointsDiff < 0 ? "#f87171" : undefined,
+                            pointsDiff > 0 ? "var(--glass-positive)" : pointsDiff < 0 ? "var(--glass-negative)" : undefined,
                         }}
                       >
                         {signedPoints(pointsDiff)}

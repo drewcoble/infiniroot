@@ -34,7 +34,7 @@ import {
 } from "../constants/general";
 import { MOBILE_HEADER_HEIGHT } from "@shared/constants";
 import { PlayerDetailModal } from "./PlayerDetailModal";
-import { GenericValuesNotice } from "./GenericValuesNotice";
+import { useDraftRoomPlayers } from "../hooks/useDraftRoomPlayers";
 import {
   SlotRow,
   type FilledSlotPlayer,
@@ -130,20 +130,12 @@ export function BudgetTab({ seasonId, mode }: BudgetTabProps) {
       : "skip",
   );
   const draftValues = draftValuesResult?.values;
-  const usingGenericValues = draftValuesResult?.isGeneric ?? false;
   // Name lookup for a filled slot's assigned player (see filledSlotPlayers
   // below) - unlike draftValues, this isn't drafted/kept-filtered, so it
   // covers keepers too.
-  const allProjections = useQuery(api.projections.getAllProjections, {
-    week: WEEK,
-  });
-  const nameByFpid = useMemo(() => {
-    const map = new Map<number, { name: string }>();
-    for (const row of allProjections ?? []) {
-      map.set(row.fpid, row);
-    }
-    return map;
-  }, [allProjections]);
+  // Picks are passed so a keeper outside the draft-relevant set still has
+  // a name.
+  const { playerByFpid: nameByFpid } = useDraftRoomPlayers(WEEK, picks);
 
   const [amounts, setAmounts] = useState<Record<string, number>>({});
   const [selectedFpid, setSelectedFpid] = useState<number | null>(null);
@@ -454,13 +446,17 @@ export function BudgetTab({ seasonId, mode }: BudgetTabProps) {
     }
   };
 
-  // Docks under just AppHeader on the Setup app's pre-draft tab, or under
-  // AppHeader + the Draft Room's MobileStatsRow (already fixed there for
-  // every Draft Room tab - see DraftTopBar.tsx) on the live tab.
-  const unallocatedBarTop =
-    mode === "live"
-      ? MOBILE_HEADER_HEIGHT + MOBILE_STATS_ROW_HEIGHT
-      : MOBILE_HEADER_HEIGHT;
+  // Docks under AppHeader + the Draft Room's MobileStatsRow (fixed there
+  // for every tab of an auction league - see DraftTopBar.tsx), before the
+  // start too now that the draft bar shows then (story 490). A live-synced
+  // draft hides the bar until the platform starts, so it docks under just
+  // AppHeader then.
+  const liveSyncedBeforeStart =
+    mode === "predraft" &&
+    !!(settings?.sleeperSyncEnabled || settings?.yahooSyncEnabled);
+  const unallocatedBarTop = liveSyncedBeforeStart
+    ? MOBILE_HEADER_HEIGHT
+    : MOBILE_HEADER_HEIGHT + MOBILE_STATS_ROW_HEIGHT;
 
   return (
     <Stack gap="md" py="sm">
@@ -538,7 +534,6 @@ export function BudgetTab({ seasonId, mode }: BudgetTabProps) {
                 {unallocatedBadgeLabel(unallocated)}
               </span>
             </Group>
-            {usingGenericValues && <GenericValuesNotice />}
 
             <Stack gap="md">
                 <div className={glass.card} style={{ padding: 12 }}>

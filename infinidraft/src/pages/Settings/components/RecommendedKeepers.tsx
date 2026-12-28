@@ -16,12 +16,11 @@ import { POSITION_COLORS } from "@shared/positionColors";
 import { RookieBadge } from "@shared/RookieBadge";
 import { useRookieFpids } from "../../../hooks/useRookieFpids";
 import {
-  computeKeeperCost,
   computeKeeperCostRound,
   expectedValueAtRound,
-  formulaForFpid,
   prospectiveKeeperStreak,
   roundFormulaForFpid,
+  suggestKeeperCost,
   valueImpliedRound,
   type KeeperPriceHistoryEntry,
   type KeeperRules,
@@ -250,8 +249,14 @@ export function RecommendedKeepers({
         const fairValue = draftValueByFpid.get(fpid)?.dollarValue;
         if (fairValue === undefined) return null;
 
-        const formula = formulaForFpid(keeperRules, fpid, player.position);
-        const keeperCost = computeKeeperCost(formula, entry.price);
+        // League-wide list with no team picked yet, so no per-keeper
+        // multiplier: the base formula, with the max cost applied.
+        const keeperCost = suggestKeeperCost(
+          keeperRules,
+          fpid,
+          player.position,
+          entry.price,
+        );
         if (keeperCost === null) return null;
 
         const savings = fairValue - keeperCost;

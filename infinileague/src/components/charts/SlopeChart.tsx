@@ -89,7 +89,7 @@ export function SlopeChart({
                     x2={right}
                     y1={y(row.before)}
                     y2={y(row.after)}
-                    stroke={color ?? "rgba(255, 255, 255, 0.18)"}
+                    stroke={color ?? "rgb(var(--glass-line-rgb) / calc(0.18 * var(--glass-line-k)))"}
                     strokeWidth={color ? 2 : 1}
                     strokeLinecap="round"
                   />

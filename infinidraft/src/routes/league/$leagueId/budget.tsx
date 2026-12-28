@@ -1,4 +1,6 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Navigate } from "@tanstack/react-router";
+import { useQuery } from "convex/react";
+import { api } from "@infinidata/api";
 import { Text } from "@mantine/core";
 import type { Id } from "@infinidata/dataModel";
 import { BudgetTab } from "../../../components/BudgetTab";
@@ -18,6 +20,15 @@ function BudgetRoute() {
   const { leagueId } = Route.useParams();
   const isNew = leagueId === "new";
   const phase = useDraftPhase(isNew ? undefined : (leagueId as Id<"seasons">));
+  const settings = useQuery(api.leagues.listSeasons, {})?.find(
+    (s) => s._id === leagueId,
+  );
+  // Budget planning is auction-only. A league switched to snake/linear (or
+  // one opened at this address) goes to the draft screen, where its tabs
+  // have no Budget tab.
+  if (settings && (settings.draftType ?? "auction") !== "auction") {
+    return <Navigate to="/league/$leagueId/draft" params={{ leagueId }} replace />;
+  }
   if (isNew) {
     return (
       <Text c="dimmed" size="sm">

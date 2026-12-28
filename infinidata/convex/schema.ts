@@ -1,3 +1,4 @@
+import { recapSectionsValidator } from "./infinidraft/gemini/reportStory";
 import { authTables } from "@convex-dev/auth/server";
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
@@ -8,6 +9,13 @@ import { liveGameValidator } from "./lib/liveGames";
 import { draftTypeValidator } from "./draftType";
 import { leagueTypeValidator } from "./leagueType";
 import { leagueShapeFieldsValidator } from "./lib/leagueShape";
+import { emailEventTypeValidator, emailSuppressionReasonValidator } from "./lib/emailSuppressions";
+import { waiverProviderValidator, waiverReadingsValidator } from "./lib/waiverSettingsCheck";
+import {
+  alertChannelValidator,
+  alertKindValidator,
+  alertLinkValidator,
+} from "./lib/alertKinds";
 
 // Shared by seasons/drafts below.
 const rosterSlotsValidator = v.object({
@@ -80,15 +88,27 @@ const keeperRulesValidator = v.object({
   ),
   maxKeepersPerTeam: v.optional(v.number()),
   maxConsecutiveYears: v.optional(v.number()),
+  // Dollar mode only (story 473's keeper rule builder): "each extra keeper
+  // costs more". Entry i is the multiplier for a team's (i+1)th keeper,
+  // REPLACING defaultFormula.multiplier for that keeper (Drew, Dec 23: they
+  // replace the base, they don't stack). Keepers past the list's end use
+  // the last entry. Absent or empty means every keeper uses the base
+  // multiplier. A team's keepers count in the order they were added. See
+  // src/lib/keeperCost.ts's formulaForKeeperNumber.
+  keeperOrderMultipliers: v.optional(v.array(v.number())),
+  // Dollar mode only: a cap on what any keeper costs, applied after the
+  // minimum. Absent means no cap.
+  maxCost: v.optional(v.number()),
   // Only meaningful when costMode is "round" (SNAKE_DRAFT.md §8) - two of a
   // team's keepers can independently compute to the SAME round (e.g. both
   // drafted round 7 last year, same roundsEarlier). Since a team only has
   // one slot per round, the second one has to move - this decides which
   // direction: "earlier" (a round closer to 1, i.e. a more expensive slot)
   // or "later" (a round further from 1, cheaper). Absent means "earlier" -
-  // see convex/infinidraft/draft/pickSlots.ts's resolveRoundConflict, which walks in
-  // this direction from the computed round until it finds this team's
-  // first open slot.
+  // see convex/infinidraft/draft/picks.ts's walkKeeperRound, which walks in
+  // this direction from the computed round until it finds one of this
+  // team's open picks (only for a round worked out from the rules; a round
+  // picked by hand asks earlier/later/cancel instead).
   roundConflictResolution: v.optional(
     v.union(v.literal("earlier"), v.literal("later")),
   ),
@@ -195,8 +215,77 @@ const rosVorBoardFields = {
   computedAt: v.number(),
 };
 
+// Which web app a person was in when their account was created (users.
+// createdApp below). Same four apps as yahooOAuthStates.app.
+export const signInAppValidator = v.union(
+  v.literal("infinidraft"),
+  v.literal("infinileague"),
+  v.literal("infinifaab"),
+  v.literal("infiniyoffs"),
+);
+
 export default defineSchema({
   ...authTables,
+
+  // Our users table is the source of truth for every user id (leagues,
+  // billing, Yoffs members, auction bids, invites) under both sign-in
+  // providers (epic 160). Redefined here over authTables.users with the
+  // same fields and indexes Convex Auth expects, plus the Clerk link, so
+  // when authTables goes away at the cutover (story 173) this definition
+  // stays and no id changes. See convex/lib/currentUser.ts and
+  // convex/lib/clerkUsers.ts.
+  users: defineTable({
+    // authTables.users (@convex-dev/auth 0.0.94) - keep in step with it
+    // until the cutover.
+    name: v.optional(v.string()),
+    image: v.optional(v.string()),
+    email: v.optional(v.string()),
+    emailVerificationTime: v.optional(v.number()),
+    phone: v.optional(v.string()),
+    phoneVerificationTime: v.optional(v.number()),
+    isAnonymous: v.optional(v.boolean()),
+    // Clerk's user id ("user_..."), written once when a Clerk sign-in is
+    // linked to this row (story 166).
+    clerkUserId: v.optional(v.string()),
+    // Set only on rows created for a new Clerk account - the "new account"
+    // moment the welcome email (story 178) hooks into. createdApp is the
+    // app they signed up in, when known (a row the Clerk webhook created
+    // first gets it on their first sign-in).
+    createdVia: v.optional(v.literal("clerk")),
+    createdApp: v.optional(signInAppValidator),
+    // When Clerk reported the account deleted (user.deleted webhook). The
+    // row and everything that points at it stays; the Clerk sign-in just
+    // stops resolving to it.
+    deletedAt: v.optional(v.number()),
+  })
+    .index("email", ["email"])
+    .index("phone", ["phone"])
+    .index("by_clerk_user_id", ["clerkUserId"]),
+
+  // Addresses internal.email.send never mails (convex/email.tsx), stored
+  // lowercased (convex/lib/emailSuppressions.ts). convex/emailEvents.ts adds
+  // a row on a hard bounce or a spam complaint (story 179); "manual" rows are
+  // added by hand in the dashboard. Rows are kept until someone deletes one.
+  emailSuppressions: defineTable({
+    email: v.string(),
+    reason: emailSuppressionReasonValidator,
+    createdAt: v.number(),
+  }).index("by_email", ["email"]),
+
+  // Resend's delivered, bounced and complained events for mail sent through
+  // internal.email.send (story 179, convex/emailEvents.ts), one row each,
+  // kept EMAIL_EVENT_RETENTION_MS (90 days) and purged by a daily cron.
+  emailEvents: defineTable({
+    email: v.string(),
+    type: emailEventTypeValidator,
+    // Resend's bounce.type / bounce.subType, e.g. "Permanent" / "General".
+    bounce: v.optional(v.object({ type: v.string(), subType: v.string() })),
+    // Resend's id for the email the event is about.
+    resendId: v.string(),
+    createdAt: v.number(),
+  })
+    .index("by_email", ["email"])
+    .index("by_created", ["createdAt"]),
 
   userProfiles: defineTable({
     // Optional + still indexed during migration away from tokenIdentifier;
@@ -301,11 +390,27 @@ export default defineSchema({
     // resolveFpidsByYahooId, the first real user of this field/index, and
     // YAHOO.md for what to check if it doesn't line up.
     yahooId: v.optional(v.number()),
+    // Name keys from playerNameMatch.ts's playerMatchFields, so the Yahoo
+    // syncs' name match (convex/infinidraft/yahoo/league.ts's
+    // matchPlayersToFpids) can look players up by index instead of reading
+    // the whole table (story 146). Optional only until players.ts's
+    // backfillPlayerMatchKeys has reached every older row; every write of
+    // a player's name sets them.
+    yahooNameKey: v.optional(v.string()),
+    matchName: v.optional(v.string()),
+    matchLastName: v.optional(v.string()),
     updatedAt: v.number(),
   })
     .index("by_fpid", ["fpid"])
     .index("by_espn_id", ["espnId"])
-    .index("by_yahoo_id", ["yahooId"]),
+    .index("by_yahoo_id", ["yahooId"])
+    .index("by_yahoo_name_position", ["yahooNameKey", "position"])
+    .index("by_match_name_team", ["matchName", "team"])
+    .index("by_match_last_name", ["matchLastName", "position", "team"])
+    // Rookies only (yearsExp === 0), for players.ts's getRookieFpids and the
+    // draft-room player set's rookie flags, so neither reads every player
+    // (story 456).
+    .index("by_years_exp", ["yearsExp"]),
 
   // A platform's own position for a player, only where it differs from
   // players.position (Sleeper's) - ESPN lists Velus Jones Jr. at RB, Sleeper
@@ -697,6 +802,22 @@ export default defineSchema({
     fetchedAt: v.number(),
   }).index("by_fpid", ["fpid"]),
 
+  // The draft room's slice of `injuries` above: just the designation each
+  // draft-room table shows. Kept in its own table because Convex re-runs
+  // (and resends) a query whenever any document it read is written, and
+  // `injuries` rows are also written by Jev's assessment pass - up to 40
+  // patches a run, each one would otherwise resend the whole injury list
+  // to every open draft tab. Written only by convex/injuries.ts's
+  // syncInjuryStatuses (from applyInjuryFetch, in the same transaction),
+  // and only when status/statusShort actually change, so comment, practice
+  // and assessment updates never touch it. One row per currently-injured
+  // player, same as `injuries`.
+  injuryStatuses: defineTable({
+    fpid: v.number(),
+    status: v.string(),
+    statusShort: v.string(),
+  }).index("by_fpid", ["fpid"]),
+
   // Append-only injury-status history, captured going forward from whenever
   // this table was introduced - Sleeper's injury_status field (above) is a
   // "right now" value with no historical archive, so past seasons can never
@@ -815,16 +936,16 @@ export default defineSchema({
   }).index("by_owner", ["ownerId"]),
 
   // Permanent, non-decrementing record of "this user used one of their
-  // free-tier league slots for this calendar year" - see convex/leagues.ts's
-  // createLeague. Rows are never deleted, not even when the league they
+  // free-tier league slots for this calendar year". No longer written:
+  // InfiniDraft dropped its league cap (sc-496). Kept with
+  // lib/entitlements.ts for a future paid tier in InfiniLeague. Rows are never deleted, not even when the league they
   // were granted for is later deleted via deleteLeague - that's the whole
   // point: the free-tier gate counts grant rows here, not how many leagues
   // currently exist, so deleting a league and immediately creating a new
   // one doesn't refund the free slot. One row per free league creation (up
   // to FREE_LEAGUES_PER_YEAR per (userId, year) - see convex/billing/
-  // entitlements.ts) - a Pro user never gets a row written (see
-  // hasProAccess check in createLeague), so downgrading back to free later
-  // still starts fresh based only on actual free-tier usage history.
+  // entitlements.ts) - a Pro user never got a row written, so downgrading
+  // back to free later started fresh based only on free-tier usage.
   freeLeagueGrants: defineTable({
     userId: v.id("users"),
     year: v.string(),
@@ -851,6 +972,10 @@ export default defineSchema({
     // commissioner may need to correct a wrong Sleeper-import guess
     // mid-season, which is exactly when guillotine status matters most.
     leagueType: v.optional(leagueTypeValidator),
+    // Taxi squad size for a dynasty league (story 477) - read from Sleeper's
+    // settings.taxi_slots on every roster sync, or set by hand. Taxi spots
+    // don't count against rosterSlots. Absent means 0 (no taxi squad).
+    taxiSlots: v.optional(v.number()),
     salaryCap: v.number(),
     scoring: scoringValidator,
     // TE-only reception bonus / 6pt-passing-TD toggle - both v.optional since
@@ -903,6 +1028,13 @@ export default defineSchema({
     dailyWaiversHour: v.optional(v.number()),
     useKeepers: v.optional(v.boolean()),
     keeperRules: v.optional(keeperRulesValidator),
+    // InfiniDraft's guided league setup (story 473): the step the
+    // commissioner last reached, so leaving and coming back resumes there,
+    // and when they finished it. A season with neither (every league from
+    // before setup existed) is treated as set up. See
+    // convex/infinidraft/draft/setup.ts.
+    draftSetupStep: v.optional(v.string()),
+    draftSetupCompletedAt: v.optional(v.number()),
     createdAt: v.number(),
   })
     .index("by_league_year", ["leagueId", "year"]),
@@ -924,6 +1056,20 @@ export default defineSchema({
     // practice this is always absent and resolveDraftType falls through to
     // the season's own draftType.
     draftType: v.optional(draftTypeValidator),
+    // Story 495: the owner's snake/linear strategy preset (which position
+    // each round leans toward, built client-side from the roster in
+    // src/lib/snakePresets.ts). The snake counterpart of an auction's
+    // budget plan; feeds pick suggestions (story 471), never autopick.
+    // Absent means not picked.
+    snakeStrategy: v.optional(
+      v.union(
+        v.literal("balanced"),
+        v.literal("heroRb"),
+        v.literal("zeroRb"),
+        v.literal("onesies"),
+        v.literal("superflexHeavy"),
+      ),
+    ),
     salaryCap: v.optional(v.number()),
     rosterSlots: v.optional(rosterSlotsValidator),
     flexPositions: v.optional(v.array(positionValidator)),
@@ -957,14 +1103,37 @@ export default defineSchema({
       v.literal("in_progress"),
       v.literal("complete"),
     ),
-    // Set once, explicitly, by convex/infinidraft/draft/lifecycle.ts's startDraft (and
-    // cleared by its reopenPreDraft) - the actual "has this draft been
-    // deliberately started" flag. `status` above is still derived (see
+    // When the draft started (story 490: its set start time, its first
+    // non-keeper pick, or a live-synced platform's start - see
+    // convex/infinidraft/draft/lifecycle.ts). `status` above is still derived (see
     // convex/infinidraft/draft/status.ts's syncDraftStatus) but now as a function of
     // this field plus roster fullness, NOT of raw pick count - a keeper
     // added before the draft starts must not flip status away from
     // "pre_draft", since keepers are just draftPicks rows with isKeeper: true.
     startedAt: v.optional(v.number()),
+    // Story 492: the commissioner ended the draft early with empty spots
+    // (End draft in Options). While set, status is "complete" whatever the
+    // roster count. endedAtSequence is the highest pick sequence at the
+    // end, so Reopen can tell whether a pick was added after (only a
+    // live-synced platform pick can be; in-app picks are refused).
+    endedAt: v.optional(v.number()),
+    endedAtSequence: v.optional(v.number()),
+    // What started it. A "first_pick" start goes back to not started if
+    // that pick is taken back with no other real pick left (see
+    // lifecycle.ts's revertFirstPickStartIfEmpty).
+    startedBy: v.optional(
+      v.union(
+        v.literal("scheduled"),
+        v.literal("first_pick"),
+        v.literal("platform"),
+      ),
+    ),
+    // The draft's set start time (setup or Options), and the scheduled job
+    // that starts it then - see lifecycle.ts's setDraftStartTime. Absent
+    // means no set time: the first non-keeper pick starts it. Kept after
+    // the start as the record of the planned time; the job id is cleared.
+    scheduledStartAt: v.optional(v.number()),
+    scheduledStartJobId: v.optional(v.id("_scheduled_functions")),
     // How this draft's picks got into the database when they weren't run
     // through this app's own live auction - absent means a real in-app
     // draft (or a season with no history at all yet). Set by
@@ -1016,6 +1185,23 @@ export default defineSchema({
     // Yahoo's own draft_status leaves "predraft" instead).
     yahooSyncEnabled: v.optional(v.boolean()),
     yahooSyncGeneration: v.optional(v.number()),
+    // Pick clock settings for a snake/linear draft (story 458) - absent
+    // means the clock is off, which is also every draft's default. Edited
+    // pre-draft only, like the rest of the draft settings. pickSeconds of 8
+    // hours or more is a slow draft; the overnight pause (Eastern time,
+    // minutes after midnight) only applies to a slow draft and is kept but
+    // ignored on a shorter clock. The live countdown itself lives in
+    // draftClocks below, not here. Auction drafts ignore this (their clock
+    // is a separate story).
+    pickClock: v.optional(
+      v.object({
+        enabled: v.boolean(),
+        pickSeconds: v.number(),
+        overnightPause: v.boolean(),
+        pauseStartMinute: v.number(),
+        pauseEndMinute: v.number(),
+      }),
+    ),
     createdAt: v.number(),
   })
     .index("by_season_kind", ["seasonId", "kind"])
@@ -1042,6 +1228,68 @@ export default defineSchema({
     syncError: v.optional(v.string()),
     syncErrorCount: v.optional(v.number()),
   }).index("by_draft", ["draftId"]),
+
+  // The live snake/linear pick clock (story 458), at most one row per draft,
+  // present only while a clock is actually running, paused or expired for
+  // the team on the clock. Kept off `drafts` for the same reason as
+  // draftSyncStatus above: it changes on every pick and at every overnight
+  // pause edge, and almost every Draft Room query reads the drafts doc.
+  // turnKey ("round:pickInRound") is the slot this clock is timing; a pick,
+  // undo or correction that moves the next open slot starts a fresh clock.
+  // generation is bumped on every write, and the one scheduled job
+  // (scheduledJobId, due at nextTransitionAt) carries the generation it was
+  // scheduled for, so a job left over from before a pick, pause or undo
+  // sees it's stale and does nothing. Clients count down from
+  // state.endsAt against server time - nothing writes once per second.
+  draftClocks: defineTable({
+    draftId: v.id("drafts"),
+    turnKey: v.string(),
+    pickMs: v.number(),
+    generation: v.number(),
+    state: v.union(
+      v.object({
+        status: v.literal("running"),
+        runningSince: v.number(),
+        endsAt: v.number(),
+      }),
+      v.object({
+        status: v.literal("paused"),
+        reason: v.literal("overnight"),
+        remainingMs: v.number(),
+        resumesAt: v.number(),
+      }),
+      v.object({
+        status: v.literal("paused"),
+        reason: v.literal("commissioner"),
+        remainingMs: v.number(),
+      }),
+      v.object({
+        status: v.literal("expired"),
+        expiredAt: v.number(),
+      }),
+    ),
+    nextTransitionAt: v.optional(v.number()),
+    scheduledJobId: v.optional(v.id("_scheduled_functions")),
+    // The team on the clock is on autopick (story 459): this turn runs a
+    // short clock (pickClock.ts's AUTOPICK_TURN_MS) and autopicks when it
+    // ends. Absent on clocks from before autopick, which means false.
+    autopick: v.optional(v.boolean()),
+    updatedAt: v.number(),
+  }).index("by_draft", ["draftId"]),
+
+  // Teams on autopick in a snake/linear draft (story 459), one row per
+  // team that's on it - absence means off. A team goes on autopick when
+  // its pick clock runs out ("missed") or when the host turns it on
+  // ("host"), and stays on until the host turns it off or makes a pick for
+  // it (the manager is back). Kept off `drafts` for the same reason as
+  // draftClocks: it changes mid-draft and almost every Draft Room query
+  // reads the drafts doc.
+  draftAutopickTeams: defineTable({
+    draftId: v.id("drafts"),
+    teamId: v.id("seasonTeams"),
+    reason: v.union(v.literal("missed"), v.literal("host")),
+    since: v.number(),
+  }).index("by_draft_team", ["draftId", "teamId"]),
 
   // The season's durable team roster - one table shared by every draft in
   // the season (mock or real), so mocks can't diverge in team count/shape.
@@ -1076,7 +1324,8 @@ export default defineSchema({
     // infinileague then shows the team's initials.
     logoUrl: v.optional(v.string()),
     // In-season FAAB spent so far, synced from the linked provider roster -
-    // defaults to 0 until the first sync.
+    // defaults to 0 until the first sync. InfiniFaab reads it only when the
+    // league mirrors FAAB on the platform (faAuctionSettings.faabMode).
     faabSpent: v.optional(v.number()),
     // Overrides seasons.faabBudget for this team only.
     faabBudgetOverride: v.optional(v.number()),
@@ -1091,9 +1340,17 @@ export default defineSchema({
     ties: v.optional(v.number()),
     pointsFor: v.optional(v.number()),
     pointsAgainst: v.optional(v.number()),
-    // Only meaningful when seasons.waiverType is "priority" - lower means
-    // higher priority (1 = first). Absent for a FAAB league.
+    // The provider's waiver priority as of the last sync - lower means
+    // higher priority (1 = first). Sleeper and Yahoo report it for every
+    // league; ESPN only for a priority league.
     waiverPosition: v.optional(v.number()),
+    // InfiniFaab's own waiver order (1 = first) - the spot a team applies to
+    // a tied auction (convex/infinileague/auction/waiverOrder.ts). Seeded
+    // from waiverPosition when the auction is turned on, then owned here:
+    // later provider syncs never overwrite it, since on Yahoo nobody claims
+    // waivers and the provider's order never moves. A win on an applied
+    // waiver sends the winner to the bottom.
+    auctionWaiverPosition: v.optional(v.number()),
   }).index("by_season", ["seasonId"]),
 
   // One team's currently-rostered players, synced from whichever provider
@@ -1102,15 +1359,47 @@ export default defineSchema({
   // convex/espn/league.ts's syncEspnLeagueRoster) - provider-agnostic by
   // design, since the only consumer (convex/lib/faab.ts) only ever
   // needs "which fpids does this team currently have," never which provider
-  // synced them. Replace-all-on-sync per team: every existing row for a
-  // teamId is deleted and reinserted fresh on each sync, the same pattern
-  // upsertProjections uses for injuries/rankings - simpler than diffing
-  // adds/drops, and in-season roster syncs are manually triggered (not
-  // high-frequency) so the delete+reinsert cost is a non-issue.
+  // synced them. Diffed per team on each sync (convex/rosterSync.ts's
+  // replaceRosterForTeam): players gone from the team are deleted, new ones
+  // inserted, a changed reserve flag patched, and unchanged rows left alone
+  // - InfiniFaab syncs auction leagues every 30 minutes and before each
+  // close (convex/infinileague/auction/platformSync.ts), and rewriting every
+  // row re-ran every screen that reads rosters (story 145).
+  // syncedAt: when this row was last written (inserted or patched), not
+  // when the team last synced - an unchanged row keeps its old value. The
+  // team's last sync time lives in rosterSyncs below.
+  // reserve: the player sits in a slot that doesn't count against the
+  // roster limit on the provider - Yahoo's IR/IR+/NA, Sleeper's IR and taxi,
+  // ESPN's IR (the same slots each provider's settings mapping leaves out of
+  // seasons.rosterSlots). Absent means an active spot, or a sync from before
+  // the field existed. InfiniFaab's drop check (auction/dropList.ts) reads it.
   rosterPlayers: defineTable({
     seasonId: v.id("seasons"),
     teamId: v.id("seasonTeams"),
     fpid: v.number(),
+    syncedAt: v.number(),
+    reserve: v.optional(v.boolean()),
+    // The reserve player sits on the taxi squad, not IR (Sleeper's
+    // roster.taxi) - story 477's dynasty rosters tell the two apart.
+    // Always set alongside reserve: true. Absent means not taxi.
+    taxi: v.optional(v.boolean()),
+  })
+    .index("by_season", ["seasonId"])
+    .index("by_team", ["teamId"])
+    // One player's row in one season - InfiniFaab's "is he rostered" check
+    // (auction/eligibility.ts's isFpidEligible), so a bid reads
+    // one row instead of the whole league's rosters.
+    .index("by_season_fpid", ["seasonId", "fpid"]),
+
+  // When each team's roster last synced from its provider - one row per
+  // team, written by every replaceRosterForTeam (convex/rosterSync.ts)
+  // whether or not any player changed. infinileague's getRosterSyncStatus
+  // reads it to decide when rosters are stale. Kept out of seasonTeams on
+  // purpose: a write there every 30 minutes would re-run every screen that
+  // reads the league's teams (story 145).
+  rosterSyncs: defineTable({
+    seasonId: v.id("seasons"),
+    teamId: v.id("seasonTeams"),
     syncedAt: v.number(),
   })
     .index("by_season", ["seasonId"])
@@ -1217,8 +1506,8 @@ export default defineSchema({
   // schedule (convex/tank01/schedule.ts) - the one piece of "when does this
   // player's own game happen" context infinifaab's Sleeper bid-eligibility
   // now directly depends on: kickoffAt gates rule 1's always-open weekly
-  // cycle and rule 2's drop-cycle fold-into-weekly exception (see convex/
-  // infinileague/auction/eligibility.ts and convex/sleeper/transactions.ts).
+  // cycle and a dropped player's pin-to-weekly check (see convex/
+  // infinileague/auction/eligibility.ts and drops.ts).
   // estimatedEndAt (kickoff + a fixed ~3.5h game-length approximation -
   // Tank01's schedule endpoint gives kickoff only, not a real final-whistle
   // timestamp) is otherwise unused today, kept from an earlier abandoned
@@ -1289,8 +1578,8 @@ export default defineSchema({
   // abandoned) and Yahoo's own sync has never set it - left in place
   // (harmless, always undefined in practice) rather than migrating it out
   // for a field with no real cost to leaving alone. Refreshed on its own
-  // frequent cron (see convex/crons.ts) - much tighter than rosterPlayers'
-  // manual/daily cadence, since a stale read here risks declaring an
+  // frequent cron (see convex/crons.ts) - tighter than rosterPlayers'
+  // cadence, since a stale read here risks declaring an
   // auction winner for a player someone already grabbed for real.
   waiverPlayers: defineTable({
     seasonId: v.id("seasons"),
@@ -1303,14 +1592,21 @@ export default defineSchema({
   // Per-season auction configuration, set by the commissioner in
   // infinifaab's Settings tab (convex/infinileague/auction/*) - absent
   // entirely means the feature has never been turned on for this season.
-  // tieBreakMode is the commissioner's explicit choice (no silent default)
-  // between earliest-bid-wins and waiver-order-wins, the two conventions
-  // real fantasy platforms use - see convex/infinileague/auction/bids.ts.
-  // dropCycleDurationHours is optional (added after launch, so existing rows
-  // lack it - read with a `?? 48` fallback everywhere, same as
-  // DEFAULT_SETTINGS) - how long a Sleeper drop-triggered dedicated cycle
-  // (faAuctionCycles.type "playerDrop") stays open, see sleeper/
-  // transactions.ts's detectSleeperDrops.
+  // tieBreakMode is the retired per-league tie setting, no longer read or
+  // written: every league uses one tie rule now (first bid wins, with a
+  // waiver option - convex/infinileague/auction/ranking.ts). Kept optional
+  // only so existing rows still validate.
+  // dropDelayDays: a player dropped on day N joins day N+dropDelayDays's
+  // daily run (see convex/infinileague/auction/drops.ts) - optional, read
+  // with a `?? 1` fallback (DEFAULT_SETTINGS). dropCycleDurationHours is
+  // the retired per-player drop window's length, no longer read or written;
+  // kept only so existing rows still validate.
+  // faabMode: where a team's remaining FAAB comes from (convex/lib/
+  // faabLedger.ts). "infinifaab" - InfiniFaab's ledger is the only record
+  // (platform FAAB off, the Yahoo default); "mirrored" - the platform keeps
+  // FAAB too, and the ledger only covers awards it hasn't caught up to yet.
+  // Optional, read with a "infinifaab" fallback (DEFAULT_FAAB_MODE). Set by
+  // the setup flow from the settings check.
   faAuctionSettings: defineTable({
     seasonId: v.id("seasons"),
     enabled: v.boolean(),
@@ -1321,16 +1617,71 @@ export default defineSchema({
     minIncrement: v.number(),
     startingBid: v.number(),
     antiSnipeMinutes: v.number(),
-    tieBreakMode: v.union(v.literal("earliest"), v.literal("waiverOrder")),
+    tieBreakMode: v.optional(v.union(v.literal("earliest"), v.literal("waiverOrder"))),
     dropCycleDurationHours: v.optional(v.number()),
+    dropDelayDays: v.optional(v.number()),
+    faabMode: v.optional(v.union(v.literal("infinifaab"), v.literal("mirrored"))),
+    // Whether the commissioner can record FAAB traded between teams
+    // (infinileague/auction/faabTrades.ts). Unset reads as off.
+    faabTradesAllowed: v.optional(v.boolean()),
+    // When the commissioner last turned the auction on (settings.ts). Yahoo
+    // waiver claims from before it are history, not claims to undo (story
+    // 210, moveChecks.ts). Unset on leagues turned on before it existed.
+    enabledAt: v.optional(v.number()),
+    // Story 120, the season calendar (lib/seasonCalendar.ts). All optional:
+    // a league that never set them runs from the moment the auction is on,
+    // all season, with every team able to bid - exactly as before.
+    // When bidding opens (no weekly run starts before it).
+    biddingOpensAt: v.optional(v.number()),
+    // When bidding stops: no run that would close after it starts, and
+    // open runs are pulled in to close by it. Kind and week say how the
+    // commissioner picked it (end of the regular season or the playoffs,
+    // as the last NFL week counted, a date, or "none": doesn't stop).
+    // No kind is the default (story 279): when the league's season ends on
+    // the platform, playoffs included. calendar.ts's
+    // applyPlatformSeasonEnd keeps biddingStopsAt in step with the
+    // platform's end as each sync reads it, and leaves it unset (no stop)
+    // until a read gives one.
+    biddingStopsAt: v.optional(v.number()),
+    biddingStopKind: v.optional(
+      v.union(
+        v.literal("regularSeason"),
+        v.literal("playoffs"),
+        v.literal("date"),
+        v.literal("none"),
+      ),
+    ),
+    biddingStopWeek: v.optional(v.number()),
+    // Commissioner pause: no new runs start; open runs finish as scheduled.
+    runsPaused: v.optional(v.boolean()),
+    runsPausedAt: v.optional(v.number()),
+    // Whether teams out of the playoffs can still bid (absent = they can).
+    // eliminatedTeamIds is refreshed from the platform's playoff bracket
+    // (calendar.ts's refreshPlayoffEliminations) only while this is false.
+    eliminatedTeamsCanBid: v.optional(v.boolean()),
+    eliminatedTeamIds: v.optional(v.array(v.id("seasonTeams"))),
+    // Story 88, the commissioner setup flow (infinileague/auction/setup.ts).
+    // Kept here so any device picks up where the commissioner stopped.
+    // step: the step to pick up on (2-6; step 1, connecting the league, is
+    // done before setup starts). handChecks: settings InfiniFaab can't read
+    // that the commissioner confirmed by hand, by the settings check's key
+    // (lib/waiverSettingsCheck.ts), with when. completedAt: when setup
+    // turned the auction on.
+    setup: v.optional(
+      v.object({
+        step: v.optional(v.number()),
+        handChecks: v.optional(v.array(v.object({ key: v.string(), at: v.number() }))),
+        completedAt: v.optional(v.number()),
+      }),
+    ),
   }).index("by_season", ["seasonId"]),
 
   // A bidding window scoped by `type`: "weekly" is the always-on recurring
   // cycle (one per season, membership computed dynamically by
-  // eligibility.ts - never a fixed player list); "playerDrop" and "manual"
-  // are dedicated cycles scoped to a fixed, explicit set of fpids (see
-  // faAuctionFpidCycles below), created respectively by a detected Sleeper
-  // drop transaction (sleeper/transactions.ts's detectSleeperDrops) or a
+  // eligibility.ts - never a fixed player list); "daily", "playerDrop" and
+  // "manual" are dedicated cycles scoped to a fixed, explicit set of fpids
+  // (see faAuctionFpidCycles below), created respectively by a detected
+  // drop (infinileague/auction/drops.ts) or a
   // commissioner (cycles.ts's startManualAuctionCycle). Multiple cycles can
   // be open at once per season now (one weekly + any number of dedicated),
   // but a given fpid can only ever be scoped to one open cycle at a time -
@@ -1338,9 +1689,17 @@ export default defineSchema({
   // convex/infinileague/auction/cycles.ts's ensureAuctionCycles creates the
   // next weekly cycle whenever a season with faAuctionSettings.enabled has
   // no open, non-expired one. closeJobId is the convex/scheduler id for the
-  // precise close call (internal.infinileague.auction.cycles.closeCycle) -
+  // precise close call (internal.infinileague.auction.platformSync.
+  // closeCycleWithSync, which syncs the platform and then runs cycles.ts's
+  // closeCycle) -
   // stored so an anti-snipe extension (convex/infinileague/auction/bids.ts's
   // placeBid) can cancel and reschedule it at the new closesAt.
+  //
+  // "daily" is one day's run for every player dropped into it (see
+  // convex/infinileague/auction/drops.ts) - `runDate` ("2026-12-11", the
+  // run's day in the auction's time zone) identifies it, since anti-snipe
+  // can move closesAt. "playerDrop" is the retired one-window-per-dropped-
+  // player cycle, kept for existing rows.
   //
   // `type` is v.optional for existing rows predating this field - a one-off
   // migration mutation backfills every row to "weekly" (the only type that
@@ -1348,56 +1707,166 @@ export default defineSchema({
   faAuctionCycles: defineTable({
     seasonId: v.id("seasons"),
     type: v.optional(
-      v.union(v.literal("weekly"), v.literal("playerDrop"), v.literal("manual")),
+      v.union(
+        v.literal("weekly"),
+        v.literal("daily"),
+        v.literal("playerDrop"),
+        v.literal("manual"),
+      ),
     ),
+    runDate: v.optional(v.string()),
     opensAt: v.number(),
     closesAt: v.number(),
     status: v.union(v.literal("open"), v.literal("closed")),
     closeJobId: v.optional(v.id("_scheduled_functions")),
+    // The run report's waiver order change (team ids, first to last), set
+    // by closeCycle only when a win on waiver moved the order in this run.
+    waiverOrderBefore: v.optional(v.array(v.id("seasonTeams"))),
+    waiverOrderAfter: v.optional(v.array(v.id("seasonTeams"))),
+    // Commissioner-only notes from closeCycle, e.g. a tie a team couldn't
+    // answer with a waiver because it had no waiver position.
+    warnings: v.optional(v.array(v.string())),
+    // Set by closeCycle when the league is linked to a platform and the
+    // sync right before close didn't work (faAuctionPlatformSync below) -
+    // its results are "rosters not confirmed". Absent means confirmed, or
+    // a league with no platform to confirm against.
+    rostersUnconfirmed: v.optional(v.boolean()),
+    // Story 89: the earliest resolvedFinishBy among this run's wins - when
+    // the commissioner's first move on the platform is due. Set by
+    // closeCycle; absent with no wins or no platform timing rules.
+    finishBy: v.optional(v.number()),
   })
     .index("by_season_status", ["seasonId", "status"])
     .index("by_season_type_status", ["seasonId", "type", "status"]),
 
-  // The exclusivity lock for dedicated ("playerDrop"/"manual") cycles: a row
-  // exists here IF AND ONLY IF that fpid is currently scoped to a specific
-  // open dedicated cycle. Inserted transactionally when such a cycle is
-  // created (one row per scoped fpid, see cycles.ts's
-  // openDedicatedCycleHandler) and deleted transactionally when that cycle
-  // closes (cycles.ts's closeCycleHandler), whatever the outcome. A "weekly"
-  // cycle never has rows here - its membership is fully dynamic, computed by
-  // eligibility.ts, not a fixed list. This table is what lets eligibility.ts
+  // One row per auction season: how InfiniFaab's own platform sync is going
+  // (convex/infinileague/auction/platformSync.ts) - the scheduled roster
+  // sync and the sync right before every close. lastSyncedAt is the last
+  // sync that worked (Settings shows it); failingSince is set by the first
+  // failure after that and cleared by the next success (the commissioner's
+  // Dashboard notice, and closeCycle's "rosters not confirmed").
+  // lastError is the provider's message, kept for debugging and never
+  // sent to the app.
+  faAuctionPlatformSync: defineTable({
+    seasonId: v.id("seasons"),
+    lastSyncedAt: v.optional(v.number()),
+    lastAttemptAt: v.number(),
+    failingSince: v.optional(v.number()),
+    lastError: v.optional(v.string()),
+  }).index("by_season", ["seasonId"]),
+
+  // One row per auction season: the league's waiver settings as last read
+  // from its platform (story 86's settings check - lib/
+  // waiverSettingsCheck.ts compares them to the recommendations on every
+  // read). Written by InfiniFaab's platform sync and the settings-only read
+  // when a run opens (infinileague/auction/settingsCheck.ts), and only when
+  // a value changed - readAt is when they were first read as they are now,
+  // not the last sync (faAuctionPlatformSync has that).
+  faPlatformWaiverSettings: defineTable({
+    seasonId: v.id("seasons"),
+    provider: waiverProviderValidator,
+    readings: waiverReadingsValidator,
+    readAt: v.number(),
+  }).index("by_season", ["seasonId"]),
+  // One row per (auction season, scheduled job): how each of InfiniFaab's
+  // background jobs last went for that league (story 112, convex/
+  // infinileague/auction/jobHealth.ts). Jobs: "rosterSync" (platformSync.ts,
+  // scheduled and pre-close), "close" (a run's scheduled close), "dropDetection"
+  // (drops.ts), "waiverRefresh" (waiverSync.ts, Yahoo) and "cycleBackstop"
+  // (cycles.ts's ensureAuctionCycles). failingSince is set by the first
+  // failure after a success and cleared by the next success; only failing
+  // rows sit in the failing indexes' range, so the admin view and the
+  // commissioner's Dashboard read just those, and a routine success never
+  // re-runs them. lastError is the raw message, for the admin view only -
+  // commissioners get a plain sentence per job. cycleId: the run whose
+  // close failed ("close" only).
+  faAuctionJobHealth: defineTable({
+    seasonId: v.id("seasons"),
+    job: v.union(
+      v.literal("rosterSync"),
+      v.literal("close"),
+      v.literal("dropDetection"),
+      v.literal("waiverRefresh"),
+      v.literal("cycleBackstop"),
+    ),
+    lastSuccessAt: v.optional(v.number()),
+    lastErrorAt: v.optional(v.number()),
+    lastError: v.optional(v.string()),
+    failingSince: v.optional(v.number()),
+    // Failures in a row since the last success (0 or absent when healthy).
+    consecutiveFailures: v.optional(v.number()),
+    cycleId: v.optional(v.id("faAuctionCycles")),
+  })
+    .index("by_season_job", ["seasonId", "job"])
+    .index("by_season_failing", ["seasonId", "failingSince"])
+    .index("by_failing", ["failingSince"]),
+
+  // The exclusivity lock pinning an fpid to one open cycle: a row exists
+  // here IF AND ONLY IF that fpid is currently scoped to a specific open
+  // cycle - a daily run or manual cycle (fixed player lists), or the weekly
+  // cycle for a dropped player pinned there (drops.ts - the weekly cycle's
+  // own membership is otherwise dynamic, computed by eligibility.ts).
+  // Inserted transactionally when the fpid is scoped and deleted
+  // transactionally when that cycle closes (cycles.ts's closeCycleHandler),
+  // whatever the outcome. This table is what lets eligibility.ts
   // and cycles.ts answer "is fpid X already locked to a cycle" (by_season_fpid),
   // "which fpids does cycle Y own" (by_cycle), and "every locked fpid this
   // season" (by_season) as single indexed lookups instead of scanning every
   // open cycle.
+  // carriedOver: the player's win failed at close for lack of a drop and
+  // he was moved into this run (closeCycle). On a league with a waiver
+  // sync (Yahoo), he stays only while the platform still shows him on
+  // waivers - replaceWaiverPlayersForSeason takes him out otherwise
+  // (by_season_carried).
   faAuctionFpidCycles: defineTable({
     seasonId: v.id("seasons"),
     fpid: v.number(),
     cycleId: v.id("faAuctionCycles"),
+    carriedOver: v.optional(v.boolean()),
+    // When the platform shows the player dropped (drops.ts) - the start of
+    // the player's waiver period there, for the run's finish-by time
+    // (story 89). Absent on carried-over wins, manual runs and rows from
+    // before it existed.
+    droppedAt: v.optional(v.number()),
   })
     .index("by_season_fpid", ["seasonId", "fpid"])
-    .index("by_cycle", ["cycleId"]),
+    .index("by_cycle", ["cycleId"])
+    .index("by_season_carried", ["seasonId", "carriedOver"]),
 
-  // Idempotency log for sleeper/transactions.ts's detectSleeperDrops (runs
-  // every 20 min, re-fetching overlapping rounds of Sleeper transactions
+  // Idempotency log for infinileague/auction/drops.ts's drop detection (runs
+  // every 20 min, re-fetching overlapping weeks of provider transactions
   // each time) - without this, the same drop would be reprocessed on every
-  // poll. Dedup key is (seasonId, sleeperTransactionId, fpid), NOT just fpid
+  // poll. Dedup key is (seasonId, transactionId, fpid), NOT just fpid
   // - the same player can legitimately be dropped, auctioned, re-rostered,
   // and dropped again later in the same season, and each of those is a
   // distinct real transaction that must be processed on its own.
   faAuctionProcessedDrops: defineTable({
     seasonId: v.id("seasons"),
-    sleeperTransactionId: v.string(),
+    // The provider's transaction id - "sleeper:", "espn:" or "yahoo:"
+    // prefixed. Rows from before ESPN/Yahoo support carry the bare Sleeper
+    // id in sleeperTransactionId instead.
+    transactionId: v.optional(v.string()),
+    sleeperTransactionId: v.optional(v.string()),
     fpid: v.number(),
     processedAt: v.number(),
     outcome: v.union(
+      v.literal("dailyRun"),
+      v.literal("pinnedToWeekly"),
+      v.literal("skippedStale"),
+      // Story 120: dropped while bidding wasn't running (before it opens,
+      // paused, after it stops) or into a run that would close after the
+      // stop - no run for him.
+      v.literal("skippedNotRunning"),
+      // The retired per-player drop window's outcomes.
       v.literal("cycleCreated"),
       v.literal("foldedIntoWeekly"),
       v.literal("skippedAlreadyCovered"),
       v.literal("skippedRerostered"),
     ),
     cycleId: v.optional(v.id("faAuctionCycles")),
-  }).index("by_season_txn_fpid", ["seasonId", "sleeperTransactionId", "fpid"]),
+  })
+    .index("by_season_txn_fpid", ["seasonId", "sleeperTransactionId", "fpid"])
+    .index("by_season_transaction_fpid", ["seasonId", "transactionId", "fpid"]),
 
   // A team's standing proxy ("max") bid on one player in one cycle - the
   // private half of the eBay analogy. Raise-only (see placeBid): a team's
@@ -1416,6 +1885,33 @@ export default defineSchema({
     maxBid: v.number(),
     createdAt: v.number(),
     updatedAt: v.number(),
+    // When the current maxBid was placed - set on the first bid and every
+    // raise. First-bid-wins ties compare this, not createdAt, so a team
+    // that raises later to match the leader's max doesn't take the tie.
+    // Optional for rows from before it existed (read `?? createdAt`).
+    maxPlacedAt: v.optional(v.number()),
+    // Set when the team applied its waiver spot to this auction (bids.ts's
+    // applyWaiver): at an equal max, an applied waiver beats none, and the
+    // better spot beats a worse one. Cleared the moment the bid stops
+    // leading, which frees the team's one waiver (one winning auction at a
+    // time, across every open run) for another player.
+    waiverAppliedAt: v.optional(v.number()),
+    // This bid's own drop list (story 301): fpids of the team's rostered
+    // players, first choice first. A player can be on any number of bids'
+    // lists, as long as the team's winning bids can each get a different
+    // one (lib/dropList.ts). Private like maxBid. Absent only on bids from
+    // before story 301, which read their order of the old team list until
+    // backfillBidDropLists has run.
+    dropFpids: v.optional(v.array(v.number())),
+    // Before story 301: this bid's order of the team's list
+    // (faAuctionDropLists). Read only for bids with no dropFpids; remove
+    // once every deployment has run backfillBidDropLists.
+    dropOrder: v.optional(v.array(v.number())),
+    // Set while this bid leads but the assignment of drops leaves it
+    // without one (dropList.ts's revalidateTeamDrops). The bid stays in
+    // place, keeps leading and keeps its max held against the team's FAAB;
+    // the win fails at close if it isn't fixed.
+    shortDropAt: v.optional(v.number()),
   })
     .index("by_cycle_fpid_team", ["cycleId", "fpid", "teamId"])
     .index("by_cycle_team", ["cycleId", "teamId"])
@@ -1439,8 +1935,322 @@ export default defineSchema({
     resolvedWinnerTeamId: v.optional(v.id("seasonTeams")),
     resolvedPrice: v.optional(v.number()),
     resolvedAt: v.optional(v.number()),
+    // The leader holds it with an applied waiver - shown as "On waiver" to
+    // every team.
+    leaderOnWaiver: v.optional(v.boolean()),
+    // How a win was decided: resolvedByTie = equal maxes at the top;
+    // resolvedOnWaiver = that tie went to the winner's applied waiver, at
+    // spot resolvedWaiverPosition (only these wins move the waiver order).
+    resolvedByTie: v.optional(v.boolean()),
+    resolvedOnWaiver: v.optional(v.boolean()),
+    resolvedWaiverPosition: v.optional(v.number()),
+    // The leader is short a drop for this win (bids.ts's flag) - public,
+    // since it only says the team is short, never which players it listed.
+    leaderShortDrop: v.optional(v.boolean()),
+    // The roster move a win used at close: resolvedDropFpid is the player
+    // it drops, or resolvedOpenSpot when it filled an open spot. Public
+    // once the run closes - the move happens on the platform anyway.
+    resolvedDropFpid: v.optional(v.number()),
+    resolvedOpenSpot: v.optional(v.boolean()),
+    // A win that failed at close: no one gets the player and no FAAB is
+    // charged. resolvedFailedTeamId is the team that had the top bid;
+    // resolvedFailure says why. The player moves to the next run.
+    resolvedFailedTeamId: v.optional(v.id("seasonTeams")),
+    resolvedFailure: v.optional(v.literal("noDrop")),
+    // Story 89, set by closeCycle on a platform with timing rules (Yahoo,
+    // convex/lib/platformTiming.ts). resolvedFinishBy: when the
+    // commissioner has to finish applying this win on the platform - the
+    // player clears waivers there then (winners only, absent when unknown).
+    // resolvedClearedEarly: the platform's waiver list no longer had the
+    // player at close, so the player cleared waivers there before
+    // InfiniFaab's run ended.
+    resolvedFinishBy: v.optional(v.number()),
+    resolvedClearedEarly: v.optional(v.boolean()),
+    // Story 97: the commissioner voided this win after close
+    // (corrections.ts). resolvedWinnerTeamId is cleared, so nothing treats
+    // the player as won any more; resolvedVoidedTeamId keeps the team that
+    // had won, and resolvedPrice stays for the record. No one gets the
+    // player - never the runner-up - and he moves to the next run.
+    resolvedVoidedTeamId: v.optional(v.id("seasonTeams")),
+    resolvedVoidedAt: v.optional(v.number()),
   })
-    .index("by_cycle_fpid", ["cycleId", "fpid"]),
+    .index("by_cycle_fpid", ["cycleId", "fpid"])
+    // One player's boards across every run this season - corrections.ts
+    // reads it to see whether a voided player was won again in a later
+    // run (story 238). A handful of rows per player.
+    .index("by_season_fpid", ["seasonId", "fpid"]),
+
+  // Before story 301: one team's ordered drop list, shared by every bid.
+  // Bids now keep their own list (faAuctionBids.dropFpids); this is read
+  // only for bids from before then, until backfillBidDropLists has run,
+  // and can be removed after that. Secret like a max bid.
+  faAuctionDropLists: defineTable({
+    seasonId: v.id("seasons"),
+    teamId: v.id("seasonTeams"),
+    fpids: v.array(v.number()),
+    updatedAt: v.number(),
+  }).index("by_season_team", ["seasonId", "teamId"]),
+
+  // InfiniFaab's FAAB ledger - every change to a team's InfiniFaab balance,
+  // one row each (convex/lib/faabLedger.ts does the math). `amount` is the
+  // signed change to the team's remaining FAAB: an award is -price, an
+  // adjustment either sign. Rows are never edited, apart from settling.
+  // - "award": a win, written by closeCycle (cycles.ts) for the winning
+  //   team at the price paid - never anyone's max. cycleType is the run it
+  //   came from. platformStatus is set only on awards written while the
+  //   league mirrors FAAB on the platform: "pending" until a platform sync
+  //   shows its spend, then "settled" (settledAt), so it's never counted
+  //   twice. Absent means the platform doesn't track it (InfiniFaab only).
+  // - "adjustment": a commissioner change to the balance, with a note.
+  // - "trade": FAAB traded between teams - reserved for the trades story,
+  //   nothing writes it yet. The math already counts it.
+  // - "awardVoid" (story 97): the commissioner voided a win. +price, for
+  //   the same team, fpid and run as the award it reverses
+  //   (reversesEntryId), so the win costs nothing. Voiding an award still
+  //   pending on the platform marks that award "voided" (it never reaches
+  //   the platform now) and the void itself never counts while mirrored.
+  //   Voiding an award the platform already charged makes the void
+  //   "pending": it counts while mirrored until a sync shows the platform's
+  //   spent come down by its amount (the commissioner refunds it there),
+  //   then "settled".
+  // by_season_team serves a team's balance and history (oldest first, by
+  // _creationTime) and, by its seasonId prefix, the whole league's.
+  faAuctionLedger: defineTable({
+    seasonId: v.id("seasons"),
+    teamId: v.id("seasonTeams"),
+    kind: v.union(
+      v.literal("award"),
+      v.literal("adjustment"),
+      v.literal("trade"),
+      v.literal("awardVoid"),
+    ),
+    amount: v.number(),
+    createdAt: v.number(),
+    fpid: v.optional(v.number()),
+    cycleId: v.optional(v.id("faAuctionCycles")),
+    cycleType: v.optional(
+      v.union(
+        v.literal("weekly"),
+        v.literal("daily"),
+        v.literal("playerDrop"),
+        v.literal("manual"),
+      ),
+    ),
+    platformStatus: v.optional(
+      v.union(v.literal("pending"), v.literal("settled"), v.literal("voided")),
+    ),
+    settledAt: v.optional(v.number()),
+    note: v.optional(v.string()),
+    createdByUserId: v.optional(v.id("users")),
+    // "awardVoid" only: the award it reverses.
+    reversesEntryId: v.optional(v.id("faAuctionLedger")),
+    // kind "trade": the trade this side belongs to and the other team in it.
+    tradeId: v.optional(v.id("faAuctionFaabTrades")),
+    counterpartyTeamId: v.optional(v.id("seasonTeams")),
+  })
+    .index("by_season_team", ["seasonId", "teamId"])
+    // A team's recent entries only - the drop check (lib/dropList.ts) needs
+    // just the last few days' awards, not the whole season.
+    .index("by_season_team_created", ["seasonId", "teamId", "createdAt"]),
+
+  // Story 97: every commissioner correction to results, for each run's
+  // history (who and when) and the commissioner report (stories 94/95).
+  // Written only by corrections.ts and ledger.ts's adjustFaab, never
+  // edited. cycleId is the run it belongs to - a void's run, or the run an
+  // adjustment was made from on the Results tab (absent for an adjustment
+  // made from the ledger). Holds prices paid and FAAB amounts only - never
+  // a max bid or a drop list.
+  // - "voidAward": teamId lost its win on fpid at `amount` (the price);
+  //   movedToCycleId / movedToRunDate: the run the player went into
+  //   (absent when he was already in an open run, or there was none).
+  // - "faabAdjustment": `amount` added to (or taken from) teamId's FAAB.
+  faAuctionCorrections: defineTable({
+    seasonId: v.id("seasons"),
+    cycleId: v.optional(v.id("faAuctionCycles")),
+    kind: v.union(v.literal("voidAward"), v.literal("faabAdjustment")),
+    teamId: v.id("seasonTeams"),
+    fpid: v.optional(v.number()),
+    amount: v.number(),
+    note: v.string(),
+    // The ledger entry it wrote - absent only for a void of a win from
+    // before the ledger existed, which had no award to reverse.
+    ledgerEntryId: v.optional(v.id("faAuctionLedger")),
+    movedToCycleId: v.optional(v.id("faAuctionCycles")),
+    movedToRunDate: v.optional(v.string()),
+    createdByUserId: v.id("users"),
+    createdAt: v.number(),
+  }).index("by_season_cycle", ["seasonId", "cycleId"]),
+  // FAAB one team traded to another, recorded by the commissioner
+  // (infinileague/auction/faabTrades.ts's recordFaabTrade) - one row per
+  // trade, for the commissioner report. Each side also gets a "trade"
+  // faAuctionLedger row (-amount for fromTeamId, +amount for toTeamId), so
+  // remaining FAAB stays one ledger read per team.
+  faAuctionFaabTrades: defineTable({
+    seasonId: v.id("seasons"),
+    fromTeamId: v.id("seasonTeams"),
+    toTeamId: v.id("seasonTeams"),
+    amount: v.number(),
+    note: v.string(),
+    createdAt: v.number(),
+    createdByUserId: v.id("users"),
+  }).index("by_season_created", ["seasonId", "createdAt"]),
+
+  // A platform FAAB change InfiniFaab couldn't explain, for a league that
+  // mirrors FAAB on the platform (convex/lib/faabLedger.ts's
+  // reconcilePlatformSpend): the platform's spent moved by an amount that
+  // isn't exactly some set of the team's pending awards, or went down.
+  // Shown to the commissioner until dismissed. by_season_dismissed with
+  // dismissedAt undefined lists the open ones.
+  faAuctionFaabMismatches: defineTable({
+    seasonId: v.id("seasons"),
+    teamId: v.id("seasonTeams"),
+    // "drop": the platform's spent went down. The stored spent is kept until
+    // the commissioner accepts it; at most one open per team.
+    kind: v.optional(v.literal("drop")),
+    platformSpentBefore: v.number(),
+    platformSpentAfter: v.number(),
+    // The team's pending awards at the time, in dollars.
+    pendingTotal: v.number(),
+    createdAt: v.number(),
+    dismissedAt: v.optional(v.number()),
+  }).index("by_season_dismissed", ["seasonId", "dismissedAt"]),
+
+  // One row per InfiniFaab win on a platform InfiniFaab can check moves on
+  // (Yahoo for now): did the commissioner's move land on the platform the
+  // way the result says (convex/infinileague/auction/moveChecks.ts, story
+  // 96)? Written by closeCycle for each win, then updated by the 20-minute
+  // transactions poll (drops.ts) and by the synced rosters, which back up a
+  // transaction the poll missed. "waiting" until the add (and the drop, or
+  // the open spot) shows on the platform - and, while the league mirrors
+  // FAAB, until the award settles on the platform's FAAB - then "done";
+  // "closed" when the commissioner handled it by hand.
+  // addedAt / dropDoneAt: when the platform showed the add and the drop.
+  // problems: what the commissioner needs to fix, newest state. otherTeam,
+  // clearedWaivers, late and faabNotCharged are re-checked on every poll
+  // while waiting; wrongDrop and priceDiffers stay once seen.
+  // deadlineAt: when a move not done yet is flagged late.
+  faAuctionMoveChecks: defineTable({
+    seasonId: v.id("seasons"),
+    cycleId: v.id("faAuctionCycles"),
+    fpid: v.number(),
+    teamId: v.id("seasonTeams"),
+    price: v.number(),
+    dropFpid: v.optional(v.number()),
+    openSpot: v.optional(v.boolean()),
+    ledgerEntryId: v.optional(v.id("faAuctionLedger")),
+    closedAt: v.number(),
+    deadlineAt: v.number(),
+    status: v.union(v.literal("waiting"), v.literal("done"), v.literal("closed")),
+    addedAt: v.optional(v.number()),
+    addTransactionId: v.optional(v.string()),
+    dropDoneAt: v.optional(v.number()),
+    doneAt: v.optional(v.number()),
+    problems: v.array(
+      v.object({
+        kind: v.union(
+          v.literal("otherTeam"),
+          v.literal("wrongDrop"),
+          v.literal("priceDiffers"),
+          v.literal("faabNotCharged"),
+          v.literal("clearedWaivers"),
+          v.literal("late"),
+        ),
+        at: v.number(),
+        // otherTeam: the team that has him, or its platform name when it
+        // isn't one of the league's teams; viaWaiverClaim when he got there
+        // on a platform waiver claim.
+        teamId: v.optional(v.id("seasonTeams")),
+        platformTeamName: v.optional(v.string()),
+        viaWaiverClaim: v.optional(v.boolean()),
+        // wrongDrop: the player the move dropped instead.
+        fpid: v.optional(v.number()),
+        // priceDiffers: what the platform charged.
+        platformPrice: v.optional(v.number()),
+      }),
+    ),
+  })
+    .index("by_season_status", ["seasonId", "status"])
+    .index("by_season_fpid", ["seasonId", "fpid"])
+    .index("by_cycle", ["cycleId"]),
+
+  // A waiver claim made on the platform that no InfiniFaab result explains
+  // (story 96) - the league rule is "no platform claims", so the
+  // commissioner reverses it. Free agent adds never land here. Shown to the
+  // commissioner until dismissed.
+  faAuctionPlatformClaims: defineTable({
+    seasonId: v.id("seasons"),
+    transactionId: v.string(),
+    fpid: v.number(),
+    // The claiming team, or its platform name when it isn't mapped.
+    teamId: v.optional(v.id("seasonTeams")),
+    platformTeamName: v.optional(v.string()),
+    claimedAt: v.number(),
+    faabBid: v.optional(v.number()),
+    createdAt: v.number(),
+    dismissedAt: v.optional(v.number()),
+  })
+    .index("by_season_dismissed", ["seasonId", "dismissedAt"])
+    .index("by_season_transaction_fpid", ["seasonId", "transactionId", "fpid"]),
+
+  // Which platform transactions the move check has already read (story
+  // 96), so the 20-minute poll only matches players and checks moves for
+  // new ones. Provider-prefixed ids ("yahoo:...").
+  faAuctionProcessedMoves: defineTable({
+    seasonId: v.id("seasons"),
+    transactionId: v.string(),
+    processedAt: v.number(),
+    // Story 201: some of the transaction's players didn't match an fpid
+    // when it was read. Each poll matches its players again while Yahoo
+    // still lists it, so a drop that matches later still starts its drop
+    // auction (drops.ts) and the unmatched-players alert stays current.
+    // Cleared once they all match or it leaves Yahoo's feed.
+    unmatchedPlayers: v.optional(v.literal(true)),
+  })
+    .index("by_season_transaction", ["seasonId", "transactionId"])
+    .index("by_season_unmatched", ["seasonId", "unmatchedPlayers"]),
+
+  // One InfiniFaab alert for one user (story 106, convex/infinileague/
+  // auction/alerts.ts): outbid, an invalid bid, a run closing soon, run
+  // results, and the commissioner's run report, moves not done on the
+  // platform and waiver dates to extend. Written by scheduled jobs, never
+  // inside a bid's own transaction. title/body are written once, in the
+  // league's time zone, so the same text can go out by email later
+  // (channel). key de-duplicates: the same event never alerts a user twice
+  // (an unread outbid alert on a player is updated instead). readAt absent =
+  // unread. Deleted after ALERT_RETENTION_MS (purgeOldAlerts).
+  faAlerts: defineTable({
+    userId: v.id("users"),
+    seasonId: v.id("seasons"),
+    kind: alertKindValidator,
+    channel: alertChannelValidator,
+    title: v.string(),
+    body: v.string(),
+    // Shown as a banner while the app is open (outbid, invalid bid).
+    urgent: v.boolean(),
+    link: alertLinkValidator,
+    key: v.string(),
+    createdAt: v.number(),
+    readAt: v.optional(v.number()),
+  })
+    // Unread count and the banner: unread only, newest first.
+    .index("by_user_read_created", ["userId", "readAt", "createdAt"])
+    // The alerts list: newest first.
+    .index("by_user_created", ["userId", "createdAt"])
+    .index("by_user_key_read", ["userId", "key", "readAt"])
+    // Retention.
+    .index("by_created", ["createdAt"])
+    // Deleting a league clears its alerts (leagues.ts's purgeSeasonData,
+    // story 264).
+    .index("by_season", ["seasonId"]),
+
+  // One row per user who turned an alert kind off (story 106) - no row
+  // means every kind is on. Per channel, so email (story 117) gets its own
+  // choices.
+  faAlertPrefs: defineTable({
+    userId: v.id("users"),
+    off: v.array(v.object({ kind: alertKindValidator, channel: alertChannelValidator })),
+    updatedAt: v.number(),
+  }).index("by_user", ["userId"]),
 
   // One row per (season, NFL week) a power-rankings computation has been
   // run for - just the resulting rank order, not the points themselves
@@ -1635,6 +2445,32 @@ export default defineSchema({
     createdAt: v.number(),
   }).index("by_state", ["state"]),
 
+  // Problems with a commissioner's Yahoo connection that need a human:
+  // "token_failed" (the refresh token stopped working - reconnect) and
+  // "unmatched_players" (Yahoo players resolveFpidsByName couldn't match to
+  // ours, so they'd silently be missing from rosters and the waiver board).
+  // At most one open row per (ownerId, kind, seasonId, source): a repeat
+  // sighting patches that row rather than adding another, and a clean sync or
+  // a reconnect sets resolvedAt. by_owner_open lists what the commissioner
+  // still has to look at (dismissedAt and resolvedAt both undefined).
+  yahooAlerts: defineTable({
+    ownerId: v.id("users"),
+    kind: v.union(v.literal("token_failed"), v.literal("unmatched_players")),
+    // Absent for token_failed - a token belongs to the user, not a season.
+    seasonId: v.optional(v.id("seasons")),
+    // Which sync saw it ("roster" | "waivers"), for unmatched_players.
+    source: v.optional(v.string()),
+    message: v.string(),
+    // Reconnect page for token_failed.
+    link: v.optional(v.string()),
+    // unmatched_players: "Name (POS, TEAM)" strings, capped.
+    players: v.optional(v.array(v.string())),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    dismissedAt: v.optional(v.number()),
+    resolvedAt: v.optional(v.number()),
+  }).index("by_owner_open", ["ownerId", "dismissedAt", "resolvedAt"]),
+
   // A completed auction result - one row per player won. `sequence` is
   // monotonic per draft and is the sole source of truth for "last pick"
   // (undo) and "pick N of M"; nothing stores a running budget balance
@@ -1698,6 +2534,10 @@ export default defineSchema({
     // convex/infinidraft/draft/history.ts's getPlayerPriceHistory, which only surfaces
     // a team name to callers (e.g. Recommended Keepers) when this is true.
     teamAssignmentConfirmed: v.optional(v.boolean()),
+    // Made by autopick when the team's pick clock ran out or the team was
+    // on autopick (story 459) - the board marks these. Absent means a pick
+    // someone entered.
+    isAutopick: v.optional(v.boolean()),
     createdAt: v.number(),
   })
     .index("by_draft_sequence", ["draftId", "sequence"])
@@ -2003,6 +2843,11 @@ export default defineSchema({
         usedFallback: v.boolean(),
         valueOverReplacement: v.number(),
         dollarValue: v.number(),
+        // Dynasty leagues only - see draftValues.ts's DraftValueRow.
+        redraftDollarValue: v.optional(v.number()),
+        redraftValueOverReplacement: v.optional(v.number()),
+        redraftPositionRank: v.optional(v.number()),
+        dynastyValue: v.optional(v.union(v.number(), v.null())),
       }),
     ),
     computedAt: v.number(),
@@ -2013,6 +2858,49 @@ export default defineSchema({
     "teScoring",
     "sixPointPassTds",
   ]),
+
+  // The draft room's player list for one week, as one document (story
+  // 456): every draft-relevant player's name, team, position, the three
+  // scoring formats' points, the two stats the TE-premium and six-point
+  // passing TD bonuses need, and a rookie flag; plus Sleeper ADP for every
+  // player with a real ADP in any format. Replaces the draft room's
+  // subscriptions to the whole projections, rankings and players tables,
+  // which shipped every row (stats blobs included) to every open tab.
+  // "Draft-relevant" is a superset of every league's filterRelevantPlayers
+  // result (shared/relevantPlayers.ts): skill players under the ADP ceiling
+  // in any scoring format, every DST, and every K projected above 0 in any
+  // format. Players outside it that a draft still needs (a deep pick or
+  // keeper, or a custom player) come from infinidraft/draft/roomPlayers.ts's
+  // two small indexed reads instead. Rebuilt by refreshDraftRoomPlayers
+  // after each projections fetch for the week, skipping the write when
+  // nothing changed; getDraftRoomPlayers computes it live if it's missing.
+  draftRoomPlayerSets: defineTable({
+    week: v.string(),
+    players: v.array(
+      v.object({
+        fpid: v.number(),
+        name: v.string(),
+        team: v.union(v.string(), v.null()),
+        position: positionValidator,
+        pointsStd: v.number(),
+        pointsHalf: v.number(),
+        pointsPpr: v.number(),
+        // Only rec and pass_td, and only when the projection has them -
+        // the inputs to the scoring bonuses (scoring.ts's bonusPoints).
+        stats: v.record(v.string(), v.number()),
+        isRookie: v.boolean(),
+      }),
+    ),
+    adp: v.array(
+      v.object({
+        fpid: v.number(),
+        adpStd: v.number(),
+        adpHalf: v.number(),
+        adpPpr: v.number(),
+      }),
+    ),
+    computedAt: v.number(),
+  }).index("by_week", ["week"]),
 
   // AI-written (Gemini) narrative recap for one completed real draft's
   // Report Card - see convex/infinidraft/gemini/reportSummary.ts's generateReportSummary
@@ -2031,6 +2919,11 @@ export default defineSchema({
     week: v.string(),
     scoring: scoringValidator,
     summary: v.string(),
+    // The league recap's sections (story 519): a short intro and a few
+    // titled groups of bullet points, which the Report Card lays out.
+    // `summary` holds the same recap as text. Absent on recaps from before
+    // sections, which show as paragraphs.
+    recap: v.optional(recapSectionsValidator),
     // Per-team blurbs from the same Gemini call as `summary` - optional
     // because rows generated before this field existed won't have it; the
     // Report Card just falls back to the templated per-team summary
@@ -2072,7 +2965,7 @@ export default defineSchema({
     generatedAt: v.number(),
   }).index("by_draft_week_scoring", ["draftId", "week", "scoring"]),
 
-  // AI-written pre-draft strategy takeaways (Pro feature) - see convex/
+  // AI-written pre-draft strategy takeaways - see convex/
   // gemini/preDraftInsights.ts's generatePreDraftInsights and convex/infinidraft/draft/
   // insights.ts's getPreDraftInsights. Keyed on seasonId rather than
   // draftId (unlike draftReportSummaries above): this runs before a draft
@@ -2096,13 +2989,11 @@ export default defineSchema({
     generatedAt: v.number(),
   }).index("by_season_week_scoring", ["seasonId", "week", "scoring"]),
 
-  // Points at the one system-owned league/season/draft used to serve every
-  // free-tier user the exact same draftValues - see convex/genericLeague.ts's
-  // ensureGenericSeason (idempotent - creates this once) and convex/
-  // draftValues.ts's getDraftValues (reads it for the !proAccess branch,
-  // ignoring the caller's own league's scoringConfig entirely, so a free
-  // user can't get their real league's exact custom numbers by just asking
-  // with their own scoring settings). Single row, always exactly one -
+  // Points at the one system-owned league/season/draft that used to serve
+  // every free-tier user the exact same draftValues - see
+  // convex/genericLeague.ts's ensureGenericSeason (idempotent - creates this
+  // once). InfiniDraft no longer reads it (sc-496); removing it is a
+  // follow-up. Single row, always exactly one -
   // nothing after ensureGenericSeason's first run ever inserts a second.
   // That system league is a real row in leagues/seasons/drafts (kind:
   // "real") owned by a dedicated placeholder users row, not any real
@@ -2116,7 +3007,9 @@ export default defineSchema({
   }),
 
   // FantasyCalc's redraft trade values (api.fantasycalc.com), cached per
-  // league-settings combination - `key` is "teams:qbs:ppr", e.g. "12:1:1" -
+  // league-settings combination - `key` is "teams:qbs:ppr", e.g. "12:1:1",
+  // or "d:teams:qbs:ppr" for a dynasty league's draft values (story 477,
+  // lib/dynastyValues.ts's fantasyCalcKey) -
   // so the Trade tab's player values don't call out to FantasyCalc on every
   // page load. Refreshed when older than tradeValues.ts's CACHE_MS. fpid is
   // the Sleeper player id (FantasyCalc's sleeperId), which is our fpid.

@@ -1,0 +1,71 @@
+/* Color tokens for the glass UI, shared by every app (imported once from
+   shared/theme.ts, which every app's main.tsx already loads).
+
+   The glass look was built dark-only: white text, white-tint fills and
+   white hairlines over a near-black page. Those literals now read from the
+   tokens below so the same stylesheets work in both color schemes. Mantine
+   sets data-mantine-color-scheme on <html>, which is what switches them.
+
+   How the old literals map:
+   - Text (#f8fafc, rgba(248, 250, 252, a)) -> --glass-fg / --glass-fg-rgb.
+     Near-white in dark mode, ink in light mode, with the same alphas for
+     muted text.
+   - White-tint fills, sheens and inset highlights (rgba(255, 255, 255, a)
+     in backgrounds and box-shadows) -> white at a * --glass-hi-k. Light
+     mode turns these up so glass panes read as frosted white over the gray
+     page instead of vanishing into it.
+   - Hairlines (white in borders/outlines) -> --glass-line-rgb at
+     a * --glass-line-k. A white hairline is invisible on light glass, so
+     light mode draws them in ink instead.
+   - Drop shadows / recessed tracks / text shadows (black) -> black at
+     a * --glass-shadow-k / --glass-sink-k / --glass-text-shadow-k. Light
+     mode softens them, and drops text shadows (they only existed to lift
+     white text off tinted pills).
+   - Status text (green/red/yellow 300-400 shades) -> --glass-positive /
+     --glass-negative / --glass-warn, darker in light mode so they stay
+     readable on a light surface. */
+
+:root {
+  --glass-fg-rgb: 248 250 252;
+  --glass-fg: rgb(var(--glass-fg-rgb));
+  --glass-hi-k: 1;
+  --glass-line-rgb: 255 255 255;
+  --glass-line-k: 1;
+  --glass-shadow-k: 1;
+  --glass-sink-k: 1;
+  --glass-text-shadow-k: 1;
+  --glass-positive-rgb: 74 222 128;
+  --glass-negative-rgb: 248 113 113;
+  --glass-warn-rgb: 250 204 21;
+  /* Approximate card surface, for chart rings that fake a gap. */
+  --glass-surface: #222326;
+  /* Opaque stand-in for a card's surface (a sticky table column that
+     scrolled cells slide under). */
+  --glass-solid: rgb(22 28 32);
+  /* Small tooltip / info popover panes. */
+  --glass-popover-rgb: 20 24 28;
+}
+
+:root[data-mantine-color-scheme="light"] {
+  /* shared-core/colors.ts's ink. */
+  --glass-fg-rgb: 18 22 28;
+  --glass-hi-k: 6;
+  --glass-line-rgb: 18 22 28;
+  --glass-line-k: 0.7;
+  --glass-shadow-k: 0.4;
+  --glass-sink-k: 0.25;
+  --glass-text-shadow-k: 0;
+  /* Tailwind green-700 / red-600 / yellow-700. */
+  --glass-positive-rgb: 21 128 61;
+  --glass-negative-rgb: 220 38 38;
+  --glass-warn-rgb: 161 98 7;
+  --glass-surface: #f4f5f7;
+  --glass-solid: #f1f3f5;
+  --glass-popover-rgb: 248 249 250;
+}
+
+:root {
+  --glass-positive: rgb(var(--glass-positive-rgb));
+  --glass-negative: rgb(var(--glass-negative-rgb));
+  --glass-warn: rgb(var(--glass-warn-rgb));
+}

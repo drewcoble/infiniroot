@@ -20,9 +20,8 @@ import { RookieBadge } from "@shared/RookieBadge";
 import type { Position } from "../../../types";
 import { POSITION_COLORS } from "@shared/positionColors";
 import {
-  computeKeeperCost,
   computeKeeperCostRound,
-  formulaForFpid,
+  suggestKeeperCost,
   roundFormulaForFpid,
   type KeeperPriceHistoryEntry,
   type KeeperRules,
@@ -46,15 +45,19 @@ function resolveSuggestedCost(
   position: Position,
   lastSeason: KeeperPriceHistoryEntry | undefined,
   isSnakeOrLinear: boolean,
+  keeperNumber: number | undefined,
 ): number | null {
   if (!keeperRules) return null;
   if (isSnakeOrLinear) {
     const formula = roundFormulaForFpid(keeperRules, fpid, position);
     return formula ? computeKeeperCostRound(formula, lastSeason?.round) : null;
   }
-  return computeKeeperCost(
-    formulaForFpid(keeperRules, fpid, position),
+  return suggestKeeperCost(
+    keeperRules,
+    fpid,
+    position,
     lastSeason?.price,
+    keeperNumber,
   );
 }
 
@@ -72,6 +75,9 @@ interface KeeperSearchFormProps {
   draftValueByFpid: Map<number, { dollarValue: number }>;
   priceHistory: Record<number, KeeperPriceHistoryEntry> | undefined;
   keeperRules: KeeperRules | undefined;
+  // How many keepers each team has so far - the next one added is that
+  // team's number + 1 for "each extra keeper costs more" (story 473).
+  keeperCountByTeam: Map<string, number>;
   // A snake/linear league's keeper cost is a draft-slot round, not a dollar
   // price (SNAKE_DRAFT.md §8) - branches the suggested-cost formula, the
   // last-season summary line, and the Cost/Round input's label below.
@@ -99,11 +105,15 @@ export function KeeperSearchForm({
   draftValueByFpid,
   priceHistory,
   keeperRules,
+  keeperCountByTeam,
   isSnakeOrLinear,
   atTeamKeeperCap,
   onAddKeeper,
   onSelectPlayer,
 }: KeeperSearchFormProps) {
+  const nextKeeperNumber = keeperTeamId
+    ? (keeperCountByTeam.get(keeperTeamId) ?? 0) + 1
+    : undefined;
   const [selectedCandidate, setSelectedCandidate] =
     useState<KeeperSearchResult | null>(null);
   // Blurred once a player's picked from the dropdown so the on-screen
@@ -136,6 +146,7 @@ export function KeeperSearchForm({
       candidate.position,
       lastSeason,
       isSnakeOrLinear,
+      nextKeeperNumber,
     );
     onKeeperPriceChange(suggestedCost ?? 1);
   };
@@ -153,6 +164,7 @@ export function KeeperSearchForm({
         selectedCandidate.position,
         lastSeason,
         isSnakeOrLinear,
+        nextKeeperNumber,
       )
     : null;
 
