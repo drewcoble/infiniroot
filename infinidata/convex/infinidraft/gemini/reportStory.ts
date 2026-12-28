@@ -4,6 +4,8 @@
 // a database or a Gemini call. reportSummary.ts builds the prompt from
 // these and checks Gemini's answer with validateSummaries.
 
+import { v } from "convex/values";
+
 export interface StoryPick {
   pickId?: string;
   name: string;
@@ -223,6 +225,59 @@ export function assignHooks(candidates: Map<string, Hook[]>): Map<string, Hook> 
 }
 
 const wordCount = (text: string) => text.trim().split(/\s+/).filter(Boolean).length;
+
+// The league recap's shape (story 519): a short opening line, then a few
+// short sections, each a title and one to three bullet points, so it reads
+// in a glance on a phone instead of as one long paragraph.
+export interface RecapSections {
+  intro: string;
+  sections: Array<{ title: string; points: string[] }>;
+}
+
+// Stored as draftReportSummaries.recap (schema.ts).
+export const recapSectionsValidator = v.object({
+  intro: v.string(),
+  sections: v.array(v.object({ title: v.string(), points: v.array(v.string()) })),
+});
+
+// The recap as plain text, for draftReportSummaries.summary (older readers
+// and the checks below read text): the intro, then each section as its
+// title and points.
+export function recapText(recap: RecapSections): string {
+  return [
+    recap.intro.trim(),
+    ...recap.sections.map(
+      (section) => `${section.title.trim()}: ${section.points.map((p) => p.trim()).join(" ")}`,
+    ),
+  ].join("\n\n");
+}
+
+// Checks the recap's shape (story 519), alongside validateSummaries' checks
+// on its text: a one- or two-sentence intro, two to four sections with
+// short titles, and one to three short bullets each.
+export function recapShapeProblems(recap: RecapSections): string[] {
+  const problems: string[] = [];
+  const introWords = wordCount(recap.intro);
+  if (introWords < 5 || introWords > 45) problems.push(`intro is ${introWords} words`);
+  if (recap.sections.length < 2 || recap.sections.length > 4) {
+    problems.push(`${recap.sections.length} sections, not 2-4`);
+  }
+  recap.sections.forEach((section, index) => {
+    const label = `section ${index + 1}`;
+    const titleWords = wordCount(section.title);
+    if (titleWords < 1 || titleWords > 5) problems.push(`${label} title is ${titleWords} words`);
+    if (section.points.length < 1 || section.points.length > 3) {
+      problems.push(`${label} has ${section.points.length} points, not 1-3`);
+    }
+    section.points.forEach((point, pointIndex) => {
+      const words = wordCount(point);
+      if (words < 4 || words > 35) {
+        problems.push(`${label} point ${pointIndex + 1} is ${words} words`);
+      }
+    });
+  });
+  return problems;
+}
 const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // Checks Gemini's answer against the data before it's saved. Returns the

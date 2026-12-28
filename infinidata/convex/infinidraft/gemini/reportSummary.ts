@@ -19,6 +19,10 @@ import {
   scoringLabel,
   teamFacts,
   validateSummaries,
+  recapShapeProblems,
+  recapText,
+  recapSectionsValidator,
+  type RecapSections,
   type StoryTeam,
 } from "./reportStory";
 
@@ -152,7 +156,26 @@ function formatPickFacts(
 const RESPONSE_SCHEMA = {
   type: "OBJECT",
   properties: {
-    leagueRecap: { type: "STRING" },
+    // Story 519: a short intro and a few short sections of bullets, which
+    // the app lays out - not free markdown.
+    leagueRecap: {
+      type: "OBJECT",
+      properties: {
+        intro: { type: "STRING" },
+        sections: {
+          type: "ARRAY",
+          items: {
+            type: "OBJECT",
+            properties: {
+              title: { type: "STRING" },
+              points: { type: "ARRAY", items: { type: "STRING" } },
+            },
+            required: ["title", "points"],
+          },
+        },
+      },
+      required: ["intro", "sections"],
+    },
     teamSummaries: {
       type: "ARRAY",
       items: {
@@ -296,9 +319,13 @@ function buildSummaryPrompt(data: ReportSummaryData, context: StoryContext | nul
   return [
     `You are writing content for a fantasy football ${isAuction ? "auction" : "snake"} draft's Report Card page, for a private league.`,
     "Use only the facts in the JSON data below - don't invent players, prices, stats, or draft positions that aren't there.",
-    "Respond with JSON matching the given schema: a leagueRecap paragraph, plus one teamSummaries entry per team in the data (matched back by `id`, echoed verbatim).",
+    "Respond with JSON matching the given schema: a leagueRecap, plus one teamSummaries entry per team in the data (matched back by `id`, echoed verbatim).",
     "",
-    "leagueRecap: 150-250 words of plain prose (no markdown headers, no bullet lists), calling out 2-3 standout teams or picks by name. Tone: witty and a little playful, like a league commissioner's newsletter.",
+    "leagueRecap is read on a phone, so keep it easy to skim, 120-220 words in all:",
+    "- intro: one or two sentences (under 40 words) with the draft's big story.",
+    "- sections: 2 to 4 sections, each a short title (2-4 words, like \"Best hauls\", \"Biggest swings\", \"Position runs\" or \"Rough days\", in your own words) and 1 to 3 points.",
+    "- Each point is one sentence of 8-30 words about one team or pick, naming them. No markdown, bullets or numbering inside the text; the app lays it out.",
+    "Call out 2-3 standout teams or picks by name across the sections. Tone: witty and a little playful, like a league commissioner's newsletter.",
     "",
     "Each team has a leadAngle chosen for it: open that team's summary with that angle, in your own words, so every team leads differently. A team with no leadAngle can lead with anything in its data.",
     "Use the draft story where it helps: firstPicks, draftedLike (the strategy their picks most look like), roundShape (positions of their first 8 picks), stacks (a QB with pass catchers from one NFL team), handcuffs, rookies and alreadyInjured players. Weave league context (scoring, superflex, keeper or dynasty) and positionRuns into the leagueRecap when they matter. Write scoring as given, for example \"1 PPR\", never \"standard\" or \"half PPR\".",
@@ -366,6 +393,8 @@ export const saveSummary = internalMutation({
     week: v.string(),
     scoring: scoringValidator,
     summary: v.string(),
+    // The recap's sections (story 519); summary holds the same as text.
+    recap: v.optional(recapSectionsValidator),
     teamSummaries: v.array(
       v.object({ teamId: v.id("seasonTeams"), summary: v.string() }),
     ),
@@ -403,6 +432,7 @@ export const saveSummary = internalMutation({
       week: args.week,
       scoring: args.scoring,
       summary: args.summary,
+      ...(args.recap ? { recap: args.recap } : {}),
       teamSummaries: args.teamSummaries,
       model: args.model,
       generatedAt: Date.now(),
@@ -410,11 +440,28 @@ export const saveSummary = internalMutation({
   },
 });
 
+function isRecapSections(value: unknown): value is RecapSections {
+  if (typeof value !== "object" || value === null) return false;
+  const recap = value as { intro?: unknown; sections?: unknown };
+  return (
+    typeof recap.intro === "string" &&
+    Array.isArray(recap.sections) &&
+    recap.sections.every(
+      (section: unknown) =>
+        typeof section === "object" &&
+        section !== null &&
+        typeof (section as { title?: unknown }).title === "string" &&
+        Array.isArray((section as { points?: unknown }).points) &&
+        (section as { points: unknown[] }).points.every((point) => typeof point === "string"),
+    )
+  );
+}
+
 // One Gemini call for the recap and team blurbs, parsed. Null when the call
 // fails or the answer isn't the expected JSON.
 async function requestSummaries(
   prompt: string,
-): Promise<{ leagueRecap: string; teamSummaries: Array<{ id: string; summary: string }> } | null> {
+): Promise<{ leagueRecap: RecapSections; teamSummaries: Array<{ id: string; summary: string }> } | null> {
   let raw: string;
   try {
     raw = await generateGeminiText(prompt, {
@@ -432,14 +479,14 @@ async function requestSummaries(
     console.error("Gemini report summary generation failed", err);
     return null;
   }
-  let parsed: { leagueRecap: string; teamSummaries: Array<{ id: string; summary: string }> };
+  let parsed: { leagueRecap: RecapSections; teamSummaries: Array<{ id: string; summary: string }> };
   try {
     parsed = JSON.parse(raw);
   } catch (err) {
     console.error("Gemini report summary returned invalid JSON", err, raw);
     return null;
   }
-  if (typeof parsed.leagueRecap !== "string" || !Array.isArray(parsed.teamSummaries)) {
+  if (!isRecapSections(parsed.leagueRecap) || !Array.isArray(parsed.teamSummaries)) {
     console.error("Gemini report summary JSON missing expected fields", parsed);
     return null;
   }
@@ -510,13 +557,19 @@ export const generateReportSummary = internalAction({
     // kept: the newest league recap that passed, and for each team the
     // newest blurb that passed. A team with no passing blurb falls back to
     // the templated text; with no passing league recap, nothing is saved.
-    let recap: string | null = null;
+    let recap: RecapSections | null = null;
     const passingBlurbs = new Map<string, string>();
     let feedback = "";
     for (let attempt = 0; attempt < 2; attempt++) {
       const answer = await requestSummaries(prompt + feedback);
       if (!answer) continue;
-      const { recapProblems, teamProblems } = validateSummaries(answer, teams, data.isAuction);
+      // The recap's text gets the same checks as before, plus its shape.
+      const { recapProblems, teamProblems } = validateSummaries(
+        { leagueRecap: recapText(answer.leagueRecap), teamSummaries: answer.teamSummaries },
+        teams,
+        data.isAuction,
+      );
+      recapProblems.push(...recapShapeProblems(answer.leagueRecap));
       if (recapProblems.length === 0) recap = answer.leagueRecap;
       for (const entry of answer.teamSummaries) {
         if (teams.some((team) => team.teamId === entry.id) && !teamProblems.has(entry.id)) {
@@ -542,13 +595,12 @@ export const generateReportSummary = internalAction({
       teamId: teamId as Id<"seasonTeams">,
       summary,
     }));
-    const parsed = { leagueRecap: recap };
-
     await ctx.runMutation(internal.infinidraft.gemini.reportSummary.saveSummary, {
       draftId: args.draftId,
       week: args.week,
       scoring,
-      summary: parsed.leagueRecap,
+      summary: recapText(recap),
+      recap,
       teamSummaries,
       model: MODEL,
       requestedAt,

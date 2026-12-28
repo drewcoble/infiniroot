@@ -1,3 +1,4 @@
+import { recapSectionsValidator } from "./infinidraft/gemini/reportStory";
 import { authTables } from "@convex-dev/auth/server";
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
@@ -2905,6 +2906,11 @@ export default defineSchema({
     week: v.string(),
     scoring: scoringValidator,
     summary: v.string(),
+    // The league recap's sections (story 519): a short intro and a few
+    // titled groups of bullet points, which the Report Card lays out.
+    // `summary` holds the same recap as text. Absent on recaps from before
+    // sections, which show as paragraphs.
+    recap: v.optional(recapSectionsValidator),
     // Per-team blurbs from the same Gemini call as `summary` - optional
     // because rows generated before this field existed won't have it; the
     // Report Card just falls back to the templated per-team summary
