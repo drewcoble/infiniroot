@@ -174,6 +174,42 @@ describe("sectioned recap (story 519)", () => {
     expect(row?.recap?.sections).toHaveLength(3);
   });
 
+  it("keeps the team writeups and asks again when the recap isn't sections at all", async () => {
+    const s = await setup();
+    vi.stubEnv("GEMINI_API_KEY", "test-key");
+    const bad = { ...answerFor(s.teamA, s.teamB, []), leagueRecap: "One long paragraph again." };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(geminiAnswer(bad))
+      .mockResolvedValueOnce(
+        geminiAnswer({
+          ...answerFor(s.teamA, s.teamB, [
+            // Markers and bold the model adds come off, and extra keys don't reach the save.
+            { title: "**Best hauls**", points: [`- ${sentence(20)}`, `2. ${sentence(18)}`], extra: 1 },
+            { title: "Rough days", points: [`• ${sentence(20)}`] },
+          ]),
+          teamSummaries: [],
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    await s.t.action(internal.infinidraft.gemini.reportSummary.generateReportSummary, {
+      draftId: s.draftId,
+      week: "0",
+      scoringConfig: SCORING,
+    });
+    const retryPrompt = JSON.parse(String(fetchMock.mock.calls[1]![1]!.body)).contents[0].parts[0]
+      .text as string;
+    expect(retryPrompt).toContain("not an intro plus sections of title and points");
+    const [row] = await s.t.run((ctx) => ctx.db.query("draftReportSummaries").collect());
+    expect(row?.recap?.sections[0]).toEqual({
+      title: "Best hauls",
+      points: [sentence(20), sentence(18)],
+    });
+    expect(row?.recap?.sections[1]!.points).toEqual([sentence(20)]);
+    // The first answer's writeups passed, so they stay.
+    expect(row?.teamSummaries).toHaveLength(2);
+  });
+
   it("saves nothing when both answers are one long block, so the templated recap shows", async () => {
     const s = await setup();
     vi.stubEnv("GEMINI_API_KEY", "test-key");

@@ -164,17 +164,22 @@ const RESPONSE_SCHEMA = {
         intro: { type: "STRING" },
         sections: {
           type: "ARRAY",
+          minItems: 2,
+          maxItems: 4,
           items: {
             type: "OBJECT",
             properties: {
               title: { type: "STRING" },
-              points: { type: "ARRAY", items: { type: "STRING" } },
+              points: { type: "ARRAY", minItems: 1, maxItems: 3, items: { type: "STRING" } },
             },
             required: ["title", "points"],
+            // Title before its points, as it reads.
+            propertyOrdering: ["title", "points"],
           },
         },
       },
       required: ["intro", "sections"],
+      propertyOrdering: ["intro", "sections"],
     },
     teamSummaries: {
       type: "ARRAY",
@@ -440,34 +445,46 @@ export const saveSummary = internalMutation({
   },
 });
 
-function isRecapSections(value: unknown): value is RecapSections {
-  if (typeof value !== "object" || value === null) return false;
+// Gemini's recap, rebuilt from only the fields the schema asks for (the
+// database check on save refuses anything extra), with any list marker or
+// markdown bold the model added taken off - the app draws the bullets.
+// Null when it isn't that shape at all.
+function toRecapSections(value: unknown): RecapSections | null {
+  if (typeof value !== "object" || value === null) return null;
   const recap = value as { intro?: unknown; sections?: unknown };
-  return (
-    typeof recap.intro === "string" &&
-    Array.isArray(recap.sections) &&
-    recap.sections.every(
-      (section: unknown) =>
-        typeof section === "object" &&
-        section !== null &&
-        typeof (section as { title?: unknown }).title === "string" &&
-        Array.isArray((section as { points?: unknown }).points) &&
-        (section as { points: unknown[] }).points.every((point) => typeof point === "string"),
-    )
-  );
+  if (typeof recap.intro !== "string" || !Array.isArray(recap.sections)) return null;
+  const clean = (text: string) =>
+    text
+      .replace(/\*\*/g, "")
+      .replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "")
+      .trim();
+  const sections: RecapSections["sections"] = [];
+  for (const section of recap.sections as unknown[]) {
+    if (typeof section !== "object" || section === null) return null;
+    const { title, points } = section as { title?: unknown; points?: unknown };
+    if (typeof title !== "string" || !Array.isArray(points)) return null;
+    if (!points.every((point): point is string => typeof point === "string")) return null;
+    sections.push({ title: clean(title), points: points.map(clean) });
+  }
+  return { intro: clean(recap.intro), sections };
 }
 
 // One Gemini call for the recap and team blurbs, parsed. Null when the call
-// fails or the answer isn't the expected JSON.
+// fails or the answer isn't the expected JSON. A recap in the wrong shape
+// comes back as a null leagueRecap, so the team blurbs still count and the
+// retry is told what was wrong.
 async function requestSummaries(
   prompt: string,
-): Promise<{ leagueRecap: RecapSections; teamSummaries: Array<{ id: string; summary: string }> } | null> {
+): Promise<{
+  leagueRecap: RecapSections | null;
+  teamSummaries: Array<{ id: string; summary: string }>;
+} | null> {
   let raw: string;
   try {
     raw = await generateGeminiText(prompt, {
-      // One paragraph plus a 1-3 sentence blurb per team, as JSON - a
-      // dozen-team league easily clears the original 600-token budget for
-      // the single-paragraph recap. Sized well above that estimate
+      // The sectioned recap (story 519) plus a 1-3 sentence blurb per team,
+      // as JSON - a dozen-team league easily clears the original 600-token
+      // budget for the old single-paragraph recap. Sized well above that estimate
       // because client.ts can't zero out gemini-3.6-flash's thinking
       // budget for a structured-output request (see its comment), so
       // unmetered thinking tokens draw from this same pool before the
@@ -479,21 +496,23 @@ async function requestSummaries(
     console.error("Gemini report summary generation failed", err);
     return null;
   }
-  let parsed: { leagueRecap: RecapSections; teamSummaries: Array<{ id: string; summary: string }> };
+  let parsed: { leagueRecap?: unknown; teamSummaries?: unknown };
   try {
     parsed = JSON.parse(raw);
   } catch (err) {
     console.error("Gemini report summary returned invalid JSON", err, raw);
     return null;
   }
-  if (!isRecapSections(parsed.leagueRecap) || !Array.isArray(parsed.teamSummaries)) {
+  if (!Array.isArray(parsed.teamSummaries)) {
     console.error("Gemini report summary JSON missing expected fields", parsed);
     return null;
   }
-  parsed.teamSummaries = parsed.teamSummaries.filter(
-    (t) => typeof t?.id === "string" && typeof t?.summary === "string",
-  );
-  return parsed;
+  const leagueRecap = toRecapSections(parsed.leagueRecap);
+  if (!leagueRecap) console.error("Gemini report summary recap in the wrong shape", parsed.leagueRecap);
+  const teamSummaries = (parsed.teamSummaries as Array<{ id?: unknown; summary?: unknown }>)
+    .filter((t) => typeof t?.id === "string" && typeof t?.summary === "string")
+    .map((t) => ({ id: t.id as string, summary: t.summary as string }));
+  return { leagueRecap, teamSummaries };
 }
 
 // Scheduled once by convex/infinidraft/draft/status.ts's syncDraftStatus, right when a
@@ -564,13 +583,23 @@ export const generateReportSummary = internalAction({
       const answer = await requestSummaries(prompt + feedback);
       if (!answer) continue;
       // The recap's text gets the same checks as before, plus its shape.
+      const answerRecap = answer.leagueRecap;
       const { recapProblems, teamProblems } = validateSummaries(
-        { leagueRecap: recapText(answer.leagueRecap), teamSummaries: answer.teamSummaries },
+        {
+          leagueRecap: answerRecap ? recapText(answerRecap) : "",
+          teamSummaries: answer.teamSummaries,
+        },
         teams,
         data.isAuction,
       );
-      recapProblems.push(...recapShapeProblems(answer.leagueRecap));
-      if (recapProblems.length === 0) recap = answer.leagueRecap;
+      if (answerRecap) {
+        recapProblems.push(...recapShapeProblems(answerRecap));
+      } else {
+        // Its text checks ran on nothing; the shape is the problem to fix.
+        recapProblems.length = 0;
+        recapProblems.push("not an intro plus sections of title and points");
+      }
+      if (answerRecap && recapProblems.length === 0) recap = answerRecap;
       for (const entry of answer.teamSummaries) {
         if (teams.some((team) => team.teamId === entry.id) && !teamProblems.has(entry.id)) {
           passingBlurbs.set(entry.id, entry.summary);

@@ -1,4 +1,4 @@
-import { List, Stack, Text } from "@mantine/core";
+import { Group, Stack, Text } from "@mantine/core";
 
 export interface RecapSections {
   intro: string;
@@ -42,11 +42,21 @@ export function ReportRecap({
           <Text size="xs" fw={700} tt="uppercase" c="dimmed" style={{ letterSpacing: "0.04em" }}>
             {section.title}
           </Text>
-          <List size="sm" spacing={4}>
+          {/* Bullet rows of our own, not Mantine's List: its bullet sits
+              inside the line, so a long point on a phone runs past the
+              card's edge and wraps under the bullet. */}
+          <Stack gap={4}>
             {section.points.map((point, pointIndex) => (
-              <List.Item key={pointIndex}>{point}</List.Item>
+              <Group key={pointIndex} gap={8} wrap="nowrap" align="flex-start">
+                <Text size="sm" c="dimmed" aria-hidden style={{ flexShrink: 0 }}>
+                  •
+                </Text>
+                <Text size="sm" style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+                  {point}
+                </Text>
+              </Group>
             ))}
-          </List>
+          </Stack>
         </Stack>
       ))}
     </Stack>
