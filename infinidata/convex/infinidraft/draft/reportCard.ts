@@ -1148,6 +1148,9 @@ export const getDraftReportCardPublic = query({
       data: {
         ...data,
         aiSummary: cachedSummary?.summary ?? null,
+        // The same recap in sections (story 519), or null for a recap
+        // written before sections (aiSummary then shows as paragraphs).
+        aiRecap: cachedSummary?.recap ?? null,
         teams: data.teams.map((team) => ({
           ...team,
           aiSummary: aiTeamSummaryByTeamId.get(team.teamId) ?? null,

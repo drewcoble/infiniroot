@@ -8,6 +8,8 @@ import {
   scoringLabel,
   teamFacts,
   validateSummaries,
+  recapShapeProblems,
+  recapText,
   type Hook,
   type StoryPick,
   type StoryTeam,
@@ -242,5 +244,51 @@ describe("validateSummaries", () => {
     expect(result.recapProblems).toEqual(["leagueRecap is 2 words"]);
     expect(result.teamProblems.get("a")).toBeUndefined();
     expect(result.teamProblems.get("b")).toEqual(["1 words"]);
+  });
+});
+
+describe("recap sections (story 519)", () => {
+  const point = (words: number) => Array.from({ length: words }, (_, i) => `word${i}`).join(" ");
+  const good = {
+    intro: "The Tomb ran away with this draft while everyone else panicked.",
+    sections: [
+      { title: "Best hauls", points: [point(12), point(15)] },
+      { title: "Rough days", points: [point(10)] },
+    ],
+  };
+
+  it("passes a short intro and two to four sections of one to three points", () => {
+    expect(recapShapeProblems(good)).toEqual([]);
+  });
+
+  it("flags a long intro, too many sections, empty or crowded sections and long points", () => {
+    expect(
+      recapShapeProblems({
+        intro: point(50),
+        sections: [
+          { title: "One", points: [] },
+          { title: "A title that is far too long", points: [point(8), point(8), point(8), point(8)] },
+          { title: "Three", points: [point(40)] },
+          { title: "Four", points: [point(8)] },
+          { title: "Five", points: [point(8)] },
+        ],
+      }),
+    ).toEqual([
+      "intro is 50 words",
+      "5 sections, not 2-4",
+      "section 1 has 0 points, not 1-3",
+      "section 2 title is 7 words",
+      "section 2 has 4 points, not 1-3",
+      "section 3 point 1 is 40 words",
+    ]);
+  });
+
+  it("flattens to text with each section's title, for the text checks and older readers", () => {
+    expect(
+      recapText({
+        intro: " Big day. ",
+        sections: [{ title: "Steals", points: ["Alpha got Bijan late.", "Bravo too."] }],
+      }),
+    ).toBe("Big day.\n\nSteals: Alpha got Bijan late. Bravo too.");
   });
 });

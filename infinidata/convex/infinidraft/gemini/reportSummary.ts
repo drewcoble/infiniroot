@@ -19,6 +19,10 @@ import {
   scoringLabel,
   teamFacts,
   validateSummaries,
+  recapShapeProblems,
+  recapText,
+  recapSectionsValidator,
+  type RecapSections,
   type StoryTeam,
 } from "./reportStory";
 
@@ -152,7 +156,31 @@ function formatPickFacts(
 const RESPONSE_SCHEMA = {
   type: "OBJECT",
   properties: {
-    leagueRecap: { type: "STRING" },
+    // Story 519: a short intro and a few short sections of bullets, which
+    // the app lays out - not free markdown.
+    leagueRecap: {
+      type: "OBJECT",
+      properties: {
+        intro: { type: "STRING" },
+        sections: {
+          type: "ARRAY",
+          minItems: 2,
+          maxItems: 4,
+          items: {
+            type: "OBJECT",
+            properties: {
+              title: { type: "STRING" },
+              points: { type: "ARRAY", minItems: 1, maxItems: 3, items: { type: "STRING" } },
+            },
+            required: ["title", "points"],
+            // Title before its points, as it reads.
+            propertyOrdering: ["title", "points"],
+          },
+        },
+      },
+      required: ["intro", "sections"],
+      propertyOrdering: ["intro", "sections"],
+    },
     teamSummaries: {
       type: "ARRAY",
       items: {
@@ -296,9 +324,13 @@ function buildSummaryPrompt(data: ReportSummaryData, context: StoryContext | nul
   return [
     `You are writing content for a fantasy football ${isAuction ? "auction" : "snake"} draft's Report Card page, for a private league.`,
     "Use only the facts in the JSON data below - don't invent players, prices, stats, or draft positions that aren't there.",
-    "Respond with JSON matching the given schema: a leagueRecap paragraph, plus one teamSummaries entry per team in the data (matched back by `id`, echoed verbatim).",
+    "Respond with JSON matching the given schema: a leagueRecap, plus one teamSummaries entry per team in the data (matched back by `id`, echoed verbatim).",
     "",
-    "leagueRecap: 150-250 words of plain prose (no markdown headers, no bullet lists), calling out 2-3 standout teams or picks by name. Tone: witty and a little playful, like a league commissioner's newsletter.",
+    "leagueRecap is read on a phone, so keep it easy to skim, 120-220 words in all:",
+    "- intro: one or two sentences (under 40 words) with the draft's big story.",
+    "- sections: 2 to 4 sections, each a short title (2-4 words, like \"Best hauls\", \"Biggest swings\", \"Position runs\" or \"Rough days\", in your own words) and 1 to 3 points.",
+    "- Each point is one sentence of 8-30 words about one team or pick, naming them. No markdown, bullets or numbering inside the text; the app lays it out.",
+    "Call out 2-3 standout teams or picks by name across the sections. Tone: witty and a little playful, like a league commissioner's newsletter.",
     "",
     "Each team has a leadAngle chosen for it: open that team's summary with that angle, in your own words, so every team leads differently. A team with no leadAngle can lead with anything in its data.",
     "Use the draft story where it helps: firstPicks, draftedLike (the strategy their picks most look like), roundShape (positions of their first 8 picks), stacks (a QB with pass catchers from one NFL team), handcuffs, rookies and alreadyInjured players. Weave league context (scoring, superflex, keeper or dynasty) and positionRuns into the leagueRecap when they matter. Write scoring as given, for example \"1 PPR\", never \"standard\" or \"half PPR\".",
@@ -366,6 +398,8 @@ export const saveSummary = internalMutation({
     week: v.string(),
     scoring: scoringValidator,
     summary: v.string(),
+    // The recap's sections (story 519); summary holds the same as text.
+    recap: v.optional(recapSectionsValidator),
     teamSummaries: v.array(
       v.object({ teamId: v.id("seasonTeams"), summary: v.string() }),
     ),
@@ -403,6 +437,7 @@ export const saveSummary = internalMutation({
       week: args.week,
       scoring: args.scoring,
       summary: args.summary,
+      ...(args.recap ? { recap: args.recap } : {}),
       teamSummaries: args.teamSummaries,
       model: args.model,
       generatedAt: Date.now(),
@@ -410,17 +445,46 @@ export const saveSummary = internalMutation({
   },
 });
 
+// Gemini's recap, rebuilt from only the fields the schema asks for (the
+// database check on save refuses anything extra), with any list marker or
+// markdown bold the model added taken off - the app draws the bullets.
+// Null when it isn't that shape at all.
+function toRecapSections(value: unknown): RecapSections | null {
+  if (typeof value !== "object" || value === null) return null;
+  const recap = value as { intro?: unknown; sections?: unknown };
+  if (typeof recap.intro !== "string" || !Array.isArray(recap.sections)) return null;
+  const clean = (text: string) =>
+    text
+      .replace(/\*\*/g, "")
+      .replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "")
+      .trim();
+  const sections: RecapSections["sections"] = [];
+  for (const section of recap.sections as unknown[]) {
+    if (typeof section !== "object" || section === null) return null;
+    const { title, points } = section as { title?: unknown; points?: unknown };
+    if (typeof title !== "string" || !Array.isArray(points)) return null;
+    if (!points.every((point): point is string => typeof point === "string")) return null;
+    sections.push({ title: clean(title), points: points.map(clean) });
+  }
+  return { intro: clean(recap.intro), sections };
+}
+
 // One Gemini call for the recap and team blurbs, parsed. Null when the call
-// fails or the answer isn't the expected JSON.
+// fails or the answer isn't the expected JSON. A recap in the wrong shape
+// comes back as a null leagueRecap, so the team blurbs still count and the
+// retry is told what was wrong.
 async function requestSummaries(
   prompt: string,
-): Promise<{ leagueRecap: string; teamSummaries: Array<{ id: string; summary: string }> } | null> {
+): Promise<{
+  leagueRecap: RecapSections | null;
+  teamSummaries: Array<{ id: string; summary: string }>;
+} | null> {
   let raw: string;
   try {
     raw = await generateGeminiText(prompt, {
-      // One paragraph plus a 1-3 sentence blurb per team, as JSON - a
-      // dozen-team league easily clears the original 600-token budget for
-      // the single-paragraph recap. Sized well above that estimate
+      // The sectioned recap (story 519) plus a 1-3 sentence blurb per team,
+      // as JSON - a dozen-team league easily clears the original 600-token
+      // budget for the old single-paragraph recap. Sized well above that estimate
       // because client.ts can't zero out gemini-3.6-flash's thinking
       // budget for a structured-output request (see its comment), so
       // unmetered thinking tokens draw from this same pool before the
@@ -432,21 +496,23 @@ async function requestSummaries(
     console.error("Gemini report summary generation failed", err);
     return null;
   }
-  let parsed: { leagueRecap: string; teamSummaries: Array<{ id: string; summary: string }> };
+  let parsed: { leagueRecap?: unknown; teamSummaries?: unknown };
   try {
     parsed = JSON.parse(raw);
   } catch (err) {
     console.error("Gemini report summary returned invalid JSON", err, raw);
     return null;
   }
-  if (typeof parsed.leagueRecap !== "string" || !Array.isArray(parsed.teamSummaries)) {
+  if (!Array.isArray(parsed.teamSummaries)) {
     console.error("Gemini report summary JSON missing expected fields", parsed);
     return null;
   }
-  parsed.teamSummaries = parsed.teamSummaries.filter(
-    (t) => typeof t?.id === "string" && typeof t?.summary === "string",
-  );
-  return parsed;
+  const leagueRecap = toRecapSections(parsed.leagueRecap);
+  if (!leagueRecap) console.error("Gemini report summary recap in the wrong shape", parsed.leagueRecap);
+  const teamSummaries = (parsed.teamSummaries as Array<{ id?: unknown; summary?: unknown }>)
+    .filter((t) => typeof t?.id === "string" && typeof t?.summary === "string")
+    .map((t) => ({ id: t.id as string, summary: t.summary as string }));
+  return { leagueRecap, teamSummaries };
 }
 
 // Scheduled once by convex/infinidraft/draft/status.ts's syncDraftStatus, right when a
@@ -510,14 +576,30 @@ export const generateReportSummary = internalAction({
     // kept: the newest league recap that passed, and for each team the
     // newest blurb that passed. A team with no passing blurb falls back to
     // the templated text; with no passing league recap, nothing is saved.
-    let recap: string | null = null;
+    let recap: RecapSections | null = null;
     const passingBlurbs = new Map<string, string>();
     let feedback = "";
     for (let attempt = 0; attempt < 2; attempt++) {
       const answer = await requestSummaries(prompt + feedback);
       if (!answer) continue;
-      const { recapProblems, teamProblems } = validateSummaries(answer, teams, data.isAuction);
-      if (recapProblems.length === 0) recap = answer.leagueRecap;
+      // The recap's text gets the same checks as before, plus its shape.
+      const answerRecap = answer.leagueRecap;
+      const { recapProblems, teamProblems } = validateSummaries(
+        {
+          leagueRecap: answerRecap ? recapText(answerRecap) : "",
+          teamSummaries: answer.teamSummaries,
+        },
+        teams,
+        data.isAuction,
+      );
+      if (answerRecap) {
+        recapProblems.push(...recapShapeProblems(answerRecap));
+      } else {
+        // Its text checks ran on nothing; the shape is the problem to fix.
+        recapProblems.length = 0;
+        recapProblems.push("not an intro plus sections of title and points");
+      }
+      if (answerRecap && recapProblems.length === 0) recap = answerRecap;
       for (const entry of answer.teamSummaries) {
         if (teams.some((team) => team.teamId === entry.id) && !teamProblems.has(entry.id)) {
           passingBlurbs.set(entry.id, entry.summary);
@@ -542,13 +624,12 @@ export const generateReportSummary = internalAction({
       teamId: teamId as Id<"seasonTeams">,
       summary,
     }));
-    const parsed = { leagueRecap: recap };
-
     await ctx.runMutation(internal.infinidraft.gemini.reportSummary.saveSummary, {
       draftId: args.draftId,
       week: args.week,
       scoring,
-      summary: parsed.leagueRecap,
+      summary: recapText(recap),
+      recap,
       teamSummaries,
       model: MODEL,
       requestedAt,

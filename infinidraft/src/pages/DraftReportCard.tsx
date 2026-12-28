@@ -38,6 +38,7 @@ import { WEEK } from "../constants/general";
 import { useRookieFpids } from "../hooks/useRookieFpids";
 import { InfiniLeagueCard } from "../components/InfiniLeagueCard";
 import { YourGradeCard } from "../components/YourGradeCard";
+import { ReportRecap } from "../components/ReportRecap";
 import { Share2 } from "lucide-react";
 
 interface DraftReportCardProps {
@@ -307,9 +308,12 @@ export function DraftReportCard({ seasonId, inApp = false }: DraftReportCardProp
         />
       )}
       <Card padding="md">
-        <Stack gap={4}>
+        <Stack gap={8}>
           <Title order={4}>Recap</Title>
-          <Text size="sm">{data.aiSummary ?? buildLeagueSummary(data)}</Text>
+          <ReportRecap
+            recap={data.aiRecap}
+            text={data.aiSummary ?? buildLeagueSummary(data)}
+          />
           {data.aiSummary && (
             <Group gap={6}>
               <Text size="xs" c="dimmed">
