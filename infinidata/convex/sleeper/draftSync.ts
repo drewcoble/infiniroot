@@ -140,6 +140,48 @@ export const enableSync = internalMutation({
   },
 });
 
+// Story 455: whether the in-app snake/linear order matches the Sleeper
+// draft's, so live sync puts picks in the right slots. Null when it
+// matches, or when Sleeper hasn't set an order yet (nothing to compare);
+// otherwise the message to show, with Sleeper's order in team names.
+export function sleeperOrderMismatch(args: {
+  mode: "snake" | "linear";
+  draftOrder: Id<"seasonTeams">[];
+  reversalRounds: number[];
+  teams: Pick<Doc<"seasonTeams">, "_id" | "name" | "sleeperRosterId">[];
+  slotToRosterId: Record<string, number> | null;
+  // Sleeper's draft_order: only once it has entries is the order real
+  // (slot_to_roster_id can hold a default before that).
+  orderSet: boolean;
+  sleeperReversalRound: number;
+}): string | null {
+  const slots = Object.entries(args.orderSet ? (args.slotToRosterId ?? {}) : {})
+    .map(([slot, rosterId]) => [Number(slot), rosterId] as const)
+    .filter(([slot]) => Number.isInteger(slot))
+    .sort((a, b) => a[0] - b[0]);
+  if (slots.length > 0) {
+    const teamByRoster = new Map(args.teams.map((team) => [team.sleeperRosterId, team]));
+    const sleeperOrder = slots.map(([, rosterId]) => teamByRoster.get(String(rosterId)));
+    const matches =
+      sleeperOrder.length === args.draftOrder.length &&
+      sleeperOrder.every((team, index) => team?._id === args.draftOrder[index]);
+    if (!matches) {
+      const names = sleeperOrder.map((team, index) => `${index + 1}. ${team?.name ?? "an unmapped team"}`);
+      return `The draft order doesn't match Sleeper's. Set it to match before enabling live sync: ${names.join(", ")}.`;
+    }
+  }
+  // A reversal round only changes a snake draft's order.
+  if (args.mode !== "snake") return null;
+  const sleeperReversal = args.sleeperReversalRound > 0 ? [args.sleeperReversalRound] : [];
+  const ours = [...args.reversalRounds].sort((a, b) => a - b);
+  if (ours.join(",") !== sleeperReversal.join(",")) {
+    return sleeperReversal.length > 0
+      ? `Sleeper's draft reverses in round ${sleeperReversal[0]}. Turn on the same reversal round before enabling live sync.`
+      : "Sleeper's draft has no reversal round. Turn off the reversal round before enabling live sync.";
+  }
+  return null;
+}
+
 // Links this season's real draft to its Sleeper league's current live
 // draft and kicks off the poll chain. Requires every seasonTeam to already
 // be mapped to a Sleeper roster (Season Settings' team-mapping step) so
@@ -196,6 +238,23 @@ export const linkSleeperDraft = action({
       throw new Error(
         "Set the draft order (Settings' Teams panel) to match Sleeper's real draft order before enabling live sync.",
       );
+    }
+    // Synced picks land by our order, not Sleeper's slots, so a mismatch
+    // would put every pick in the wrong board slot (story 455 closed this
+    // gap from SNAKE.md). Checked only once Sleeper has an order set, and
+    // again when Sleeper's draft room opens (syncSleeperDraft), for an
+    // order set or changed after linking.
+    if (mode !== "auction") {
+      const mismatch = sleeperOrderMismatch({
+        mode,
+        draftOrder: draft.draftOrder ?? [],
+        reversalRounds: draft.reversalRounds ?? [],
+        teams,
+        slotToRosterId: sleeperDraft.slot_to_roster_id ?? null,
+        orderSet: Object.keys(sleeperDraft.draft_order ?? {}).length > 0,
+        sleeperReversalRound: sleeperDraft.settings?.reversal_round ?? 0,
+      });
+      if (mismatch) throw new Error(mismatch);
     }
 
     const generation: number = await ctx.runMutation(
@@ -650,6 +709,27 @@ export const syncSleeperDraft = internalAction({
             draft.seasonId,
             seasonForResync.sleeperLeagueId,
           );
+        }
+        // The order check from linking, again (story 455): the order is
+        // often set or shuffled on Sleeper on draft night. A mismatch stops
+        // here before any pick lands in the wrong slot; it shows as the
+        // sync error, and the next poll goes on once the order matches.
+        const mode = seasonForResync ? resolveDraftType(seasonForResync, draft) : "auction";
+        if (mode !== "auction") {
+          const teams: Doc<"seasonTeams">[] = await ctx.runQuery(
+            internal.seasonTeams.listSeasonTeamsInternal,
+            { seasonId: draft.seasonId },
+          );
+          const mismatch = sleeperOrderMismatch({
+            mode,
+            draftOrder: draft.draftOrder ?? [],
+            reversalRounds: draft.reversalRounds ?? [],
+            teams,
+            slotToRosterId: sleeperDraft.slot_to_roster_id ?? null,
+            orderSet: Object.keys(sleeperDraft.draft_order ?? {}).length > 0,
+            sleeperReversalRound: sleeperDraft.settings?.reversal_round ?? 0,
+          });
+          if (mismatch) throw new Error(mismatch);
         }
         await ctx.runMutation(
           internal.infinidraft.draft.lifecycle.startDraftForSyncInternal,

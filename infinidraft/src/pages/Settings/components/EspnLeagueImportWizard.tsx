@@ -19,7 +19,6 @@ import {
 } from "../../../constants/leagueSettings";
 import { SettingsForm } from "./SettingsForm";
 import { getErrorMessage } from "@shared/errors";
-import { SNAKE_DRAFT_ENABLED } from "../../../lib/featureFlags";
 
 interface EspnLeagueImportWizardProps {
   onImported: (id: Id<"seasons">) => void;
@@ -102,8 +101,7 @@ export function EspnLeagueImportWizard({
       const newId = await createLeague({
         name: form.name,
         teamCount: form.teamCount,
-        // Clamped at the write path - see LeagueImportWizard.tsx.
-        draftType: SNAKE_DRAFT_ENABLED ? form.draftType : "auction",
+        draftType: form.draftType,
         leagueType: form.leagueType,
         salaryCap: form.salaryCap,
         scoring: form.scoring,

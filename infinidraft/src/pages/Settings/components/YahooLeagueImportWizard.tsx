@@ -23,7 +23,6 @@ import {
 } from "../../../constants/leagueSettings";
 import { SettingsForm } from "./SettingsForm";
 import { getErrorMessage } from "@shared/errors";
-import { SNAKE_DRAFT_ENABLED } from "../../../lib/featureFlags";
 
 interface YahooLeagueImportWizardProps {
   onImported: (id: Id<"seasons">) => void;
@@ -159,9 +158,7 @@ export function YahooLeagueImportWizard({
       const newId = await createLeague({
         name: form.name,
         teamCount: form.teamCount,
-        // Clamped at the actual write path - see LeagueImportWizard.tsx's
-        // matching comment (Yahoo draft-type detection isn't built either).
-        draftType: SNAKE_DRAFT_ENABLED ? form.draftType : "auction",
+        draftType: form.draftType,
         leagueType: form.leagueType,
         salaryCap: form.salaryCap,
         scoring: form.scoring,
@@ -188,6 +185,9 @@ export function YahooLeagueImportWizard({
           newSeasonId: newId,
           season: preview.previousSeason.season,
           yahooLeagueKey: selectedLeagueKey,
+          ...(preview.previousSeason.draftType !== undefined
+            ? { previousDraftType: preview.previousSeason.draftType }
+            : {}),
           ...(selfTeamKey ? { selfOwnerId: selfTeamKey } : {}),
           teams: preview.previousSeason.teams.map((t) => ({
             ownerId: t.ownerId,
@@ -195,6 +195,7 @@ export function YahooLeagueImportWizard({
             players: t.players.map((p) => ({
               fpid: p.fpid,
               ...(p.price !== undefined ? { price: p.price } : {}),
+              ...(p.round !== undefined ? { round: p.round } : {}),
             })),
           })),
         });
@@ -305,11 +306,7 @@ export function YahooLeagueImportWizard({
 
       {preview.previousSeason && (
         <Checkbox
-          label={`Also import ${preview.previousSeason.season}'s roster for keeper suggestions${
-            preview.previousSeason.isAuction
-              ? ""
-              : " (no auction prices found - eligibility only)"
-          }`}
+          label={`Also import ${preview.previousSeason.season}'s roster for keeper suggestions`}
           checked={importKeeperHistory}
           onChange={(e) => setImportKeeperHistory(e.currentTarget.checked)}
         />

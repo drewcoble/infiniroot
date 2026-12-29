@@ -22,7 +22,6 @@ import {
 } from "../../../constants/leagueSettings";
 import { SettingsForm } from "./SettingsForm";
 import { getErrorMessage } from "@shared/errors";
-import { SNAKE_DRAFT_ENABLED } from "../../../lib/featureFlags";
 
 interface LeagueImportWizardProps {
   onImported: (id: Id<"seasons">) => void;
@@ -113,8 +112,7 @@ export function LeagueImportWizard({
         // Detected from the linked league's own Sleeper draft (SNAKE_DRAFT.md
         // §6) - falls back to auction if Sleeper has no draft set up yet or
         // the lookup failed (see convex/sleeper/league.ts's
-        // fetchSleeperDraftType). Still adjustable on this review step below,
-        // gated the same as a from-scratch league (SNAKE_DRAFT_ENABLED).
+        // fetchSleeperDraftType). Still adjustable on this review step below.
         draftType: result.draftType ?? DEFAULT_FORM.draftType,
         // Detected from Sleeper's settings.type (see convex/sleeper/
         // league.ts's isSleeperGuillotine) - still adjustable on this
@@ -147,10 +145,8 @@ export function LeagueImportWizard({
         teamCount: form.teamCount,
         // Clamped at the actual write path, not just wherever form.draftType
         // gets set (defense in depth, same as LeagueDetails.tsx's own
-        // handleSave) - detected/reviewed above, but still forced back to
-        // auction if the flag is off no matter what form.draftType ended
-        // up as.
-        draftType: SNAKE_DRAFT_ENABLED ? form.draftType : "auction",
+        // handleSave) - detected/reviewed above.
+        draftType: form.draftType,
         leagueType: form.leagueType,
         salaryCap: form.salaryCap,
         scoring: form.scoring,
@@ -315,9 +311,7 @@ export function LeagueImportWizard({
         saveLabel="Create League"
         compact
         // Detection above is best-effort - let the host correct it here
-        // before creating, same as a from-scratch league (SettingsForm
-        // itself still checks SNAKE_DRAFT_ENABLED before actually showing
-        // it).
+        // before creating, same as a from-scratch league.
         showDraftType
       />
     </Stack>

@@ -21,7 +21,6 @@ import {
   CountStepper,
   EditableNumberStepper,
 } from "@shared/NumberStepper";
-import { SNAKE_DRAFT_ENABLED } from "../../../lib/featureFlags";
 import {
   POSITIONS,
   type Position,
@@ -93,8 +92,8 @@ interface SettingsFormProps {
   // squeezing two columns (and the Roster card's own 3-up slot grid inside
   // one of them) into ~260px.
   compact?: boolean;
-  // Whether the Draft Type control renders at all (still further gated by
-  // SNAKE_DRAFT_ENABLED below) - true for a brand-new league, or an
+  // Whether the Draft Type control renders at all - true for a brand-new
+  // league, or an
   // existing pre-draft one (see draftTypeControl below for how those two
   // cases differ). Once the draft has started, LeagueDetails.tsx stops
   // passing this at all - draftType is permanently locked in from that
@@ -116,8 +115,7 @@ interface SettingsFormProps {
     error?: string | null;
   };
   // Same optional-live-control-vs-plain-form-field shape as draftTypeControl
-  // above, but always rendered (no SNAKE_DRAFT_ENABLED-style flag) and never
-  // locked - LeagueDetails.tsx supplies this for an existing league (live
+  // above, but always rendered and never locked - LeagueDetails.tsx supplies this for an existing league (live
   // setLeagueType mutation), the import wizards leave it undefined and let
   // form.leagueType/onSave's payload handle it instead.
   leagueTypeControl?: {
@@ -181,12 +179,7 @@ export function SettingsForm({
                 }
               />
             </Grid.Col>
-            {/* SNAKE_DRAFT_ENABLED: feature-flagged off by default (see
-                featureFlags.ts) - this is the one control that can ever
-                set draftType away from "auction", so hiding it here alone
-                keeps every snake-specific code path unreachable in prod
-                until this is deliberately turned on. */}
-            {showDraftType && SNAKE_DRAFT_ENABLED && (
+            {showDraftType && (
               <Grid.Col span={{ base: 12, sm: 6 }}>
                 <Stack gap={4}>
                   <Text size="sm" fw={500}>

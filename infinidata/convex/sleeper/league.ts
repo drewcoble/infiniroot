@@ -535,6 +535,15 @@ export interface SleeperDraft {
   type: "snake" | "auction" | "linear";
   status: string;
   start_time?: number;
+  // Draft slot ("1", "2", ...) -> roster_id. Sleeper may fill this with a
+  // default before the commissioner sets an order, so draft_order (user_id
+  // -> slot, null until an order is set) is what says the order is real.
+  // Story 455 checks the in-app snake/linear order against these.
+  slot_to_roster_id?: Record<string, number> | null;
+  draft_order?: Record<string, number> | null;
+  // reversal_round: the round that repeats the previous round's order
+  // (3 for a 3rd-round reversal), 0 or absent for none.
+  settings?: { reversal_round?: number };
 }
 
 // Extended (pick_no/roster_id/picked_by) for the live poller -
