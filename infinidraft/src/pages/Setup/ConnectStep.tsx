@@ -88,7 +88,9 @@ function useAfterConnect() {
           newSeasonId: seasonId,
           season: preview.previousSeason.season,
           yahooLeagueKey: season.yahooLeagueKey,
-          previousDraftType: preview.previousSeason.draftType,
+          ...(preview.previousSeason.draftType !== undefined
+            ? { previousDraftType: preview.previousSeason.draftType }
+            : {}),
           ...(selfOwnerId ? { selfOwnerId } : {}),
           teams: preview.previousSeason.teams.map((t) => ({
             ownerId: t.ownerId,

@@ -253,24 +253,20 @@ describe("Sleeper live sync's order check", () => {
     { _id: "c" as Id<"seasonTeams">, name: "Charlie", sleeperRosterId: "3" },
   ];
   const ids = (...names: string[]) => names as Id<"seasonTeams">[];
+  const base = {
+    mode: "snake" as const,
+    teams,
+    reversalRounds: [] as number[],
+    sleeperReversalRound: 0,
+  };
 
-  it("passes a matching order, and one Sleeper hasn't set yet", () => {
+  it("passes a matching order", () => {
     expect(
       sleeperOrderMismatch({
+        ...base,
         draftOrder: ids("b", "c", "a"),
-        reversalRounds: [],
-        teams,
         slotToRosterId: { "1": 2, "2": 3, "3": 1 },
-        sleeperReversalRound: 0,
-      }),
-    ).toBeNull();
-    expect(
-      sleeperOrderMismatch({
-        draftOrder: ids("a", "b", "c"),
-        reversalRounds: [],
-        teams,
-        slotToRosterId: null,
-        sleeperReversalRound: 0,
+        orderSet: true,
       }),
     ).toBeNull();
   });
@@ -278,25 +274,36 @@ describe("Sleeper live sync's order check", () => {
   it("names Sleeper's order when ours differs", () => {
     expect(
       sleeperOrderMismatch({
+        ...base,
         draftOrder: ids("a", "b", "c"),
-        reversalRounds: [],
-        teams,
         slotToRosterId: { "1": 2, "2": 3, "3": 1 },
-        sleeperReversalRound: 0,
+        orderSet: true,
       }),
     ).toBe(
       "The draft order doesn't match Sleeper's. Set it to match before enabling live sync: 1. Bravo, 2. Charlie, 3. Alpha.",
     );
   });
 
-  it("catches a reversal round on one side only", () => {
-    const base = { draftOrder: ids("a", "b", "c"), teams, slotToRosterId: null };
-    expect(sleeperOrderMismatch({ ...base, reversalRounds: [], sleeperReversalRound: 3 })).toContain(
-      "reverses in round 3",
-    );
-    expect(sleeperOrderMismatch({ ...base, reversalRounds: [3], sleeperReversalRound: 0 })).toContain(
-      "no reversal round",
-    );
-    expect(sleeperOrderMismatch({ ...base, reversalRounds: [3], sleeperReversalRound: 3 })).toBeNull();
+  it("ignores Sleeper's default slots until an order is really set", () => {
+    expect(
+      sleeperOrderMismatch({
+        ...base,
+        draftOrder: ids("c", "b", "a"),
+        slotToRosterId: { "1": 1, "2": 2, "3": 3 },
+        orderSet: false,
+      }),
+    ).toBeNull();
+    expect(
+      sleeperOrderMismatch({ ...base, draftOrder: ids("a", "b", "c"), slotToRosterId: null, orderSet: false }),
+    ).toBeNull();
+  });
+
+  it("catches a reversal round on one side only, in a snake draft", () => {
+    const noOrder = { ...base, draftOrder: ids("a", "b", "c"), slotToRosterId: null, orderSet: false };
+    expect(sleeperOrderMismatch({ ...noOrder, sleeperReversalRound: 3 })).toContain("reverses in round 3");
+    expect(sleeperOrderMismatch({ ...noOrder, reversalRounds: [3] })).toContain("no reversal round");
+    expect(sleeperOrderMismatch({ ...noOrder, reversalRounds: [3], sleeperReversalRound: 3 })).toBeNull();
+    // A linear draft never reverses, so a leftover setting doesn't block sync.
+    expect(sleeperOrderMismatch({ ...noOrder, mode: "linear", reversalRounds: [3] })).toBeNull();
   });
 });

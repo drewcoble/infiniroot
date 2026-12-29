@@ -1105,11 +1105,11 @@ export interface PreviousYahooSeasonTeamPreview {
 
 export interface PreviousYahooSeasonPreview {
   season: string;
-  isAuction: boolean;
   // Story 455: Yahoo's draft results only say auction (a cost on a pick)
   // or not, and Yahoo's non-auction draft is snake, so this is enough for
   // round-based keeper history (leagues.ts's importPreviousSeasonHistory).
-  draftType: "auction" | "snake";
+  // Absent when the prior season has no draft results to tell from.
+  draftType?: "auction" | "snake";
   teams: PreviousYahooSeasonTeamPreview[];
 }
 
@@ -1175,8 +1175,7 @@ async function fetchPreviousYahooSeasonPreview(
 
     return {
       season: priorSettings.season,
-      isAuction,
-      draftType: isAuction ? "auction" : "snake",
+      ...(draftPicks.length > 0 ? { draftType: isAuction ? "auction" : "snake" } : {}),
       teams,
     };
   } catch {

@@ -185,7 +185,9 @@ export function YahooLeagueImportWizard({
           newSeasonId: newId,
           season: preview.previousSeason.season,
           yahooLeagueKey: selectedLeagueKey,
-          previousDraftType: preview.previousSeason.draftType,
+          ...(preview.previousSeason.draftType !== undefined
+            ? { previousDraftType: preview.previousSeason.draftType }
+            : {}),
           ...(selfTeamKey ? { selfOwnerId: selfTeamKey } : {}),
           teams: preview.previousSeason.teams.map((t) => ({
             ownerId: t.ownerId,
