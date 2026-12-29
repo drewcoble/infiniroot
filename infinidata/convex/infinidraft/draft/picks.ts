@@ -42,6 +42,17 @@ function assertNotEnded(draft: { endedAt?: number }, what = "change picks"): voi
   }
 }
 
+// The nomination and bidding mutations are auction-only. Nothing in the app
+// calls them for a snake or linear draft, but this keeps a stray call from
+// writing a price into one (story 455 closed this gap from AUCTION.md).
+function assertAuction(season: Doc<"seasons">, draft: Doc<"drafts">): void {
+  if (resolveDraftType(season, draft) !== "auction") {
+    throw new Error(
+      "This is a snake or linear draft - players are drafted in turn, not nominated.",
+    );
+  }
+}
+
 export const listDraftPicks = query({
   args: { seasonId: v.id("seasons") },
   handler: async (ctx, args) => {
@@ -98,6 +109,10 @@ export const nominate = mutation({
     openingBid: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
+    // Checked before the start below, so a stray call can't start a snake
+    // or linear draft.
+    const owned = await requireDraftOwner(ctx, args.seasonId);
+    assertAuction(owned.season, owned.draft);
     // The first nomination starts an auction that hasn't started yet
     // (story 490).
     const { season, draft } = await requireDraftOwnerAndStart(
@@ -194,7 +209,8 @@ export const nominate = mutation({
 export const bumpNominationBid = mutation({
   args: { seasonId: v.id("seasons"), delta: v.number() },
   handler: async (ctx, args) => {
-    const { draft } = await requireDraftStarted(ctx, args.seasonId);
+    const { season, draft } = await requireDraftStarted(ctx, args.seasonId);
+    assertAuction(season, draft);
     const nomination = await ctx.db
       .query("draftNominations")
       .withIndex("by_draft", (q) => q.eq("draftId", draft._id))
@@ -214,7 +230,8 @@ export const bumpNominationBid = mutation({
 export const setNominationBid = mutation({
   args: { seasonId: v.id("seasons"), amount: v.number() },
   handler: async (ctx, args) => {
-    const { draft } = await requireDraftStarted(ctx, args.seasonId);
+    const { season, draft } = await requireDraftStarted(ctx, args.seasonId);
+    assertAuction(season, draft);
     const nomination = await ctx.db
       .query("draftNominations")
       .withIndex("by_draft", (q) => q.eq("draftId", draft._id))
@@ -231,7 +248,8 @@ export const setNominationBid = mutation({
 export const passNomination = mutation({
   args: { seasonId: v.id("seasons") },
   handler: async (ctx, args) => {
-    const { draft } = await requireDraftStarted(ctx, args.seasonId);
+    const { season, draft } = await requireDraftStarted(ctx, args.seasonId);
+    assertAuction(season, draft);
     const nomination = await ctx.db
       .query("draftNominations")
       .withIndex("by_draft", (q) => q.eq("draftId", draft._id))
@@ -258,7 +276,8 @@ export const passNomination = mutation({
 export const undoNomination = mutation({
   args: { seasonId: v.id("seasons") },
   handler: async (ctx, args) => {
-    const { draft } = await requireDraftStarted(ctx, args.seasonId);
+    const { season, draft } = await requireDraftStarted(ctx, args.seasonId);
+    assertAuction(season, draft);
     const nomination = await ctx.db
       .query("draftNominations")
       .withIndex("by_draft", (q) => q.eq("draftId", draft._id))
@@ -300,7 +319,8 @@ export const resolvePick = mutation({
     planSlotKey: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { draft } = await requireDraftStarted(ctx, args.seasonId);
+    const { season, draft } = await requireDraftStarted(ctx, args.seasonId);
+    assertAuction(season, draft);
 
     const nomination = await ctx.db
       .query("draftNominations")
@@ -843,12 +863,15 @@ export const setKeeperPrice = mutation({
     if (!pick.isKeeper) {
       throw new Error("This pick isn't a keeper.");
     }
+    const season = await ctx.db.get(draft.seasonId);
+    // A snake or linear keeper costs a round, not dollars (setKeeperRound
+    // below) - story 455 closed this gap from AUCTION.md.
+    if (season && resolveDraftType(season, draft) !== "auction") {
+      throw new Error("Keepers in a snake or linear draft cost a round - set the round instead.");
+    }
     // After the start a higher price still has to fit the team's budget.
-    if (draft.startedAt !== undefined) {
-      const season = await ctx.db.get(draft.seasonId);
-      if (season) {
-        await assertTeamCanAfford(ctx, season, draft, pick.teamId, price - (pick.price ?? 0));
-      }
+    if (draft.startedAt !== undefined && season) {
+      await assertTeamCanAfford(ctx, season, draft, pick.teamId, price - (pick.price ?? 0));
     }
     await ctx.db.patch(args.pickId, { price });
     await invalidateDraftValues(ctx, pick.draftId);
