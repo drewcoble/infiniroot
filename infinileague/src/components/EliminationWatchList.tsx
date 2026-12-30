@@ -5,6 +5,7 @@ import { GlassRosterSkeletonCard } from "./cards/GlassRosterCard";
 import classes from "@shared/glass/GlassMatchupCard.module.css";
 import { ELIMINATION_STATUS_BADGE, type LiveEliminationRow } from "../lib/eliminationWatch";
 import type { TeamPositionRanks } from "@shared/league/types/season";
+import { CARD_GAP } from "@shared/glass/GlassSlot";
 
 interface EliminationWatchListProps {
   leagueId: string;
@@ -27,7 +28,7 @@ export function EliminationWatchList({
 }: EliminationWatchListProps) {
   if (rows === undefined) {
     return (
-      <Stack gap={8}>
+      <Stack gap={CARD_GAP}>
         {Array.from({ length: 8 }, (_, index) => (
           <GlassRosterSkeletonCard key={index} />
         ))}
@@ -36,7 +37,7 @@ export function EliminationWatchList({
   }
 
   return (
-    <Stack gap={8}>
+    <Stack gap={CARD_GAP}>
       {rows.map((row) => {
         // Only cut and bubble teams get a badge on the card - "Safe" just
         // shows in the long-press detail.

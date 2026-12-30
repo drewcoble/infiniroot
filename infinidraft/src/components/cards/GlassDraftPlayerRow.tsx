@@ -22,6 +22,7 @@ import { consistencyColor, type ConsistencyLabel } from "../../lib/consistency";
 import type { PlayerTag, ValueGap } from "../../types";
 import { GlassDraftPlayerPopover } from "./GlassDraftPlayerPopover";
 import type { DraftCardAction } from "./draftCardActions";
+import { GlassSlot } from "@shared/glass/GlassSlot";
 
 export interface GlassDraftPlayerRowData {
   fpid: number;
@@ -139,6 +140,113 @@ export function GlassDraftPlayerRow({
     onExpandedChange?.(expanded);
   }, [expanded, onExpandedChange]);
 
+  const card = (
+    <div
+      {...cardProps}
+      role="button"
+      // Desktop: a right-click opens the detail card too - a long-press
+      // with a mouse is hard to discover.
+      onContextMenu={(event) => {
+        event.preventDefault();
+        open();
+      }}
+      className={[
+        classes.card,
+        classes.wide,
+        classes.playerRow,
+        classes.withHeadshot,
+        classes.pressable,
+        pressing && classes.pressing,
+        expanded && classes.hidden,
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      style={{ cursor: "pointer", ...(data.tag === "avoid" ? { opacity: 0.55 } : {}) }}
+    >
+      <PlayerHeadshot fpid={data.fpid} position={data.position} team={data.team} />
+      <div className={`${classes.wideName} ${classes.teamCardName}`}>
+        <FittedName name={data.name} shorten={data.position !== "DST"} />
+        {data.status && (
+          <span
+            className={`${classes.pill} ${classes.nameBadge}`}
+            style={pillStyle(data.status.color)}
+          >
+            {data.status.label}
+          </span>
+        )}
+        {data.tag === "target" && (
+          <IconPill color="green" label="Target">
+            <Crosshair size={11} strokeWidth={2.5} />
+          </IconPill>
+        )}
+        {data.tag === "avoid" && (
+          <IconPill color="red" label="Avoid">
+            <ThumbsDown size={11} strokeWidth={2.5} />
+          </IconPill>
+        )}
+        {data.keeperLabel && (
+          <span className={`${classes.pill} ${classes.nameBadge}`} style={pillStyle("blue")}>
+            {data.keeperLabel}
+          </span>
+        )}
+        {data.isRookie && (
+          <span className={`${classes.pill} ${classes.nameBadge}`} style={pillStyle("grape")}>
+            R
+          </span>
+        )}
+        {data.injury && (
+          <span
+            className={`${classes.pill} ${classes.nameBadge}`}
+            style={pillStyle(injuryColor(data.injury.status))}
+          >
+            {data.injury.statusShort}
+          </span>
+        )}
+      </div>
+      <div
+        className={`${classes.widePoints} ${classes.points}`}
+        style={
+          data.valueColor ? { color: `var(--mantine-color-${data.valueColor}-4)` } : undefined
+        }
+      >
+        {data.value}
+      </div>
+      <div className={classes.wideDetail}>
+        <span className={classes.pill} style={pillStyle(positionColorOrDefault(data.position))}>
+          {data.position}
+          {data.positionRank ?? ""}
+        </span>
+        <span className={`${classes.gameLine} ${classes.wideGameLine}`}>
+          <span className={classes.gameLineText}>
+            {data.detailText ?? [data.team, data.tierLabel].filter(Boolean).join(" · ")}
+          </span>
+        </span>
+        {valueGap && (
+          <IconPill color={valueGap.color} label={valueGap.label}>
+            <valueGap.icon size={11} strokeWidth={2.5} />
+          </IconPill>
+        )}
+        {data.consistency && ConsistencyIcon && (
+          <IconPill color={consistencyColor(data.consistency)} label={data.consistency}>
+            <ConsistencyIcon size={11} strokeWidth={2.5} />
+          </IconPill>
+        )}
+      </div>
+      <div
+        className={classes.wideProj}
+        style={
+          data.versus && data.versus.diff !== 0
+            ? ({
+                color: `var(--mantine-color-${data.versus.diff > 0 ? "green" : "red"}-4)`,
+              } as CSSProperties)
+            : undefined
+        }
+      >
+        {data.versus?.label ?? ""}
+      </div>
+    </div>
+  );
+
   return (
     <div className={classes.rosterRow}>
       {/* No chip at all when there's nothing for it to say (nominate
@@ -152,110 +260,9 @@ export function GlassDraftPlayerRow({
           {data.slot ?? data.chip ?? data.rank ?? ""}
         </span>
       )}
-      <div
-        {...cardProps}
-        role="button"
-        // Desktop: a right-click opens the detail card too - a long-press
-        // with a mouse is hard to discover.
-        onContextMenu={(event) => {
-          event.preventDefault();
-          open();
-        }}
-        className={[
-          classes.card,
-          classes.wide,
-          classes.playerRow,
-          classes.withHeadshot,
-          classes.pressable,
-          pressing && classes.pressing,
-          expanded && classes.hidden,
-        ]
-          .filter(Boolean)
-          .join(" ")}
-        style={{ cursor: "pointer", ...(data.tag === "avoid" ? { opacity: 0.55 } : {}) }}
-      >
-        <PlayerHeadshot fpid={data.fpid} position={data.position} team={data.team} />
-        <div className={`${classes.wideName} ${classes.teamCardName}`}>
-          <FittedName name={data.name} shorten={data.position !== "DST"} />
-          {data.status && (
-            <span
-              className={`${classes.pill} ${classes.nameBadge}`}
-              style={pillStyle(data.status.color)}
-            >
-              {data.status.label}
-            </span>
-          )}
-          {data.tag === "target" && (
-            <IconPill color="green" label="Target">
-              <Crosshair size={11} strokeWidth={2.5} />
-            </IconPill>
-          )}
-          {data.tag === "avoid" && (
-            <IconPill color="red" label="Avoid">
-              <ThumbsDown size={11} strokeWidth={2.5} />
-            </IconPill>
-          )}
-          {data.keeperLabel && (
-            <span className={`${classes.pill} ${classes.nameBadge}`} style={pillStyle("blue")}>
-              {data.keeperLabel}
-            </span>
-          )}
-          {data.isRookie && (
-            <span className={`${classes.pill} ${classes.nameBadge}`} style={pillStyle("grape")}>
-              R
-            </span>
-          )}
-          {data.injury && (
-            <span
-              className={`${classes.pill} ${classes.nameBadge}`}
-              style={pillStyle(injuryColor(data.injury.status))}
-            >
-              {data.injury.statusShort}
-            </span>
-          )}
-        </div>
-        <div
-          className={`${classes.widePoints} ${classes.points}`}
-          style={
-            data.valueColor ? { color: `var(--mantine-color-${data.valueColor}-4)` } : undefined
-          }
-        >
-          {data.value}
-        </div>
-        <div className={classes.wideDetail}>
-          <span className={classes.pill} style={pillStyle(positionColorOrDefault(data.position))}>
-            {data.position}
-            {data.positionRank ?? ""}
-          </span>
-          <span className={`${classes.gameLine} ${classes.wideGameLine}`}>
-            <span className={classes.gameLineText}>
-              {data.detailText ?? [data.team, data.tierLabel].filter(Boolean).join(" · ")}
-            </span>
-          </span>
-          {valueGap && (
-            <IconPill color={valueGap.color} label={valueGap.label}>
-              <valueGap.icon size={11} strokeWidth={2.5} />
-            </IconPill>
-          )}
-          {data.consistency && ConsistencyIcon && (
-            <IconPill color={consistencyColor(data.consistency)} label={data.consistency}>
-              <ConsistencyIcon size={11} strokeWidth={2.5} />
-            </IconPill>
-          )}
-        </div>
-        <div
-          className={classes.wideProj}
-          style={
-            data.versus && data.versus.diff !== 0
-              ? ({
-                  color: `var(--mantine-color-${data.versus.diff > 0 ? "green" : "red"}-4)`,
-                } as CSSProperties)
-              : undefined
-          }
-        >
-          {data.versus?.label ?? ""}
-        </div>
-      </div>
+      {/* On a roster (My Team) the card fills its slot; in every other list
+          it lies on the page. */}
+      {data.slot ? <GlassSlot>{card}</GlassSlot> : card}
       {anchor && (
         <GlassDraftPlayerPopover
           data={data}

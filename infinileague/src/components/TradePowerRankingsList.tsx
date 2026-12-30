@@ -2,6 +2,7 @@ import { Stack } from "@mantine/core";
 import { RankChangeBadge } from "./PowerRankingsList";
 import { GlassTeamCard } from "./cards/GlassTeamCard";
 import type { PowerRankingRow } from "@shared/league/types/season";
+import { CARD_GAP } from "@shared/glass/GlassSlot";
 
 interface TradePowerRankingsListProps {
   leagueId: string;
@@ -45,7 +46,7 @@ export function TradePowerRankingsList({
   highlightedTeamIds,
 }: TradePowerRankingsListProps) {
   return (
-    <Stack gap={8}>
+    <Stack gap={CARD_GAP}>
       {rows.map((row, index) => {
         const afterRank = index + 1;
         const isHighlighted = highlightedTeamIds.has(row.teamId);

@@ -21,10 +21,13 @@
      there is invisible - but each one is its own compositing pass, and a
      list of them (plus their pills) made scrolling janky. */
   border: 1px solid rgb(var(--glass-line-rgb) / calc(0.12 * var(--glass-line-k)));
+  /* Lying on the page. Frosted glass scatters light, so its shadow is a
+     faint contact line and a pale, wide spread with no hard edge. A card in
+     a roster slot (.slot) sits flush instead and casts none. */
   box-shadow:
-    0 4px 12px rgb(0 0 0 / calc(0.12 * var(--glass-shadow-k))),
-    inset 0 1px 0 rgb(255 255 255 / calc(0.16 * var(--glass-hi-k))),
-    inset 0 -1px 0 rgb(255 255 255 / calc(0.04 * var(--glass-hi-k)));
+    0 1px 1.5px rgb(0 0 0 / calc(0.3 * var(--glass-shadow-k))),
+    0 4px 12px -1px rgb(0 0 0 / calc(0.24 * var(--glass-shadow-k))),
+    inset 0 1px 0 rgb(255 255 255 / calc(0.14 * var(--glass-hi-k)));
   overflow: hidden;
   outline: none;
   transition:
@@ -51,8 +54,94 @@
   position: relative;
 }
 
-/* Live game: the pane itself turns green-tinted glass - same border and
-   shadow as every other card, no outline or glow. */
+/* --- Roster slots (GlassSlot) ------------------------------------------- */
+
+/* The indent a rostered card sits in: 2px bigger than the card all round,
+   card flush with the page, so all that shows is a thin dark seam. The
+   negative margin keeps the card the size it would be without a slot. A
+   wrapper rather than a pseudo-element, since .card clips its overflow and
+   its press-scale and fades shouldn't move the slot. */
+.slot {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  margin: -2px;
+  padding: 2px;
+  border-radius: 18px;
+  background: rgb(0 0 0 / calc(0.6 * var(--glass-sink-k)));
+  box-shadow:
+    inset 0 1px 2px rgb(0 0 0 / calc(0.7 * var(--glass-shadow-k))),
+    0 1px 0 rgb(255 255 255 / calc(0.13 * var(--glass-hi-k)));
+}
+
+/* Opaque, so the slot's dark floor doesn't show through the glass. */
+.slot > .card {
+  background-color: var(--mantine-color-body);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / calc(0.14 * var(--glass-hi-k)));
+}
+
+/* A light in the slot's floor, under the frosted card: green for a live
+   player, red for a starter who can't play. Three parts - raw light in the
+   seam, a soft hotspot through the card, and the card's edges picking it
+   up - plus a faint spill onto the page. */
+.slotLive {
+  --led-rgb: var(--led-live-rgb);
+  --led-floor: var(--led-live-floor);
+}
+
+.slotAlert {
+  --led-rgb: var(--led-alert-rgb);
+  --led-floor: var(--led-alert-floor);
+}
+
+.slotLive,
+.slotAlert {
+  background:
+    radial-gradient(
+      ellipse 62% 100% at 50% 100%,
+      rgb(var(--led-rgb) / 0.48),
+      rgb(var(--led-rgb) / 0.255) 55%,
+      rgb(var(--led-rgb) / 0.11)
+    ),
+    color-mix(in srgb, var(--led-floor) 75%, rgb(0 0 0 / calc(0.6 * var(--glass-sink-k))));
+  box-shadow:
+    inset 0 1px 2px rgb(0 0 0 / calc(0.6 * var(--glass-shadow-k))),
+    0 1px 0 rgb(var(--led-rgb) / 0.17),
+    0 1px 8px rgb(var(--led-rgb) / 0.07);
+}
+
+.slotLive > .card,
+.slotAlert > .card {
+  border-color: rgb(var(--led-rgb) / 0.195);
+  background-image:
+    var(--glass-grain),
+    radial-gradient(
+      ellipse 58% 95% at 50% 88%,
+      rgb(var(--led-rgb) / calc(0.18 * var(--led-k))),
+      rgb(var(--led-rgb) / calc(0.0975 * var(--led-k))) 50%,
+      rgb(var(--led-rgb) / calc(0.041 * var(--led-k)))
+    ),
+    linear-gradient(
+      150deg,
+      rgb(255 255 255 / calc(0.06 * var(--glass-hi-k))),
+      rgb(255 255 255 / calc(0.02 * var(--glass-hi-k)))
+    );
+}
+
+.slotLive > .card::after,
+.slotAlert > .card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow:
+    inset 0 0 12px rgb(var(--led-rgb) / 0.11),
+    inset 0 -5px 10px -4px rgb(var(--led-rgb) / 0.2);
+}
+
+/* Live game's detail popover: green-tinted glass. */
 .live {
   background: linear-gradient(
     150deg,
@@ -63,34 +152,51 @@
 
 /* Card fades (cardShared.ts's FINAL_CARD_OPACITY / MUTED_CARD_OPACITY):
    finished players a little, bye / IR players more - the latter the same
-   level the Matchup tab's "Live only" mode fades non-live players to. */
-.finalCard {
-  opacity: 0.7;
+   level the Matchup tab's "Live only" mode fades non-live players to. The
+   contents fade, not the glass, so the dark slot doesn't show through. */
+.finalCard > * {
+  opacity: 0.65;
 }
 
-.muted {
+.muted > * {
   opacity: 0.45;
 }
 
-/* Empty slots are a recess in the page rather than a card - a well a
-   glass card would drop into. Darker than the page, shaded from the top
-   (inset shadows), a faint light catch along the bottom lip, and no blur
-   or sheen since there's no glass. Shared by both card layouts. */
+/* Empty slots: the same indent with no card in it, about 1mm deep (6px on
+   a phone). Light comes from above, so the top wall casts a long shadow on
+   the floor, the side walls about half that, and the bottom wall catches
+   the light. No sheen, since there's no glass. */
 .empty,
 .wideEmpty {
-  background: rgb(0 0 0 / calc(0.22 * var(--glass-sink-k)));
-  border: 1px solid rgb(0 0 0 / calc(0.3 * var(--glass-sink-k)));
+  margin: -2px;
+  border: 0;
+  border-radius: 18px;
+  /* A shadow barely shows on a near-black floor, so in dark mode the floor
+     itself catches light toward the bottom. */
+  background: linear-gradient(rgb(255 255 255 / 0), rgb(255 255 255 / 0.035));
   box-shadow:
-    inset 0 3px 8px rgb(0 0 0 / calc(0.5 * var(--glass-shadow-k))),
-    inset 0 1px 2px rgb(0 0 0 / calc(0.4 * var(--glass-shadow-k))),
-    0 1px 0 rgb(255 255 255 / calc(0.07 * var(--glass-hi-k)));
-  color: rgb(var(--glass-fg-rgb) / 0.42);
+    inset 0 1px 2px rgb(0 0 0 / 0.6),
+    inset 0 6px 6px -2px rgb(0 0 0 / 0.72),
+    inset 3px 0 5px -2px rgb(0 0 0 / 0.5),
+    inset -3px 0 5px -2px rgb(0 0 0 / 0.5),
+    inset 0 -2px 1px -1px rgb(255 255 255 / 0.07),
+    0 1px 0 rgb(255 255 255 / 0.2);
+  color: rgb(var(--glass-fg-rgb) / 0.55);
+}
+
+:root[data-mantine-color-scheme="light"] :is(.empty, .wideEmpty) {
+  background: linear-gradient(rgb(0 0 0 / calc(0.38 * var(--glass-sink-k))), rgb(0 0 0 / calc(0.1 * var(--glass-sink-k))));
+  box-shadow:
+    inset 0 1px 2px rgb(0 0 0 / calc(0.5 * var(--glass-shadow-k))),
+    inset 0 6px 7px -3px rgb(0 0 0 / calc(0.7 * var(--glass-shadow-k))),
+    inset 3px 0 6px -3px rgb(0 0 0 / calc(0.5 * var(--glass-shadow-k))),
+    inset -3px 0 6px -3px rgb(0 0 0 / calc(0.5 * var(--glass-shadow-k))),
+    inset 0 -2px 1px -1px rgb(255 255 255 / calc(0.1 * var(--glass-hi-k))),
+    0 1px 0 rgb(255 255 255 / calc(0.17 * var(--glass-hi-k)));
 }
 
 .empty {
-  min-height: 92px;
-  justify-content: center;
-  align-items: center;
+  min-height: 96px;
 }
 
 .empty::before,
@@ -114,6 +220,12 @@
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
+}
+
+/* Icon at its own width, not the 20px box: a two-digit rank beside a long
+   clock ("QB14", "Q3 11:30") needs the room on a half-width card. */
+.topRowStatus .statusSlot {
+  width: auto;
 }
 
 .topClock {
@@ -436,8 +548,26 @@
   box-shadow: 0 0 0 1px rgb(0 0 0 / calc(0.35 * var(--glass-shadow-k)));
 }
 
-/* Layout only - the glass look comes from .pill, tinted by slot color. */
+/* The cards' frosted glass, tinted by slot color, always lying on the page.
+   Tinted glass passes its own color, so the shadow is that color. */
 .slotChip {
+  background:
+    var(--glass-grain),
+    linear-gradient(
+      150deg,
+      rgb(255 255 255 / calc(0.09 * var(--glass-hi-k))),
+      rgb(255 255 255 / calc(0.02 * var(--glass-hi-k)))
+    ),
+    color-mix(in srgb, var(--pill-tint) 36%, transparent);
+  border-color: color-mix(
+    in srgb,
+    var(--pill-tint) 40%,
+    rgb(var(--glass-line-rgb) / calc(0.12 * var(--glass-line-k)))
+  );
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / calc(0.2 * var(--glass-shadow-k))),
+    0 4px 18px color-mix(in srgb, var(--pill-tint) 20%, transparent),
+    inset 0 1px 0 rgb(255 255 255 / calc(0.14 * var(--glass-hi-k)));
   flex-shrink: 0;
   align-self: center;
   justify-content: center;
@@ -445,6 +575,24 @@
   height: 32px;
   border-radius: 12px;
   letter-spacing: 0.04em;
+}
+
+/* Small phones: tighten the half-width card's top row so the longest rank
+   and clock still leave the live dot inside the card. */
+@media (max-width: 26em) {
+  .topRow,
+  .topRowStatus {
+    gap: 4px;
+  }
+
+  .topRow .pill {
+    padding: 0 5px;
+  }
+
+  .topRowStatus .topClock {
+    font-size: 11px;
+    letter-spacing: -0.04em;
+  }
 }
 
 /* --- Long-press -------------------------------------------------------- */
@@ -964,7 +1112,7 @@
   }
 }
 
-.rosterRow > .card {
+.rosterRow > :is(.card, .slot) {
   flex: 1;
   min-width: 0;
 }
@@ -1197,10 +1345,16 @@
   min-height: 80px;
 }
 
-/* Same height as a filled roster card, so an empty slot reads as the
-   space one would fill. The recessed look is shared with .empty above. */
-.wideEmpty {
+/* A bye card has no meter row - keep it as tall as the others. */
+.wideBye {
   min-height: 80px;
+  align-content: center;
+}
+
+/* Same height as a filled roster card and its slot. The recessed look is
+   shared with .empty above. */
+.wideEmpty {
+  min-height: 84px;
   align-content: center;
 }
 

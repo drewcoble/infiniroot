@@ -40,6 +40,7 @@ import { InfiniLeagueCard } from "../components/InfiniLeagueCard";
 import { YourGradeCard } from "../components/YourGradeCard";
 import { ReportRecap } from "../components/ReportRecap";
 import { Share2 } from "lucide-react";
+import { CARD_GAP } from "@shared/glass/GlassSlot";
 
 interface DraftReportCardProps {
   seasonId: Id<"seasons">;
@@ -460,7 +461,7 @@ function PickCallouts({
     getSurplus ?? ((pick) => (isAuction ? pick.surplus : pick.adpSurplus));
   return (
     <Card padding="md">
-      <Stack gap={8}>
+      <Stack gap={CARD_GAP}>
         <span className={glass.sectionLabel}>{title}</span>
         {picks.length === 0 && (
           <Text size="sm" c="dimmed">
@@ -673,7 +674,7 @@ function TeamReportCard({
         )}
 
         {expanded && (
-          <Stack gap={8} mt="xs" onClick={(e) => e.stopPropagation()}>
+          <Stack gap={CARD_GAP} mt="xs" onClick={(e) => e.stopPropagation()}>
             {[...team.picks]
               .sort((a, b) => a.sequence - b.sequence)
               .map((pick) => {

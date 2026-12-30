@@ -18,6 +18,7 @@ import type {
   RosVorRow,
   StandingsRow,
 } from "@shared/league/types/season";
+import { CARD_GAP } from "@shared/glass/GlassSlot";
 
 export const Route = createFileRoute("/league/$leagueId/freeAgents")({
   component: FreeAgentsPage,
@@ -104,7 +105,7 @@ function FreeAgentsPage() {
     return (
       <Stack gap="md">
         <Title order={3}>Free Agents</Title>
-        <Stack gap={8}>
+        <Stack gap={CARD_GAP}>
           {Array.from({ length: 8 }, (_, index) => (
             <GlassRosterSkeletonCard key={index} />
           ))}
@@ -192,7 +193,7 @@ function FreeAgentsPage() {
         selected={selectedPositions}
         onChange={setSelectedPositions}
       />
-      <Stack gap={8}>
+      <Stack gap={CARD_GAP}>
         {rows.length === 0 && (
           <Text c="dimmed" size="sm" ta="center" py="md">
             No free agents at the selected positions.

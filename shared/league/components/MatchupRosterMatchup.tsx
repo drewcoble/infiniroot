@@ -65,7 +65,7 @@ function Cell({
           scaleMax={props.scaleMax}
         />
       ) : (
-        <EmptyGlassCard label={row ? "Empty" : ""} />
+        <EmptyGlassCard filler={!row} />
       )}
     </Box>
   );
@@ -102,17 +102,19 @@ export function MatchupRosterSkeleton() {
 // chip between the two columns - the glass Matchup cards (see
 // components/cards/), long-press for each player's detail card.
 export function MatchupRosterMatchup(props: MatchupRosterMatchupProps) {
-  const stateOf = (row: TeamRosterRow | undefined) =>
-    row?.fpid !== undefined ? props.toCardData(row).gameState : undefined;
+  const dataOf = (row: TeamRosterRow | undefined) =>
+    row?.fpid !== undefined ? props.toCardData(row) : undefined;
   const isLiveStarter = (row: TeamRosterRow | undefined) =>
-    row !== undefined && isStarter(row) && stateOf(row) === "live";
+    row !== undefined && isStarter(row) && dataOf(row)?.gameState === "live";
   // Live only fades a non-live player to the bye/IR level (45%) overall,
-  // accounting for the fade its card already has: none more for bye/IR,
-  // just the difference for a finished card (already at 70%).
+  // accounting for the fade its card already has: none more for bye/IR
+  // (a starter's bye card isn't faded, so it gets the full fade), just the
+  // difference for a finished card (already at 65%).
   const dimFor = (row: TeamRosterRow | undefined): number | undefined => {
     if (!props.liveOnly) return undefined;
-    const state = stateOf(row);
-    if (state === "live" || state === "bye") return undefined;
+    const data = dataOf(row);
+    const state = data?.gameState;
+    if (state === "live" || (state === "bye" && !data?.cantPlay)) return undefined;
     return state === "final" ? MUTED_CARD_OPACITY / FINAL_CARD_OPACITY : MUTED_CARD_OPACITY;
   };
   const rows = alignRosterRows(props.teamARows, props.teamBRows).filter(

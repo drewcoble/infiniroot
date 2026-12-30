@@ -9,6 +9,7 @@ import {
   GlassRosterCard,
   GlassRosterSkeletonCard,
 } from "./cards/GlassRosterCard";
+import { CARD_GAP } from "@shared/glass/GlassSlot";
 
 interface TeamRosterListProps {
   rows: TeamRosterRow[];
@@ -19,8 +20,8 @@ interface TeamRosterListProps {
 
 // My Team's roster as full-width glass cards (components/cards/
 // GlassRosterCard.tsx) in roster order - starters, then bench, IR, and
-// taxi, each set off with a labeled divider. Unfilled slots are recessed
-// "Empty" wells; long-press any card for the player's detail card.
+// taxi, each set off with a labeled divider. Unfilled slots are empty
+// indents; long-press any card for the player's detail card.
 // Starters and bench keep the order they came in (lineup order, then
 // bench); IR and taxi follow, grouped, so each section is contiguous.
 const SECTION_ORDER = { starters: 0, bench: 0, ir: 1, taxi: 2 } as const;
@@ -30,7 +31,7 @@ export function TeamRosterList({ rows, toCardData, scaleMax }: TeamRosterListPro
     (a, b) => SECTION_ORDER[rosterSection(a.slot)] - SECTION_ORDER[rosterSection(b.slot)],
   );
   return (
-    <Stack gap={8}>
+    <Stack gap={CARD_GAP}>
       {ordered.map((row, index) => {
         const section = rosterSection(row.slot);
         const startsSection = index > 0 && rosterSection(ordered[index - 1]!.slot) !== section;
@@ -56,9 +57,9 @@ const SKELETON_ROWS = 9;
 
 export function TeamRosterListSkeleton() {
   return (
-    <Stack gap={8}>
+    <Stack gap={CARD_GAP}>
       {Array.from({ length: SKELETON_ROWS }, (_, index) => (
-        <GlassRosterSkeletonCard key={index} />
+        <GlassRosterSkeletonCard key={index} inSlot />
       ))}
     </Stack>
   );

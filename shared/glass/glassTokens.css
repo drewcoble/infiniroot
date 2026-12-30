@@ -41,9 +41,19 @@
   --glass-surface: #222326;
   /* Opaque stand-in for a card's surface (a sticky table column that
      scrolled cells slide under). */
-  --glass-solid: rgb(22 28 32);
+  --glass-solid: rgb(30 40 35);
   /* Small tooltip / info popover panes. */
   --glass-popover-rgb: 20 24 28;
+  /* Lights in a roster slot's floor (.slotLive / .slotAlert): the light's
+     color, the lit floor's color, and how strongly it comes through the
+     card. */
+  --led-live-rgb: 74 222 128;
+  --led-live-floor: #06120b;
+  --led-alert-rgb: 248 72 72;
+  --led-alert-floor: #160707;
+  --led-k: 1;
+  /* Fine frosted-glass grain. */
+  --glass-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 .1 0 0 0 -.03'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
 :root[data-mantine-color-scheme="light"] {
@@ -62,6 +72,11 @@
   --glass-surface: #f4f5f7;
   --glass-solid: #f1f3f5;
   --glass-popover-rgb: 248 249 250;
+  --led-live-rgb: 22 190 90;
+  --led-live-floor: #b2cabb;
+  --led-alert-rgb: 226 48 48;
+  --led-alert-floor: #d6b8b8;
+  --led-k: 1.15;
 }
 
 :root {

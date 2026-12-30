@@ -5,6 +5,7 @@ import { alignRosterRows } from "@shared/league/lib/rosterAlignment";
 import { slotLabel } from "@shared/league/lib/matchupCardData";
 import { ROSTER_SECTION_LABEL, rosterSection } from "@shared/league/components/cards/cardShared";
 import { EmptyGlassCard, GlassSkeletonCard, GlassSlotChip } from "@shared/league/components/cards/GlassMatchupCard";
+import { GlassSlot } from "@shared/glass/GlassSlot";
 import { GlassSectionDivider } from "@shared/glass/GlassSectionDivider";
 import { GlassTradeCard, type GlassTradeCardData, type TradeMetric } from "./cards/GlassTradeCard";
 
@@ -73,20 +74,22 @@ function Cell({
   return (
     <Box style={{ flex: 1, minWidth: 0, display: "grid" }}>
       {row !== undefined && fpid !== undefined ? (
-        <GlassTradeCard
-          data={toTradeCardData(
-            row,
-            props.vorByFpid.get(fpid),
-            props.valueByFpid,
-            props.seasonPositionRankByFpid.get(fpid),
-          )}
-          displayName={props.shortName(row.name ?? "")}
-          metric={props.metric}
-          selected={selected.has(fpid)}
-          onToggle={() => onToggle(fpid)}
-        />
+        <GlassSlot>
+          <GlassTradeCard
+            data={toTradeCardData(
+              row,
+              props.vorByFpid.get(fpid),
+              props.valueByFpid,
+              props.seasonPositionRankByFpid.get(fpid),
+            )}
+            displayName={props.shortName(row.name ?? "")}
+            metric={props.metric}
+            selected={selected.has(fpid)}
+            onToggle={() => onToggle(fpid)}
+          />
+        </GlassSlot>
       ) : (
-        <EmptyGlassCard label={row ? "Empty" : ""} />
+        <EmptyGlassCard filler={!row} />
       )}
     </Box>
   );

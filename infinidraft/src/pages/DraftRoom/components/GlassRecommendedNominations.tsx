@@ -7,6 +7,7 @@ import { tagActions } from "../../../components/cards/draftCardActions";
 import { GlassDraftPlayerRow } from "../../../components/cards/GlassDraftPlayerRow";
 import type { NominationStrategyResults } from "../../../lib/nominationStrategies";
 import type { PlayerTag } from "../../../types";
+import { CARD_GAP } from "@shared/glass/GlassSlot";
 
 type Strategy = "highDemand" | "discount" | "dump";
 
@@ -39,7 +40,7 @@ export function GlassRecommendedNominations({
   const rows = results[strategy];
 
   return (
-    <Stack gap={8}>
+    <Stack gap={CARD_GAP}>
       <span className={classes.sectionLabel}>Recommended nominations</span>
       <GlassSegmented
         compact

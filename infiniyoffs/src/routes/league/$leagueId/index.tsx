@@ -14,6 +14,7 @@ import type { TeamOdds } from "../../../lib/odds";
 import { useSeasonData, type SeasonData } from "../../../lib/seasonData";
 import { playoffStatuses, type PlayoffStatus } from "../../../lib/playoffStatus";
 import { useOdds } from "../../../lib/useOdds";
+import { CARD_GAP } from "@shared/glass/GlassSlot";
 
 export const Route = createFileRoute("/league/$leagueId/")({
   component: PicturePage,
@@ -147,7 +148,7 @@ function Rows({
   );
   const line = format.tiers.length === 0 ? playoffLine(format) : null;
   return (
-    <Stack gap={8}>
+    <Stack gap={CARD_GAP}>
       {rows.map((row) => {
         const team = teamById.get(row.teamId);
         const tier = tierForSeed(format, row.rank);
@@ -371,7 +372,7 @@ function PlayoffList({
   };
 
   return (
-    <Stack gap={8}>
+    <Stack gap={CARD_GAP}>
       {alive.length > 0 && !onlyChampion(alive, statuses) && (
         <GlassSectionDivider label="Still alive" />
       )}

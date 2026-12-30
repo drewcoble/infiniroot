@@ -38,6 +38,7 @@ import type {
   TeamRosterRow,
 } from "@shared/league/types/season";
 import { ErrorMessage } from "@shared/league/components/ErrorMessage";
+import { CARD_GAP } from "@shared/glass/GlassSlot";
 
 // How many players each of the Buys / Sells strips shows.
 const SIGNAL_LIMIT = 10;
@@ -439,7 +440,7 @@ function TradePage() {
           partnerId={teamBId}
           onPartnerChange={changePartner}
         />
-        <Stack gap={10}>
+        <Stack gap={CARD_GAP}>
           <MatchupRosterSkeleton />
         </Stack>
       </Stack>
@@ -583,7 +584,7 @@ function TradePage() {
         onPartnerChange={changePartner}
       />
 
-      <Stack gap={10}>
+      <Stack gap={CARD_GAP}>
         {teamARoster.rows === undefined ? (
           <MatchupRosterSkeleton />
         ) : (

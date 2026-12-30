@@ -48,6 +48,7 @@ import type {
   TeamRosterRow,
 } from "@shared/league/types/season";
 import { ErrorMessage } from "@shared/league/components/ErrorMessage";
+import { CARD_GAP } from "@shared/glass/GlassSlot";
 
 // Regular-season weeks the week picker steps through.
 const REGULAR_SEASON_WEEKS = 18;
@@ -347,7 +348,7 @@ function MatchupPage() {
       <Stack gap="md">
         <Title order={3}>Matchup</Title>
         <GlassMatchupHeader teamA="loading" teamB="loading" winProbA={null} />
-        <Stack gap={10}>
+        <Stack gap={CARD_GAP}>
           <MatchupRosterSkeleton />
         </Stack>
       </Stack>
@@ -464,7 +465,7 @@ function MatchupPage() {
             </Group>
           )}
 
-          <Stack gap={10}>
+          <Stack gap={CARD_GAP}>
             {teamARoster.rows === undefined ? (
               <MatchupRosterSkeleton />
             ) : (

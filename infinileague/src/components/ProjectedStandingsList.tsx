@@ -3,6 +3,7 @@ import { GlassTeamCard } from "./cards/GlassTeamCard";
 import { GlassRosterSkeletonCard } from "./cards/GlassRosterCard";
 import { RankChangeBadge } from "./PowerRankingsList";
 import type { ProjectedStandingsRow, TeamPositionRanks } from "@shared/league/types/season";
+import { CARD_GAP } from "@shared/glass/GlassSlot";
 
 // Expected record in whole games ("9-5"), ties only when there are any.
 // Losses are what's left of the season after rounded wins, so the record
@@ -32,7 +33,7 @@ export function ProjectedStandingsList({
 }: ProjectedStandingsListProps) {
   if (rows === undefined) {
     return (
-      <Stack gap={8}>
+      <Stack gap={CARD_GAP}>
         {Array.from({ length: 8 }, (_, index) => (
           <GlassRosterSkeletonCard key={index} />
         ))}
@@ -41,7 +42,7 @@ export function ProjectedStandingsList({
   }
 
   return (
-    <Stack gap={8}>
+    <Stack gap={CARD_GAP}>
       {rows.map((row) => {
         const record = expectedRecord(row);
         const current = `${row.currentWins}-${row.currentLosses}-${row.currentTies}`;

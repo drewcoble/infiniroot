@@ -28,6 +28,7 @@ import { buildBlendedAdpByFpid, buildOurRankByFpid } from "../../lib/valueRank";
 import { useSleeperDraftScheduleRefresh } from "../../hooks/useSleeperDraftScheduleRefresh";
 import { WEEK } from "../../constants/general";
 import { POSITIONS, type DraftTierRow, type PlayerTag, type Position, type ValueGap } from "../../types";
+import { CARD_GAP } from "@shared/glass/GlassSlot";
 
 // Available-players sort - "Rank" (this app's own cross-position rank, see
 // buildOurRankByFpid) is the default rather than raw points, since points
@@ -457,7 +458,7 @@ export function SnakeDraftTab({ seasonId, teams }: SnakeDraftTabProps) {
           trackConsecutiveYears={false}
           onSelect={setSelectedFpid}
         />
-        <Stack gap={8}>
+        <Stack gap={CARD_GAP}>
           <span className={glass.sectionLabel}>Available players</span>
           <GlassSearch
             value={search}

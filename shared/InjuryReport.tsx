@@ -16,6 +16,7 @@ import { GlassPositionFilter } from "./glass/GlassPositionFilter";
 import { pillStyle } from "./glass/pills";
 import glass from "./glass/GlassMatchupCard.module.css";
 import { PlayerHeadshot } from "./league/components/cards/PlayerHeadshot";
+import { CARD_GAP } from "@shared/glass/GlassSlot";
 
 const POSITIONS: readonly Position[] = ["QB", "RB", "WR", "TE", "DST", "K"];
 
@@ -183,7 +184,7 @@ export function InjuryReport({
           No currently-injured players for these positions.
         </Text>
       ) : (
-        <Stack gap={8}>
+        <Stack gap={CARD_GAP}>
           {rows.map(({ injury, player }) => {
             const isExpanded = expandedIds.has(injury._id);
             // Only when it's actually in doubt - "0% to play" on everyone

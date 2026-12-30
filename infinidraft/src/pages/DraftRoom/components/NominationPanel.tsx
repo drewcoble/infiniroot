@@ -20,6 +20,7 @@ import { useHoldRepeat } from "@shared/useHoldRepeat";
 import { GlassSearch } from "@shared/glass/GlassSearch";
 import glass from "@shared/glass/GlassMatchupCard.module.css";
 import { GlassDraftPlayerRow } from "../../../components/cards/GlassDraftPlayerRow";
+import { CARD_GAP } from "@shared/glass/GlassSlot";
 
 export interface SearchResult {
   fpid: number;
@@ -446,7 +447,7 @@ export function SearchBody({
       {/* Glass player cards - tap one to nominate him (undo is one tap on
           the sheet), long-press for his detail card. */}
       {searchResults.length > 0 && (
-        <Stack gap={8} mah={touchFriendly ? 360 : 260} style={{ overflowY: "auto" }}>
+        <Stack gap={CARD_GAP} mah={touchFriendly ? 360 : 260} style={{ overflowY: "auto" }}>
           {searchResults.map((row) => {
             const dollarValue = draftValueByFpid.get(row.fpid)?.dollarValue;
             return (
