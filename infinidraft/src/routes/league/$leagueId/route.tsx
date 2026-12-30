@@ -2,7 +2,6 @@ import { Box, Button, Group, Stack, Tabs } from "@mantine/core";
 import {
   createFileRoute,
   Link,
-  Navigate,
   Outlet,
   useLocation,
   useNavigate,
@@ -29,6 +28,7 @@ import { PageContainer } from "@shared/PageContainer";
 import { MOBILE_STATS_ROW_HEIGHT } from "../../../constants/general";
 import { MOBILE_HEADER_HEIGHT } from "@shared/constants";
 import { useDraftPhase } from "../../../hooks/useDraftPhase";
+import { useRedirectOnce } from "../../../hooks/useRedirectOnce";
 import { useSelfTeam } from "../../../hooks/useSelfTeam";
 import { DraftTopBar } from "../../../pages/DraftRoom/DraftTopBar";
 import { MobileSnakeDraft } from "../../../pages/DraftRoom/components/MobileSnakeDraft";
@@ -149,17 +149,30 @@ function LeagueLayout() {
       (settings !== undefined && selfTeamResult === undefined),
   );
 
-  if (settingsList === undefined) {
-    return null;
-  }
-
   // New leagues start in the guided setup (story 473), and a league that
   // left setup partway resumes there until it's done or its draft starts.
-  if (isNew) {
-    return <Navigate to="/setup/$leagueId" params={{ leagueId: "new" }} replace />;
-  }
-  if (settings && needsSetup(settings) && !isStarted && phase !== undefined) {
-    return <Navigate to="/setup/$leagueId" params={{ leagueId }} replace />;
+  // Redirected once per league from an effect, not by rendering
+  // <Navigate>: this layout reads useLocation(), and that loop froze the
+  // tab (story 522, see useRedirectOnce).
+  const setupRedirectFor =
+    settingsList === undefined
+      ? null
+      : isNew
+        ? "new"
+        : settings && needsSetup(settings) && !isStarted && phase !== undefined
+          ? leagueId
+          : null;
+  useRedirectOnce(setupRedirectFor, () => {
+    if (setupRedirectFor === null) return;
+    void navigate({
+      to: "/setup/$leagueId",
+      params: { leagueId: setupRedirectFor },
+      replace: true,
+    });
+  });
+
+  if (settingsList === undefined || setupRedirectFor !== null) {
+    return null;
   }
 
   // Absent means "auction" (see convex/draftType.ts's resolveDraftType,

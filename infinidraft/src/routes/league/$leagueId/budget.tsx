@@ -1,10 +1,11 @@
-import { createFileRoute, Navigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
 import { api } from "@infinidata/api";
 import { Text } from "@mantine/core";
 import type { Id } from "@infinidata/dataModel";
 import { BudgetTab } from "../../../components/BudgetTab";
 import { useDraftPhase } from "../../../hooks/useDraftPhase";
+import { useRedirectOnce } from "../../../hooks/useRedirectOnce";
 
 export const Route = createFileRoute("/league/$leagueId/budget")({
   component: BudgetRoute,
@@ -25,9 +26,15 @@ function BudgetRoute() {
   );
   // Budget planning is auction-only. A league switched to snake/linear (or
   // one opened at this address) goes to the draft screen, where its tabs
-  // have no Budget tab.
-  if (settings && (settings.draftType ?? "auction") !== "auction") {
-    return <Navigate to="/league/$leagueId/draft" params={{ leagueId }} replace />;
+  // have no Budget tab. Redirected once, the same way as the league
+  // layout's setup redirect (story 522, see useRedirectOnce).
+  const navigate = useNavigate();
+  const notAuction = settings !== undefined && (settings.draftType ?? "auction") !== "auction";
+  useRedirectOnce(notAuction ? leagueId : null, () => {
+    void navigate({ to: "/league/$leagueId/draft", params: { leagueId }, replace: true });
+  });
+  if (notAuction) {
+    return null;
   }
   if (isNew) {
     return (
