@@ -79,6 +79,9 @@ async function setup(overspendBehavior: "bench" | "spread" | "ask" = "bench") {
   return { t, owner, ...ids, win, livePlan, overrides };
 }
 
+const total = (amounts: Record<string, number>) =>
+  Object.values(amounts).reduce((sum, amount) => sum + amount, 0);
+
 describe("removing a pick puts the budget plan back", () => {
   it("removePick restores the plan from before the pick", async () => {
     const s = await setup();
@@ -131,8 +134,49 @@ describe("removing a pick puts the budget plan back", () => {
     await s.win(s.me, 40, "RB");
     expect((await s.livePlan()).amounts).toEqual({ QB: 150, RB: 40, BN1: 5, BN2: 5 });
 
+    const second = (await s.t.run((ctx) => ctx.db.query("draftPicks").collect())).at(-1)!._id;
+
     await s.owner.mutation(api.infinidraft.draft.picks.removePick, { pickId: first });
-    expect((await s.livePlan()).amounts).toEqual({ QB: 100, RB: 40, BN1: 14, BN2: 14 });
+    // RB keeps its $40 price; the $32 the first win took from it goes to
+    // the bench, so the plan still adds up to $200.
+    expect((await s.livePlan()).amounts).toEqual({ QB: 100, RB: 40, BN1: 30, BN2: 30 });
+
+    await s.owner.mutation(api.infinidraft.draft.picks.removePick, { pickId: second });
+    expect((await s.livePlan()).amounts).toEqual({ QB: 100, RB: 48, BN1: 26, BN2: 26 });
+  });
+
+  it("keeps the plan's total with Spread, whichever pick goes first", async () => {
+    for (const order of ["older first", "newer first"] as const) {
+      const s = await setup("spread");
+      const qb = await s.win(s.me, 150, "QB");
+      const bench = await s.win(s.me, 20, "BN1");
+      expect((await s.livePlan()).amounts).toEqual({ QB: 150, RB: 29, BN1: 20, BN2: 1 });
+      const [a, b] = order === "older first" ? [qb, bench] : [bench, qb];
+      await s.owner.mutation(api.infinidraft.draft.picks.removePick, { pickId: a });
+      expect(total((await s.livePlan()).amounts)).toBe(200);
+      await s.owner.mutation(api.infinidraft.draft.picks.removePick, { pickId: b });
+      const amounts = (await s.livePlan()).amounts;
+      expect(total(amounts)).toBe(200);
+      // Newest first takes each win back exactly.
+      if (order === "newer first") expect(amounts).toEqual(PLAN);
+    }
+  });
+
+  it("takes money back elsewhere when a slot is already at the $1 floor", async () => {
+    const s = await setup();
+    // $40 under plan: the bench gets $20 each.
+    const pickId = await s.win(s.me, 60, "QB");
+    expect((await s.livePlan()).amounts).toEqual({ QB: 60, RB: 80, BN1: 30, BN2: 30 });
+    // BN1 lowered to $1 by hand, $29 off the plan's total.
+    await s.owner.mutation(api.infinidraft.draft.plan.upsertLiveBudgetOverrides, {
+      seasonId: s.seasonId,
+      overrides: { QB: 60, BN1: 1, BN2: 30 },
+    });
+    await s.owner.mutation(api.infinidraft.draft.picks.removePick, { pickId });
+    const amounts = (await s.livePlan()).amounts;
+    // BN1 can't give back its $20, so it comes off the other slots.
+    expect(amounts.BN1).toBe(1);
+    expect(total(amounts)).toBe(171);
   });
 
   it("does nothing after the plan was reset", async () => {

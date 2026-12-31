@@ -87,10 +87,16 @@ export const listDraftPicksPublic = query({
   args: { seasonId: v.id("seasons") },
   handler: async (ctx, args) => {
     const draft = await requireRealDraft(ctx, args.seasonId);
-    return await ctx.db
+    const picks = await ctx.db
       .query("draftPicks")
       .withIndex("by_draft_sequence", (q) => q.eq("draftId", draft._id))
       .collect();
+    // planAdjustment holds the host's budget plan amounts (story 570),
+    // which the board doesn't use and leaguemates shouldn't see.
+    return picks.map((pick) => {
+      const { planAdjustment: _hostPlan, ...rest } = pick;
+      return rest;
+    });
   },
 });
 

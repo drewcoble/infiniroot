@@ -218,6 +218,16 @@ describe("useNominationError", () => {
     expect(view.result.current[0]).toBeNull();
   });
 
+  it("doesn't bring an old error back when its player is up again", () => {
+    const view = renderHook(({ id }) => useNominationError(id), {
+      initialProps: { id: undefined as string | undefined },
+    });
+    act(() => view.result.current[1]("Failed to update tag."));
+    view.rerender({ id: "nom_1" });
+    view.rerender({ id: undefined });
+    expect(view.result.current[0]).toBeNull();
+  });
+
   it("clears with null", () => {
     const view = renderHook(() => useNominationError("nom_1"));
     act(() => view.result.current[1]("Oops."));
