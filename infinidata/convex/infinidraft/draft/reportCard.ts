@@ -224,7 +224,54 @@ interface RosterAward {
 // fix with no shape change (e.g. v3: excluding K/DST from steals/reaches) -
 // otherwise an already-completed draft's frozen snapshot would keep serving
 // the old, wrong callouts until someone manually clicks Regenerate.
-const REPORT_CARD_VERSION = 10;
+// v11 (story 530): steals, best picks and best keepers only from a plus
+// callout value, reaches, worst picks and worst keepers only from a minus.
+const REPORT_CARD_VERSION = 11;
+
+// A pick's value for the steal/reach callouts (see calloutValueOf's comment
+// in computeReportCardData): auction's $ surplus, or snake/linear's ADP
+// surplus when the value curve agrees on its direction, else null.
+type CalloutFields = Pick<ResolvedPick, "surplus" | "keeperSurplus" | "adpSurplus" | "roundSurplus">;
+export function calloutValue(p: CalloutFields, isAuction: boolean): number | null {
+  if (isAuction) return p.surplus;
+  if (p.adpSurplus === null || p.roundSurplus === null) return null;
+  if (Math.sign(p.adpSurplus) !== Math.sign(p.roundSurplus)) return null;
+  return p.adpSurplus;
+}
+// Keeper counterpart: auction keepers use keeperSurplus.
+export function calloutKeeperValue(p: CalloutFields, isAuction: boolean): number | null {
+  if (isAuction) return p.keeperSurplus;
+  return calloutValue(p, false);
+}
+
+// Story 530: the picks on the right side of zero for a callout, best first.
+// "best": a plus value only (steals, best pick, best keeper), highest
+// first. "worst": a minus value only (reaches, worst pick, worst keeper),
+// lowest first. Picks whose value is null (left out of the callouts) or
+// exactly 0 are on neither list. Ties keep the picks' own order.
+export function rankedBySign<T>(
+  picks: readonly T[],
+  valueOf: (pick: T) => number | null,
+  side: "best" | "worst",
+): T[] {
+  const withValue = picks.flatMap((pick) => {
+    const value = valueOf(pick);
+    if (value === null) return [];
+    if (side === "best" ? value <= 0 : value >= 0) return [];
+    return [{ pick, value }];
+  });
+  withValue.sort((a, b) => (side === "best" ? b.value - a.value : a.value - b.value));
+  return withValue.map((entry) => entry.pick);
+}
+
+// The single best (or worst) pick by rankedBySign's rule, or undefined.
+export function pickExtreme<T>(
+  picks: readonly T[],
+  valueOf: (pick: T) => number | null,
+  side: "best" | "worst",
+): T | undefined {
+  return rankedBySign(picks, valueOf, side)[0];
+}
 
 // Value surplus, VOR, and starters strength are on different scales, so each
 // is percentile-ranked against the field before blending - see gradeTeams.
@@ -493,23 +540,14 @@ async function computeReportCardData(
   // market-grounded for an individual player), the value curve is purely a
   // sanity-check veto here (2026-08-30, after "all reaches"/"all steals"
   // user reports on each metric alone).
-  const calloutValueOf = (p: ResolvedPick): number | null => {
-    if (isAuction) return p.surplus;
-    if (p.adpSurplus === null || p.roundSurplus === null) return null;
-    if (Math.sign(p.adpSurplus) !== Math.sign(p.roundSurplus)) return null;
-    return p.adpSurplus;
-  };
+  const calloutValueOf = (p: ResolvedPick): number | null => calloutValue(p, isAuction);
   // Keeper counterpart - auction keepers have no real `surplus` (only
   // `keeperSurplus`, see that field's comment), so this can't just delegate
   // to calloutValueOf for that branch. ADP needs no such distinction for
   // keepers (it's real market data, available for a kept player exactly
   // like anyone else), so snake/linear reuses the exact same gate/value.
-  const calloutKeeperValueOf = (p: ResolvedPick): number | null => {
-    if (isAuction) return p.keeperSurplus;
-    if (p.adpSurplus === null || p.roundSurplus === null) return null;
-    if (Math.sign(p.adpSurplus) !== Math.sign(p.roundSurplus)) return null;
-    return p.adpSurplus;
-  };
+  const calloutKeeperValueOf = (p: ResolvedPick): number | null =>
+    calloutKeeperValue(p, isAuction);
 
   const replacementByPosition = new Map<Position, number>();
   for (const row of values) {
@@ -711,43 +749,20 @@ async function computeReportCardData(
     const calloutEligiblePicks = nonKeeperPicks.filter((p) =>
       CALLOUT_POSITIONS.includes(p.position),
     );
-    const bestPick = calloutEligiblePicks.reduce<ResolvedPick | undefined>(
-      (best, p) =>
-        !best || (calloutValueOf(p) ?? 0) > (calloutValueOf(best) ?? 0)
-          ? p
-          : best,
-      undefined,
-    );
-    const worstPick = calloutEligiblePicks.reduce<ResolvedPick | undefined>(
-      (worst, p) =>
-        !worst || (calloutValueOf(p) ?? 0) < (calloutValueOf(worst) ?? 0)
-          ? p
-          : worst,
-      undefined,
-    );
+    // Story 530: only a pick with a plus callout value can be the best
+    // pick, and only one with a minus value the worst. A pick the callouts
+    // leave out (null) is neither - it used to count as 0, so a vetoed
+    // -98 reach could beat a real -10 one for "best". A team with no steal
+    // simply has no best pick (and no reach, no worst pick).
+    const bestPick = pickExtreme(calloutEligiblePicks, calloutValueOf, "best");
+    const worstPick = pickExtreme(calloutEligiblePicks, calloutValueOf, "worst");
 
     const keeperPicks = teamPicks.filter(
-      (p) =>
-        p.isKeeper &&
-        calloutKeeperValueOf(p) !== null &&
-        CALLOUT_POSITIONS.includes(p.position),
+      (p) => p.isKeeper && CALLOUT_POSITIONS.includes(p.position),
     );
-    const bestKeeper = keeperPicks.reduce<ResolvedPick | undefined>(
-      (best, p) =>
-        !best ||
-        (calloutKeeperValueOf(p) ?? 0) > (calloutKeeperValueOf(best) ?? 0)
-          ? p
-          : best,
-      undefined,
-    );
-    const worstKeeper = keeperPicks.reduce<ResolvedPick | undefined>(
-      (worst, p) =>
-        !worst ||
-        (calloutKeeperValueOf(p) ?? 0) < (calloutKeeperValueOf(worst) ?? 0)
-          ? p
-          : worst,
-      undefined,
-    );
+    // Same sign rule as best/worst pick: a +8 keeper is never the worst.
+    const bestKeeper = pickExtreme(keeperPicks, calloutKeeperValueOf, "best");
+    const worstKeeper = pickExtreme(keeperPicks, calloutKeeperValueOf, "worst");
 
     let reliableCount = 0;
     let boomBustCount = 0;
@@ -870,29 +885,23 @@ async function computeReportCardData(
   // - see CALLOUT_POSITIONS' comment for why. Nobody actually believes a
   // kicker or streamable defense is a real draft-day steal the way a $30 RB
   // at $15 (or a QB1 falling three rounds past his value) is.
+  // Story 530: a steal has a plus callout value and a reach a minus one, so
+  // either list can hold fewer than five (or none) - the top five and
+  // bottom five used to fill up with each other's picks.
   const nonKeeperResolved = resolved.filter(
-    (p) =>
-      !p.isKeeper &&
-      calloutValueOf(p) !== null &&
-      CALLOUT_POSITIONS.includes(p.position),
+    (p) => !p.isKeeper && CALLOUT_POSITIONS.includes(p.position),
   );
-  const bySurplusDesc = [...nonKeeperResolved].sort(
-    (a, b) => (calloutValueOf(b) ?? 0) - (calloutValueOf(a) ?? 0),
-  );
-  const leagueSteals = bySurplusDesc.slice(0, 5);
-  const leagueReaches = bySurplusDesc.slice(-5).reverse();
+  const leagueSteals = rankedBySign(nonKeeperResolved, calloutValueOf, "best").slice(0, 5);
+  const leagueReaches = rankedBySign(nonKeeperResolved, calloutValueOf, "worst").slice(0, 5);
 
   const keeperResolved = resolved.filter(
-    (p) =>
-      p.isKeeper &&
-      calloutKeeperValueOf(p) !== null &&
-      CALLOUT_POSITIONS.includes(p.position),
+    (p) => p.isKeeper && CALLOUT_POSITIONS.includes(p.position),
   );
-  const byKeeperSurplusDesc = [...keeperResolved].sort(
-    (a, b) => (calloutKeeperValueOf(b) ?? 0) - (calloutKeeperValueOf(a) ?? 0),
+  const leagueBestKeepers = rankedBySign(keeperResolved, calloutKeeperValueOf, "best").slice(0, 5);
+  const leagueWorstKeepers = rankedBySign(keeperResolved, calloutKeeperValueOf, "worst").slice(
+    0,
+    5,
   );
-  const leagueBestKeepers = byKeeperSurplusDesc.slice(0, 5);
-  const leagueWorstKeepers = byKeeperSurplusDesc.slice(-5).reverse();
 
   // Only awarded when at least one team actually has a labeled player -
   // an all-zero league (e.g. every roster is rookies/first-year players

@@ -337,6 +337,7 @@ export function DraftReportCard({ seasonId, inApp = false }: DraftReportCardProp
       <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
         <PickCallouts
           title="Biggest Steals"
+          emptyText="No steals in this draft."
           picks={data.leagueSteals}
           onSelectPlayer={setSelectedFpid}
           isAuction={isAuction}
@@ -344,6 +345,7 @@ export function DraftReportCard({ seasonId, inApp = false }: DraftReportCardProp
         />
         <PickCallouts
           title="Biggest Reaches"
+          emptyText="No reaches in this draft."
           picks={data.leagueReaches}
           onSelectPlayer={setSelectedFpid}
           isAuction={isAuction}
@@ -356,6 +358,7 @@ export function DraftReportCard({ seasonId, inApp = false }: DraftReportCardProp
         <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
           <PickCallouts
             title="Best Keeper Value"
+            emptyText="No keeper came in under value."
             picks={data.leagueBestKeepers}
             onSelectPlayer={setSelectedFpid}
             isAuction={isAuction}
@@ -365,6 +368,7 @@ export function DraftReportCard({ seasonId, inApp = false }: DraftReportCardProp
           />
           <PickCallouts
             title="Worst Keeper Value"
+            emptyText="No keeper cost more than their value."
             picks={data.leagueWorstKeepers}
             onSelectPlayer={setSelectedFpid}
             isAuction={isAuction}
@@ -421,6 +425,7 @@ export function DraftReportCard({ seasonId, inApp = false }: DraftReportCardProp
 
 function PickCallouts({
   title,
+  emptyText,
   picks,
   onSelectPlayer,
   isAuction,
@@ -429,6 +434,9 @@ function PickCallouts({
   rookieFpids,
 }: {
   title: string;
+  // Story 530: steals only list plus picks and reaches minus ones, so a
+  // section can be empty in a finished draft.
+  emptyText: string;
   picks: PickRow[];
   onSelectPlayer: (fpid: number) => void;
   isAuction: boolean;
@@ -453,7 +461,7 @@ function PickCallouts({
         <span className={glass.sectionLabel}>{title}</span>
         {picks.length === 0 && (
           <Text size="sm" c="dimmed">
-            Not enough data yet.
+            {emptyText}
           </Text>
         )}
         {picks.map((pick) => (

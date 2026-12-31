@@ -119,6 +119,14 @@ describe("snake draft end to end", () => {
     if (report.status === "ok") {
       expect(report.data.isAuction).toBe(false);
       expect(report.data.teams).toHaveLength(3);
+      // No ADP here, so no pick can be called a steal or a reach (story
+      // 530): no best or worst pick, rather than one picked from zeros.
+      for (const team of report.data.teams) {
+        expect(team.bestPick).toBeUndefined();
+        expect(team.worstPick).toBeUndefined();
+      }
+      expect(report.data.leagueSteals).toEqual([]);
+      expect(report.data.leagueReaches).toEqual([]);
     }
   });
 
