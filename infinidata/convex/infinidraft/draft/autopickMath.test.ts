@@ -333,7 +333,7 @@ describe("starter shortage", () => {
     ).toBe(false);
   });
 
-  it("counts depth-chart starters for QB, top teams x slots for others", () => {
+  it("counts depth-chart starters for QB, real NFL starters for others", () => {
     const i = input({
       league: ONE_QB,
       ranked: order,
@@ -341,15 +341,31 @@ describe("starter shortage", () => {
       drafted: new Set([1, 100]),
     });
     expect(startersLeft("QB", i)).toBe(3);
-    // 12 teams x 2 WR slots = top 24 WRs; 20 exist, 1 drafted.
+    // 20 WRs exist, all inside the NFL's 64 starters; 1 drafted.
     expect(startersLeft("WR", i)).toBe(19);
     // No depth chart: the top 32 QBs by rank stand in.
     expect(startersLeft("QB", { ...i, qbStarters: null })).toBe(3);
   });
 
+  it("counts the NFL's starters, or more in a big league (story 528)", () => {
+    // 40 of each position ranked.
+    const deep = withDepth([]);
+    const small = input({ league: { ...ONE_QB, teamCount: 2 }, ranked: deep });
+    // A small league still counts the NFL's 32 RBs and TEs (and up to 64
+    // WRs), not its own 4 RB and 2 TE slots.
+    expect(startersLeft("RB", small)).toBe(32);
+    expect(startersLeft("TE", small)).toBe(32);
+    expect(startersLeft("WR", small)).toBe(40);
+    const big = input({ league: { ...ONE_QB, teamCount: 18 }, ranked: deep });
+    // 18 teams: RB counts 18 x (2 + 1) = 54 (all 40 ranked), TE 18 x 2 = 36.
+    expect(startersLeft("RB", big)).toBe(40);
+    expect(startersLeft("TE", big)).toBe(36);
+    expect(startersLeft("QB", { ...big, qbStarters: null })).toBe(32);
+  });
+
   it("goes to the position with fewer starters left first", () => {
     const league: AutopickLeague = { ...ONE_QB, teamCount: 2 };
-    // 2 teams x 1 TE = top 2 TEs; 2 teams x 2 RB = top 4 RBs.
+    // Only 4 RBs and 2 TEs are ranked at all, so every one counts.
     const ranked2 = rankingOf(["WR", "WR", "WR", "RB", "RB", "RB", "RB", "TE", "TE"]);
     const base = {
       league,
@@ -372,18 +388,19 @@ describe("starter shortage", () => {
 
   it("lets the ranking decide once a position's starters are gone", () => {
     const league: AutopickLeague = { ...ONE_QB, teamCount: 2 };
-    // 2 teams x 1 TE: both starter TEs drafted, a backup TE ranked last.
-    const ranked2 = withDepth(rankingOf(["TE", "TE", "WR", "TE"]));
+    // All 32 starter-level TEs drafted; a WR, then a backup TE (the 33rd).
+    const tes = Array.from({ length: 32 }, () => "TE" as Position);
+    const ranked2 = withDepth(rankingOf([...tes, "WR", "TE"]));
     const choice = chooseAutopick(
       input({
         league,
         ranked: ranked2,
-        drafted: new Set([1, 2]),
+        drafted: new Set(Array.from({ length: 32 }, (_, i) => i + 1)),
         picksBeforeNextTurn: 2,
         teamsBeforeNextTurn: [picks()],
       }),
     );
-    expect(choice).toEqual({ fpid: 3, reason: "rank" });
+    expect(choice).toEqual({ fpid: 33, reason: "rank" });
   });
 
   it("takes a starting QB, not a backup ranked above the starters", () => {
@@ -427,5 +444,139 @@ describe("starter shortage", () => {
       }),
     );
     expect(choice?.fpid).toBe(1);
+  });
+});
+
+describe("full autopick drafts (story 528)", () => {
+  // A ranking shaped like real ADP: TEs and QBs at roughly their usual
+  // overall ranks, RBs and WRs alternating around them, K and DST late.
+  function adpRanking(superflex: boolean): Array<{ fpid: number; position: Position }> {
+    const te = [
+      17, 20, 38, 48, 58, 66, 78, 88, 98, 108, 118, 128, 138, 146, 154, 162, 170, 178, 186, 194,
+      202, 210, 218, 226, 234, 242, 250, 258, 266, 274, 282, 290, 298, 306, 314, 322, 330, 338,
+      346, 354, 362, 370,
+    ];
+    const qb = superflex
+      ? Array.from({ length: 45 }, (_, i) => Math.round(1 + i * 2.9 + (i % 3)))
+      : [
+          22, 26, 34, 44, 56, 64, 72, 82, 90, 97, 104, 112, 120, 130, 140, 150, 160, 172, 184,
+          196, 206, 216, 228, 236, 246, 256, 268, 276, 284, 292, 300, 308,
+        ];
+    const fixed = new Map<number, Position>();
+    for (const [ranks, position] of [
+      [qb, "QB"],
+      [te, "TE"],
+    ] as const) {
+      for (let rank of ranks) {
+        while (fixed.has(rank)) rank++;
+        fixed.set(rank, position);
+      }
+    }
+    let flip = 0;
+    return Array.from({ length: 420 }, (_, i) => {
+      const rank = i + 1;
+      const position: Position =
+        fixed.get(rank) ??
+        (rank > 200 && rank % 6 === 0
+          ? "K"
+          : rank > 200 && rank % 6 === 1
+            ? "DST"
+            : flip++ % 2
+              ? "WR"
+              : "RB");
+      return { fpid: rank, position };
+    });
+  }
+
+  // Every team on autopick, start to finish. Returns each team's picks in
+  // order and every pick's reason.
+  function draft(league: AutopickLeague, mode: "snake" | "linear") {
+    const superflex = league.rosterSlots.SUPERFLEX > 0;
+    const ranked = adpRanking(superflex);
+    const positionByFpid = new Map(ranked.map((p) => [p.fpid, p.position] as const));
+    const qbStarters = new Set(
+      ranked.filter((p) => p.position === "QB").slice(0, 32).map((p) => p.fpid),
+    );
+    const s = league.rosterSlots;
+    const rounds = s.QB + s.RB + s.WR + s.TE + s.DST + s.K + s.FLEX + s.SUPERFLEX + s.BENCH;
+    const teams = league.teamCount;
+    const order: number[] = [];
+    for (let round = 0; round < rounds; round++) {
+      for (let i = 0; i < teams; i++) {
+        order.push(mode === "linear" || round % 2 === 0 ? i : teams - 1 - i);
+      }
+    }
+    const rosters: AutopickRosterPick[][] = Array.from({ length: teams }, () => []);
+    const positionsByTeam: Position[][] = Array.from({ length: teams }, () => []);
+    const reasons: Array<{ position: Position; reason: string }> = [];
+    const drafted = new Set<number>();
+    order.forEach((team, i) => {
+      const next = order.indexOf(team, i + 1);
+      const between = next < 0 ? [] : order.slice(i + 1, next);
+      const others = [...new Set(between)].filter((t) => t !== team);
+      const choice = chooseAutopick({
+        league,
+        ranked,
+        drafted,
+        unavailable: new Set(),
+        avoid: new Set(),
+        teamPicks: rosters[team]!,
+        queue: [],
+        picksLeft: rounds - rosters[team]!.length,
+        positionByFpid,
+        picksBeforeNextTurn: between.length,
+        teamsBeforeNextTurn: others.map((t) => rosters[t]!),
+        qbStarters,
+      })!;
+      const position = positionByFpid.get(choice.fpid)!;
+      drafted.add(choice.fpid);
+      rosters[team]!.push({ position });
+      positionsByTeam[team]!.push(position);
+      reasons.push({ position, reason: choice.reason });
+    });
+    return { positionsByTeam, reasons };
+  }
+
+  for (const teamCount of [8, 10, 12]) {
+    for (const mode of ["snake", "linear"] as const) {
+      it(`takes no TE in round 1 of a ${teamCount}-team ${mode} draft, and every team gets one`, () => {
+        const { positionsByTeam } = draft({ ...ONE_QB, teamCount }, mode);
+        expect(positionsByTeam.map((team) => team[0])).not.toContain("TE");
+        for (const team of positionsByTeam) expect(team).toContain("TE");
+      });
+    }
+  }
+
+  // Bigger leagues and deeper lineups: a 32-player pool would sit below
+  // what these leagues start, and the same chain of reaches would return
+  // for RBs (or TEs). No RB, WR or TE shortage picks at all.
+  const bigLeagues: Array<[string, AutopickLeague]> = [
+    ["14-team", { ...ONE_QB, teamCount: 14 }],
+    ["16-team", { ...ONE_QB, teamCount: 16 }],
+    ["18-team", { ...ONE_QB, teamCount: 18 }],
+    ["20-team", { ...ONE_QB, teamCount: 20 }],
+    ["12-team, 3 RB", { ...ONE_QB, rosterSlots: { ...ONE_QB.rosterSlots, RB: 3 } }],
+    ["18-team, 2 TE", { ...ONE_QB, teamCount: 18, rosterSlots: { ...ONE_QB.rosterSlots, TE: 2 } }],
+    ["18-team superflex", SUPERFLEX_18],
+  ];
+  for (const [name, league] of bigLeagues) {
+    for (const mode of ["snake", "linear"] as const) {
+      it(`makes no RB, WR or TE shortage reaches in a ${name} ${mode} draft`, () => {
+        const { reasons } = draft(league, mode);
+        const reaches = reasons.filter(
+          (r) => r.reason === "shortage" && r.position !== "QB",
+        );
+        expect(reaches).toEqual([]);
+      });
+    }
+  }
+
+  it("still reacts to the QB shortage in an 18-team superflex draft", () => {
+    const { positionsByTeam, reasons } = draft(SUPERFLEX_18, "snake");
+    expect(reasons.some((r) => r.position === "QB" && r.reason === "shortage")).toBe(true);
+    expect(reasons.some((r) => r.position === "TE" && r.reason === "shortage")).toBe(false);
+    for (const team of positionsByTeam) {
+      expect(team.filter((position) => position === "QB").length).toBeGreaterThanOrEqual(2);
+    }
   });
 });
