@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useBidDraft } from "./nominationPrice";
 import {
   Group,
   NumberInput,
@@ -56,8 +57,9 @@ interface NominationPanelProps {
   onWinnerTeamIdChange: (id: string | null) => void;
   onBumpBid: (delta: number) => void;
   onSetBid: (amount: number) => void;
-  onLogWin: () => void;
-  onLogWinner: () => void;
+  // The price in the box (story 562).
+  onLogWin: (price: number) => void;
+  onLogWinner: (price: number) => void;
   onPass: () => void;
 
   search: string;
@@ -163,6 +165,7 @@ export function NominationPanel({
 
         {activeNomination ? (
           <ActiveNominationBody
+            key={activeNomination._id}
             activeNomination={activeNomination}
             nominatedPlayer={nominatedPlayer}
             nominatedValue={nominatedValue}
@@ -206,8 +209,9 @@ interface ActiveNominationBodyProps {
   onWinnerTeamIdChange: (id: string | null) => void;
   onBumpBid: (delta: number) => void;
   onSetBid: (amount: number) => void;
-  onLogWin: () => void;
-  onLogWinner: () => void;
+  // The price in the box (story 562).
+  onLogWin: (price: number) => void;
+  onLogWinner: (price: number) => void;
   onPass: () => void;
   onSelectPlayer: (fpid: number) => void;
 }
@@ -228,34 +232,16 @@ function ActiveNominationBody({
   onPass,
   onSelectPlayer,
 }: ActiveNominationBodyProps) {
-  // Local draft of the bid input so keystrokes aren't clobbered by the
-  // currentBid prop re-rendering mid-type (Convex pushes a fresh value on
-  // every subscription update) - only synced from the prop while the field
-  // isn't focused, so the +/- stepper (which patches currentBid directly)
-  // still reflects immediately, but typing a new value doesn't fight the
-  // live subscription.
-  const [bidDraft, setBidDraft] = useState<number | string>(
-    activeNomination.currentBid,
+  // The price box's draft, and the price "I won" and "Log winner" record:
+  // what's in the box, even before it's saved (story 562).
+  const { bidDraft, setBidDraft, price, bump, inputProps } = useBidDraft(
+    activeNomination,
+    onSetBid,
+    onBumpBid,
   );
-  const [editingBid, setEditingBid] = useState(false);
 
-  useEffect(() => {
-    if (!editingBid) setBidDraft(activeNomination.currentBid);
-  }, [activeNomination._id, activeNomination.currentBid, editingBid]);
-
-  const decrementBidHold = useHoldRepeat(() => onBumpBid(-1));
-  const incrementBidHold = useHoldRepeat(() => onBumpBid(1));
-
-  const commitBidDraft = () => {
-    setEditingBid(false);
-    const amount =
-      typeof bidDraft === "number" ? bidDraft : parseFloat(bidDraft);
-    if (Number.isFinite(amount) && amount !== activeNomination.currentBid) {
-      onSetBid(amount);
-    } else {
-      setBidDraft(activeNomination.currentBid);
-    }
-  };
+  const decrementBidHold = useHoldRepeat(() => bump(-1));
+  const incrementBidHold = useHoldRepeat(() => bump(1));
 
   // The two market-value figures read as a short dotted sentence rather
   // than competing separately-labeled tags - only ever 0-2 short fragments,
@@ -313,7 +299,7 @@ function ActiveNominationBody({
             className={glass.actionButton}
             style={{ flex: "0 0 28px", height: 30, padding: 0 }}
             aria-label="Lower price"
-            onClick={() => onBumpBid(-1)}
+            onClick={() => bump(-1)}
             {...decrementBidHold}
           >
             −
@@ -322,13 +308,11 @@ function ActiveNominationBody({
           <NumberInput
             hideControls
             min={1}
+            allowDecimal={false}
+            allowNegative={false}
             value={bidDraft}
             onChange={setBidDraft}
-            onFocus={() => setEditingBid(true)}
-            onBlur={commitBidDraft}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") event.currentTarget.blur();
-            }}
+            {...inputProps}
             prefix="$"
             aria-label="Price"
             variant="unstyled"
@@ -348,7 +332,7 @@ function ActiveNominationBody({
             className={glass.actionButton}
             style={{ flex: "0 0 28px", height: 30, padding: 0 }}
             aria-label="Raise price"
-            onClick={() => onBumpBid(1)}
+            onClick={() => bump(1)}
             {...incrementBidHold}
           >
             +
@@ -370,9 +354,12 @@ function ActiveNominationBody({
           type="button"
           className={`${glass.actionButton} ${glass.actionButtonTinted}`}
           style={{ flex: "0 0 auto", height: 30, fontSize: 13, "--pill-tint": "var(--mantine-color-saddlebrown-6)" } as CSSProperties}
-          onClick={onLogWin}
+          disabled={price === null}
+          onClick={() => {
+            if (price !== null) onLogWin(price);
+          }}
         >
-          I won @ ${activeNomination.currentBid}
+          {price === null ? "Enter a price" : `I won @ $${price}`}
         </button>
         <Select
           size="xs"
@@ -388,8 +375,10 @@ function ActiveNominationBody({
           type="button"
           className={glass.actionButton}
           style={{ flex: "0 0 auto", height: 30, fontSize: 13 }}
-          disabled={!winnerTeamId}
-          onClick={onLogWinner}
+          disabled={!winnerTeamId || price === null}
+          onClick={() => {
+            if (price !== null) onLogWinner(price);
+          }}
         >
           Log winner
         </button>

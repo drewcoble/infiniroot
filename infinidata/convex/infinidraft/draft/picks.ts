@@ -321,6 +321,11 @@ export const resolvePick = mutation({
   handler: async (ctx, args) => {
     const { season, draft } = await requireDraftStarted(ctx, args.seasonId);
     assertAuction(season, draft);
+    // The price comes straight from the price box now (story 562), so it's
+    // checked here too.
+    if (!Number.isSafeInteger(args.price) || args.price < 1) {
+      throw new Error("The price must be a whole dollar amount of $1 or more.");
+    }
 
     const nomination = await ctx.db
       .query("draftNominations")

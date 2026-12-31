@@ -46,6 +46,7 @@ import {
 import { tintedTextColor } from "@shared/glass/pills";
 import { useHoldRepeat } from "@shared/useHoldRepeat";
 import { SearchBody, type SearchResult } from "./NominationPanel";
+import { useBidDraft } from "./nominationPrice";
 import { BottomSheet, DraftFab, TeamChipRow } from "./mobileDraftSheet";
 
 interface MobileNominationProps {
@@ -75,7 +76,8 @@ interface MobileNominationProps {
   onCycleTag: (fpid: number) => void;
   onBumpBid: (delta: number) => void;
   onSetBid: (amount: number) => void;
-  onAssignWinner: (teamId: Id<"seasonTeams">) => void;
+  // The price in the box (story 562).
+  onAssignWinner: (teamId: Id<"seasonTeams">, price: number) => void;
   // Cancels the active nomination without recording a pick, restoring
   // "whose turn" back to whoever made it - see the AssignDrawerBody Undo
   // button/DraftTopBar.tsx's undoNomination mutation call.
@@ -301,6 +303,7 @@ export function MobileNomination({
 
             {effectiveMode === "assign" && activeNomination && (
               <AssignDrawerBody
+                key={activeNomination._id}
                 activeNomination={activeNomination}
                 nominatedPlayer={nominatedPlayer}
                 nominatedValue={nominatedValue}
@@ -361,7 +364,8 @@ interface AssignDrawerBodyProps {
   selfTeamId: Id<"seasonTeams">;
   onBumpBid: (delta: number) => void;
   onSetBid: (amount: number) => void;
-  onAssignWinner: (teamId: Id<"seasonTeams">) => void;
+  // The price in the box (story 562).
+  onAssignWinner: (teamId: Id<"seasonTeams">, price: number) => void;
   onUndo: () => void;
   onSelectPlayer: (fpid: number) => void;
   onMinimize: () => void;
@@ -397,32 +401,20 @@ function AssignDrawerBody({
 
   const [winnerTeamId, setWinnerTeamId] =
     useState<Id<"seasonTeams">>(selfTeamId);
-  const [bidDraft, setBidDraft] = useState<number | string>(
-    activeNomination.currentBid,
+  // The price box's draft, and the price Assign records: what's in the
+  // box, even before it's saved (story 562).
+  const { bidDraft, setBidDraft, price, bump, inputProps } = useBidDraft(
+    activeNomination,
+    onSetBid,
+    onBumpBid,
   );
-  const [editingBid, setEditingBid] = useState(false);
 
   useEffect(() => {
     setWinnerTeamId(selfTeamId);
   }, [activeNomination._id, selfTeamId]);
 
-  useEffect(() => {
-    if (!editingBid) setBidDraft(activeNomination.currentBid);
-  }, [activeNomination._id, activeNomination.currentBid, editingBid]);
-
-  const commitBidDraft = () => {
-    setEditingBid(false);
-    const amount =
-      typeof bidDraft === "number" ? bidDraft : parseFloat(bidDraft);
-    if (Number.isFinite(amount) && amount !== activeNomination.currentBid) {
-      onSetBid(amount);
-    } else {
-      setBidDraft(activeNomination.currentBid);
-    }
-  };
-
-  const decrementBidHold = useHoldRepeat(() => onBumpBid(-1));
-  const incrementBidHold = useHoldRepeat(() => onBumpBid(1));
+  const decrementBidHold = useHoldRepeat(() => bump(-1));
+  const incrementBidHold = useHoldRepeat(() => bump(1));
 
   const ConsistencyRowIcon = consistency ? CONSISTENCY_ICON[consistency] : undefined;
   const marketValue = nominatedStandardValue?.auctionValue;
@@ -527,7 +519,7 @@ function AssignDrawerBody({
             className={glass.actionButton}
             style={{ flex: "0 0 48px", height: 44, fontSize: 20 }}
             aria-label="Lower price"
-            onClick={() => onBumpBid(-1)}
+            onClick={() => bump(-1)}
             {...decrementBidHold}
           >
             −
@@ -536,13 +528,11 @@ function AssignDrawerBody({
             <NumberInput
               hideControls
               min={1}
+              allowDecimal={false}
+              allowNegative={false}
               value={bidDraft}
               onChange={setBidDraft}
-              onFocus={() => setEditingBid(true)}
-              onBlur={commitBidDraft}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") event.currentTarget.blur();
-              }}
+              {...inputProps}
               prefix="$"
               aria-label="Final price"
               variant="unstyled"
@@ -563,7 +553,7 @@ function AssignDrawerBody({
             className={glass.actionButton}
             style={{ flex: "0 0 48px", height: 44, fontSize: 20 }}
             aria-label="Raise price"
-            onClick={() => onBumpBid(1)}
+            onClick={() => bump(1)}
             {...incrementBidHold}
           >
             +
@@ -595,9 +585,12 @@ function AssignDrawerBody({
           type="button"
           className={`${glass.actionButton} ${glass.actionButtonTinted}`}
           style={{ height: 46, fontSize: 16, ...tintStyle("saddlebrown") }}
-          onClick={() => onAssignWinner(winnerTeamId)}
+          disabled={price === null}
+          onClick={() => {
+            if (price !== null) onAssignWinner(winnerTeamId, price);
+          }}
         >
-          Assign for ${activeNomination.currentBid}
+          {price === null ? "Enter a price" : `Assign for $${price}`}
         </button>
       </div>
     </Stack>
