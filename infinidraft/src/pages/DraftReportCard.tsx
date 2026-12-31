@@ -337,7 +337,7 @@ export function DraftReportCard({ seasonId, inApp = false }: DraftReportCardProp
       <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
         <PickCallouts
           title="Biggest Steals"
-          emptyText="No steals in this draft."
+          emptyText={data.hasCalloutData ? "No steals in this draft." : NO_CALLOUT_DATA}
           picks={data.leagueSteals}
           onSelectPlayer={setSelectedFpid}
           isAuction={isAuction}
@@ -345,7 +345,7 @@ export function DraftReportCard({ seasonId, inApp = false }: DraftReportCardProp
         />
         <PickCallouts
           title="Biggest Reaches"
-          emptyText="No reaches in this draft."
+          emptyText={data.hasCalloutData ? "No reaches in this draft." : NO_CALLOUT_DATA}
           picks={data.leagueReaches}
           onSelectPlayer={setSelectedFpid}
           isAuction={isAuction}
@@ -358,7 +358,7 @@ export function DraftReportCard({ seasonId, inApp = false }: DraftReportCardProp
         <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
           <PickCallouts
             title="Best Keeper Value"
-            emptyText="No keeper came in under value."
+            emptyText={data.hasCalloutData ? "No keeper beat their cost." : NO_CALLOUT_DATA}
             picks={data.leagueBestKeepers}
             onSelectPlayer={setSelectedFpid}
             isAuction={isAuction}
@@ -368,7 +368,7 @@ export function DraftReportCard({ seasonId, inApp = false }: DraftReportCardProp
           />
           <PickCallouts
             title="Worst Keeper Value"
-            emptyText="No keeper cost more than their value."
+            emptyText={data.hasCalloutData ? "No keeper cost more than their value." : NO_CALLOUT_DATA}
             picks={data.leagueWorstKeepers}
             onSelectPlayer={setSelectedFpid}
             isAuction={isAuction}
@@ -422,6 +422,9 @@ export function DraftReportCard({ seasonId, inApp = false }: DraftReportCardProp
     </Stack>
   );
 }
+
+// A finished draft with no ADP or value data to judge picks by (story 530).
+const NO_CALLOUT_DATA = "Not enough data yet.";
 
 function PickCallouts({
   title,
