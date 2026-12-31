@@ -119,7 +119,78 @@ describe("snake draft end to end", () => {
     if (report.status === "ok") {
       expect(report.data.isAuction).toBe(false);
       expect(report.data.teams).toHaveLength(3);
+      // No ADP here, so no pick can be called a steal or a reach (story
+      // 530): no best or worst pick, rather than one picked from zeros.
+      for (const team of report.data.teams) {
+        expect(team.bestPick).toBeUndefined();
+        expect(team.worstPick).toBeUndefined();
+      }
+      expect(report.data.leagueSteals).toEqual([]);
+      expect(report.data.leagueReaches).toEqual([]);
+      expect(report.data.hasCalloutData).toBe(false);
     }
+  });
+
+  it("upgrades a v10 report card snapshot's callouts in place, grades untouched (story 530)", async () => {
+    const s = await setup("snake");
+    await s.owner.mutation(api.infinidraft.draft.draftOrder.setDraftOrder, {
+      seasonId: s.seasonId,
+      teamIds: [s.a, s.b, s.c],
+    });
+    for (let i = 0; i < 9; i++) await s.pickNext(s.players[i]!);
+    const args = { seasonId: s.seasonId, week: "0", scoringConfig: SCORING };
+    const live = await s.owner.query(api.infinidraft.draft.reportCard.getDraftReportCardPublic, args);
+    if (live.status !== "ok") throw new Error("no report card");
+
+    // A snapshot frozen by v10: one team's picks carry ADP callouts (a
+    // vetoed -98, a +4 and a -75), its best pick is the vetoed reach, and
+    // its grade is marked so a recompute would show.
+    // (The AI text fields the query adds ride along harmlessly: the query
+    // overwrites them from draftReportSummaries on every read.)
+    const frozen = live.data;
+    const team = frozen.teams[0]!;
+    const [first, second, third] = team.picks;
+    const vetoed = { ...first!, adpSurplus: -98, roundSurplus: 2 };
+    const steal = { ...second!, adpSurplus: 4, roundSurplus: 1 };
+    const reach = { ...third!, adpSurplus: -75, roundSurplus: -3 };
+    const marked = {
+      ...frozen,
+      version: 10,
+      teams: [
+        { ...team, letter: "Z", picks: [vetoed, steal, reach], bestPick: vetoed },
+        ...frozen.teams.slice(1),
+      ],
+    };
+    const snapshotId = await s.t.run(async (ctx) => {
+      for (const row of await ctx.db.query("draftReportCardSnapshots").collect()) await ctx.db.delete(row._id);
+      return ctx.db.insert("draftReportCardSnapshots", {
+        draftId: s.draftId,
+        week: "0",
+        scoring: "PPR",
+        data: marked,
+        generatedAt: 1,
+      });
+    });
+
+    const check = (data: typeof live.data) => {
+      const upgraded = data.teams[0]!;
+      expect(upgraded.letter).toBe("Z");
+      expect(upgraded.bestPick?.pickId).toBe(steal.pickId);
+      expect(upgraded.worstPick?.pickId).toBe(reach.pickId);
+      expect(data.leagueSteals.map((p) => p.pickId)).toEqual([steal.pickId]);
+      expect(data.leagueReaches.map((p) => p.pickId)).toEqual([reach.pickId]);
+      expect(data.hasCalloutData).toBe(true);
+    };
+    // Read without writing (the shareable page's path)...
+    const read = await s.owner.query(api.infinidraft.draft.reportCard.getDraftReportCardPublic, args);
+    if (read.status !== "ok") throw new Error("no report card");
+    check(read.data);
+    // ...and saved in place by the owner's page, generatedAt kept.
+    await s.owner.mutation(api.infinidraft.draft.reportCard.ensureReportCardSnapshotted, args);
+    const row = await s.t.run((ctx) => ctx.db.get(snapshotId));
+    expect((row?.data as { version: number }).version).toBe(11);
+    expect(row?.generatedAt).toBe(1);
+    check(row?.data as typeof live.data);
   });
 
   it("repeats round 2's direction in round 3 with a 3rd-round reversal", async () => {

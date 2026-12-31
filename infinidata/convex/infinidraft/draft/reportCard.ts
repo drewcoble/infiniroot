@@ -46,7 +46,7 @@ type Position = (typeof POSITIONS)[number];
 // per-position, not ADP) value curve - "this player's actual projected
 // production is as good as a typical round-N pick this year." Used for
 // grading only (ResolvedPick.roundSurplus/teamValueOf) - the callout
-// selectors (calloutValueOf/calloutKeeperValueOf) use real ADP instead and
+// selectors (calloutValue/calloutKeeperValue) use real ADP instead and
 // only trust this as a same-direction confirmation, see their own comment
 // for why relying on either signal alone at the back of the draft is
 // wrong.
@@ -224,7 +224,54 @@ interface RosterAward {
 // fix with no shape change (e.g. v3: excluding K/DST from steals/reaches) -
 // otherwise an already-completed draft's frozen snapshot would keep serving
 // the old, wrong callouts until someone manually clicks Regenerate.
-const REPORT_CARD_VERSION = 10;
+// v11 (story 530): steals, best picks and best keepers only from a plus
+// callout value, reaches, worst picks and worst keepers only from a minus.
+const REPORT_CARD_VERSION = 11;
+
+// A pick's value for the steal/reach callouts (see the selector comment
+// in computeReportCardData): auction's $ surplus, or snake/linear's ADP
+// surplus when the value curve agrees on its direction, else null.
+type CalloutFields = Pick<ResolvedPick, "surplus" | "keeperSurplus" | "adpSurplus" | "roundSurplus">;
+export function calloutValue(p: CalloutFields, isAuction: boolean): number | null {
+  if (isAuction) return p.surplus;
+  if (p.adpSurplus === null || p.roundSurplus === null) return null;
+  if (Math.sign(p.adpSurplus) !== Math.sign(p.roundSurplus)) return null;
+  return p.adpSurplus;
+}
+// Keeper counterpart: auction keepers use keeperSurplus.
+export function calloutKeeperValue(p: CalloutFields, isAuction: boolean): number | null {
+  if (isAuction) return p.keeperSurplus;
+  return calloutValue(p, false);
+}
+
+// Story 530: the picks on the right side of zero for a callout, best first.
+// "best": a plus value only (steals, best pick, best keeper), highest
+// first. "worst": a minus value only (reaches, worst pick, worst keeper),
+// lowest first. Picks whose value is null (left out of the callouts) or
+// exactly 0 are on neither list. Ties keep the picks' own order.
+export function rankedBySign<T>(
+  picks: readonly T[],
+  valueOf: (pick: T) => number | null,
+  side: "best" | "worst",
+): T[] {
+  const withValue = picks.flatMap((pick) => {
+    const value = valueOf(pick);
+    if (value === null) return [];
+    if (side === "best" ? value <= 0 : value >= 0) return [];
+    return [{ pick, value }];
+  });
+  withValue.sort((a, b) => (side === "best" ? b.value - a.value : a.value - b.value));
+  return withValue.map((entry) => entry.pick);
+}
+
+// The single best (or worst) pick by rankedBySign's rule, or undefined.
+export function pickExtreme<T>(
+  picks: readonly T[],
+  valueOf: (pick: T) => number | null,
+  side: "best" | "worst",
+): T | undefined {
+  return rankedBySign(picks, valueOf, side)[0];
+}
 
 // Value surplus, VOR, and starters strength are on different scales, so each
 // is percentile-ranked against the field before blending - see gradeTeams.
@@ -291,6 +338,44 @@ const CATEGORY_ORDER: StarterCategory[] = [
 // surplus totals elsewhere (see nonKeeperResolved/keeperResolved below),
 // only which picks are eligible to headline a callout card.
 const CALLOUT_POSITIONS: Position[] = ["QB", "RB", "WR", "TE"];
+
+// Story 530: one team's best/worst pick and keeper, by rankedBySign's sign
+// rule. Shared by computeReportCardData and upgradeCallouts, so a fresh
+// report card and an upgraded snapshot pick the same players.
+function teamCallouts(picks: readonly ResolvedPick[], isAuction: boolean) {
+  const eligible = picks.filter((p) => CALLOUT_POSITIONS.includes(p.position));
+  const drafted = eligible.filter((p) => !p.isKeeper);
+  const kept = eligible.filter((p) => p.isKeeper);
+  const value = (p: ResolvedPick) => calloutValue(p, isAuction);
+  const keeperValue = (p: ResolvedPick) => calloutKeeperValue(p, isAuction);
+  return {
+    bestPick: pickExtreme(drafted, value, "best"),
+    worstPick: pickExtreme(drafted, value, "worst"),
+    bestKeeper: pickExtreme(kept, keeperValue, "best"),
+    worstKeeper: pickExtreme(kept, keeperValue, "worst"),
+  };
+}
+
+// The league-wide lists, five at most each: steals and best keepers only
+// plus picks, reaches and worst keepers only minus ones.
+function leagueCallouts(picks: readonly ResolvedPick[], isAuction: boolean) {
+  const eligible = picks.filter((p) => CALLOUT_POSITIONS.includes(p.position));
+  const drafted = eligible.filter((p) => !p.isKeeper);
+  const kept = eligible.filter((p) => p.isKeeper);
+  const value = (p: ResolvedPick) => calloutValue(p, isAuction);
+  const keeperValue = (p: ResolvedPick) => calloutKeeperValue(p, isAuction);
+  return {
+    // Whether any pick has a callout value at all, so an empty list can
+    // tell "none this draft" from "no ADP or value data to judge by".
+    hasCalloutData: eligible.some((p) =>
+      (p.isKeeper ? keeperValue(p) : value(p)) !== null,
+    ),
+    leagueSteals: rankedBySign(drafted, value, "best").slice(0, 5),
+    leagueReaches: rankedBySign(drafted, value, "worst").slice(0, 5),
+    leagueBestKeepers: rankedBySign(kept, keeperValue, "best").slice(0, 5),
+    leagueWorstKeepers: rankedBySign(kept, keeperValue, "worst").slice(0, 5),
+  };
+}
 
 function letterForScore(score: number): string {
   // The last band's min is -Infinity, so find() always matches something -
@@ -383,7 +468,7 @@ async function computeReportCardData(
   // roundSurplus) - same role, different unit. Used ONLY for surplusTotal/
   // surplusByPosition/percentile grading below (keepers never contribute to
   // that total, same as auction always excluded them) - best/worst pick and
-  // keeper selection use calloutValueOf/calloutKeeperValueOf instead, see
+  // keeper selection use calloutValue/calloutKeeperValue instead, see
   // their own comment.
   const teamValueOf = (p: ResolvedPick): number | null =>
     isAuction ? p.surplus : p.roundSurplus;
@@ -493,23 +578,7 @@ async function computeReportCardData(
   // market-grounded for an individual player), the value curve is purely a
   // sanity-check veto here (2026-08-30, after "all reaches"/"all steals"
   // user reports on each metric alone).
-  const calloutValueOf = (p: ResolvedPick): number | null => {
-    if (isAuction) return p.surplus;
-    if (p.adpSurplus === null || p.roundSurplus === null) return null;
-    if (Math.sign(p.adpSurplus) !== Math.sign(p.roundSurplus)) return null;
-    return p.adpSurplus;
-  };
-  // Keeper counterpart - auction keepers have no real `surplus` (only
-  // `keeperSurplus`, see that field's comment), so this can't just delegate
-  // to calloutValueOf for that branch. ADP needs no such distinction for
-  // keepers (it's real market data, available for a kept player exactly
-  // like anyone else), so snake/linear reuses the exact same gate/value.
-  const calloutKeeperValueOf = (p: ResolvedPick): number | null => {
-    if (isAuction) return p.keeperSurplus;
-    if (p.adpSurplus === null || p.roundSurplus === null) return null;
-    if (Math.sign(p.adpSurplus) !== Math.sign(p.roundSurplus)) return null;
-    return p.adpSurplus;
-  };
+  // (calloutValue below the version constant applies this rule.)
 
   const replacementByPosition = new Map<Position, number>();
   for (const row of values) {
@@ -705,49 +774,15 @@ async function computeReportCardData(
     // reason) they're excluded from the league-wide steals/reaches/keeper
     // callouts - see CALLOUT_POSITIONS' comment. Doesn't affect
     // surplusTotal/surplusByPosition above, which still grade every
-    // position. Selected via calloutValueOf/calloutKeeperValueOf (ADP-based
+    // position. Selected via calloutValue/calloutKeeperValue (ADP-based
     // for snake/linear), NOT teamValueOf/keeperValueOf (the value-implied-
-    // round model those use for grading) - see calloutValueOf's comment.
-    const calloutEligiblePicks = nonKeeperPicks.filter((p) =>
-      CALLOUT_POSITIONS.includes(p.position),
-    );
-    const bestPick = calloutEligiblePicks.reduce<ResolvedPick | undefined>(
-      (best, p) =>
-        !best || (calloutValueOf(p) ?? 0) > (calloutValueOf(best) ?? 0)
-          ? p
-          : best,
-      undefined,
-    );
-    const worstPick = calloutEligiblePicks.reduce<ResolvedPick | undefined>(
-      (worst, p) =>
-        !worst || (calloutValueOf(p) ?? 0) < (calloutValueOf(worst) ?? 0)
-          ? p
-          : worst,
-      undefined,
-    );
-
-    const keeperPicks = teamPicks.filter(
-      (p) =>
-        p.isKeeper &&
-        calloutKeeperValueOf(p) !== null &&
-        CALLOUT_POSITIONS.includes(p.position),
-    );
-    const bestKeeper = keeperPicks.reduce<ResolvedPick | undefined>(
-      (best, p) =>
-        !best ||
-        (calloutKeeperValueOf(p) ?? 0) > (calloutKeeperValueOf(best) ?? 0)
-          ? p
-          : best,
-      undefined,
-    );
-    const worstKeeper = keeperPicks.reduce<ResolvedPick | undefined>(
-      (worst, p) =>
-        !worst ||
-        (calloutKeeperValueOf(p) ?? 0) < (calloutKeeperValueOf(worst) ?? 0)
-          ? p
-          : worst,
-      undefined,
-    );
+    // round model those use for grading) - see calloutValue's comment.
+    // Story 530: only a pick with a plus callout value can be the best
+    // pick, and only one with a minus value the worst (keepers too: a +8
+    // keeper is never the worst). A pick the callouts leave out (null) is
+    // neither - it used to count as 0, so a vetoed -98 reach could beat a
+    // real -10 one for "best". A team with no steal has no best pick.
+    const { bestPick, worstPick, bestKeeper, worstKeeper } = teamCallouts(teamPicks, isAuction);
 
     let reliableCount = 0;
     let boomBustCount = 0;
@@ -870,29 +905,11 @@ async function computeReportCardData(
   // - see CALLOUT_POSITIONS' comment for why. Nobody actually believes a
   // kicker or streamable defense is a real draft-day steal the way a $30 RB
   // at $15 (or a QB1 falling three rounds past his value) is.
-  const nonKeeperResolved = resolved.filter(
-    (p) =>
-      !p.isKeeper &&
-      calloutValueOf(p) !== null &&
-      CALLOUT_POSITIONS.includes(p.position),
-  );
-  const bySurplusDesc = [...nonKeeperResolved].sort(
-    (a, b) => (calloutValueOf(b) ?? 0) - (calloutValueOf(a) ?? 0),
-  );
-  const leagueSteals = bySurplusDesc.slice(0, 5);
-  const leagueReaches = bySurplusDesc.slice(-5).reverse();
-
-  const keeperResolved = resolved.filter(
-    (p) =>
-      p.isKeeper &&
-      calloutKeeperValueOf(p) !== null &&
-      CALLOUT_POSITIONS.includes(p.position),
-  );
-  const byKeeperSurplusDesc = [...keeperResolved].sort(
-    (a, b) => (calloutKeeperValueOf(b) ?? 0) - (calloutKeeperValueOf(a) ?? 0),
-  );
-  const leagueBestKeepers = byKeeperSurplusDesc.slice(0, 5);
-  const leagueWorstKeepers = byKeeperSurplusDesc.slice(-5).reverse();
+  // Story 530: a steal has a plus callout value and a reach a minus one, so
+  // either list can hold fewer than five (or none) - the top five and
+  // bottom five used to fill up with each other's picks.
+  const { hasCalloutData, leagueSteals, leagueReaches, leagueBestKeepers, leagueWorstKeepers } =
+    leagueCallouts(resolved, isAuction);
 
   // Only awarded when at least one team actually has a labeled player -
   // an all-zero league (e.g. every roster is rookies/first-year players
@@ -938,6 +955,7 @@ async function computeReportCardData(
     // show $ figures or ADP/slot ones.
     isAuction,
     teams: teamReportCards,
+    hasCalloutData,
     leagueSteals,
     leagueReaches,
     leagueBestKeepers,
@@ -948,6 +966,27 @@ async function computeReportCardData(
 }
 
 type ReportCardData = Awaited<ReturnType<typeof computeReportCardData>>;
+
+// Story 530: a v10 snapshot differs from v11 only in its callouts, so it's
+// upgraded in place from the picks it already holds - grades and every
+// other number stay exactly as frozen, rather than recomputing the whole
+// card from today's values (which would move finished drafts' grades and
+// leave saved AI recaps quoting letters the card no longer shows).
+const CALLOUT_UPGRADABLE_VERSION = 10;
+
+export function upgradeCallouts(data: ReportCardData): ReportCardData {
+  const teams = data.teams.map((team) => ({
+    ...team,
+    ...teamCallouts(team.picks, data.isAuction),
+  }));
+  const allPicks = data.teams.flatMap((team) => team.picks).sort((a, b) => a.sequence - b.sequence);
+  return {
+    ...data,
+    version: REPORT_CARD_VERSION,
+    teams,
+    ...leagueCallouts(allPicks, data.isAuction),
+  };
+}
 
 // Read-only counterpart of ensureReportCardSnapshot below, for the two
 // query contexts (getDraftReportCardPublic, getReportCardDataForSummary)
@@ -977,11 +1016,12 @@ async function readReportCardData(
   // same way "no snapshot yet" does, rather than serving an old-shape
   // payload the frontend/Gemini prompt builder will crash reading e.g.
   // `.toFixed()` off of.
-  if (
-    snapshot &&
-    (snapshot.data as { version?: number }).version === REPORT_CARD_VERSION
-  ) {
+  const snapshotVersion = (snapshot?.data as { version?: number } | undefined)?.version;
+  if (snapshot && snapshotVersion === REPORT_CARD_VERSION) {
     return snapshot.data as ReportCardData;
+  }
+  if (snapshot && snapshotVersion === CALLOUT_UPGRADABLE_VERSION) {
+    return upgradeCallouts(snapshot.data as ReportCardData);
   }
   return await computeReportCardData(ctx, draft, season, args);
 }
@@ -1023,11 +1063,16 @@ async function ensureReportCardSnapshot(
   // Same stale-shape check as readReportCardData above - a snapshot from an
   // older REPORT_CARD_VERSION gets recomputed and overwritten in place (not
   // a second row) rather than served as-is.
-  if (
-    existing &&
-    (existing.data as { version?: number }).version === REPORT_CARD_VERSION
-  ) {
+  const existingVersion = (existing?.data as { version?: number } | undefined)?.version;
+  if (existing && existingVersion === REPORT_CARD_VERSION) {
     return existing.data as ReportCardData;
+  }
+  // Upgraded in place, generatedAt kept: the snapshot's numbers (and so
+  // any AI recap built from them) are the same ones, just new callouts.
+  if (existing && existingVersion === CALLOUT_UPGRADABLE_VERSION) {
+    const upgraded = upgradeCallouts(existing.data as ReportCardData);
+    await ctx.db.patch(existing._id, { data: upgraded });
+    return upgraded;
   }
 
   const data = await computeReportCardData(ctx, draft, season, args);
