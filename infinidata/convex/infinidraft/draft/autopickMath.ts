@@ -81,6 +81,17 @@ export interface AutopickChoice {
 }
 
 const NFL_TEAMS = 32;
+// Starters across the NFL at each position the shortage check covers: one
+// QB, RB and TE per team and two WRs. Story 528: counting the league's own
+// starting slots instead (teams x slots) made supply equal demand, so a
+// position always looked one away from running out - every team took a TE
+// in round 1, each reach setting off the next team's.
+const NFL_STARTERS: Partial<Record<Position, number>> = {
+  QB: NFL_TEAMS,
+  RB: NFL_TEAMS,
+  WR: 2 * NFL_TEAMS,
+  TE: NFL_TEAMS,
+};
 // The most of a position autopick will roster when it has a choice.
 // K and DST are capped at their starting slots (no backup kicker).
 const BACKUP_CAPS: Partial<Record<Position, number>> = { QB: 3, TE: 3 };
@@ -233,17 +244,18 @@ function needsStarter(
   );
 }
 
-// Starter-level players still on the board at a position, best first. QB:
-// NFL depth-chart starters (in an 18-team superflex league the rankings run
-// well past the 32 real starters). Others: the top teams x starting slots
-// at the position by rank. Players who can't play don't count; the host's
-// avoid tags do, since other teams can still take them.
+// Starter-level players still on the board at a position, best first: the
+// position's real NFL starters (NFL_STARTERS), whatever the league's size.
+// QB: the depth-chart starters when depth charts are loaded (in an 18-team
+// superflex league the rankings run well past the 32 real starters).
+// Others, and QB without depth charts: the top NFL_STARTERS at the position
+// by rank. Players who can't play don't count; the host's avoid tags do,
+// since other teams can still take them.
 export function startersOnBoard(position: Position, input: AutopickInput): number[] {
-  const { league, ranked, drafted, unavailable } = input;
+  const { ranked, drafted, unavailable } = input;
   const open = (fpid: number) => !drafted.has(fpid) && !unavailable.has(fpid);
   const qbStarters = position === "QB" ? input.qbStarters : null;
-  const depth =
-    position === "QB" ? NFL_TEAMS : league.teamCount * league.rosterSlots[position];
+  const depth = NFL_STARTERS[position] ?? NFL_TEAMS;
   const starters: number[] = [];
   let seen = 0;
   for (const player of ranked) {
