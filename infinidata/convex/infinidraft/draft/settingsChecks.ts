@@ -148,15 +148,19 @@ export async function auctionWinWarnings(
   const remaining = (team.salaryCapOverride ?? season.salaryCap) - spent;
   const maxBid = remaining - (open - 1);
   if (price <= maxBid) return [];
-  const left = Math.max(remaining, 0);
-  if (price > left) {
+  // The app shows a max bid below $0 as $0.
+  const shownMax = Math.max(maxBid, 0);
+  if (price > remaining) {
+    const over = price - remaining;
     return [
-      `${team.name}'s max bid is $${Math.max(maxBid, 0)}. It has $${left} left, so $${price} would put it $${price - left} over its budget.`,
+      remaining > 0
+        ? `${team.name}'s max bid is $${shownMax}. It has $${remaining} left, so $${price} would put it $${over} over its budget.`
+        : `${team.name}'s max bid is $${shownMax}. It has no money left, so $${price} would put it $${over} over its budget.`,
     ];
   }
   const others = open - 1;
   return [
-    `${team.name}'s max bid is $${maxBid}. At $${price}, it couldn't fill its other ${others} open ${others === 1 ? "spot" : "spots"} at $1 each.`,
+    `${team.name}'s max bid is $${shownMax}. At $${price}, it couldn't fill its other ${others} open ${others === 1 ? "spot" : "spots"} at $1 each.`,
   ];
 }
 

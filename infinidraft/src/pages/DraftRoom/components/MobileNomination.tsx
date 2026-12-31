@@ -82,6 +82,9 @@ interface MobileNominationProps {
   // "whose turn" back to whoever made it - see the AssignDrawerBody Undo
   // button/DraftTopBar.tsx's undoNomination mutation call.
   onUndo: () => void;
+  // The last failed action's message (a win that couldn't be recorded, a
+  // nomination that didn't go through). The desktop panel shows the same.
+  actionError: string | null;
 
   search: string;
   onSearchChange: (value: string) => void;
@@ -151,6 +154,7 @@ export function MobileNomination({
   onSetBid,
   onAssignWinner,
   onUndo,
+  actionError,
   search,
   onSearchChange,
   searchResults,
@@ -233,6 +237,11 @@ export function MobileNomination({
       )}
 
       <BottomSheet opened={sheetOpen} onDismiss={dismiss}>
+            {actionError && (
+              <Text c="red" size="sm" mb={8}>
+                {actionError}
+              </Text>
+            )}
             {effectiveMode === "search" && (
               <Stack gap={10}>
                 <Group justify="space-between" wrap="nowrap">

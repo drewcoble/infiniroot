@@ -144,7 +144,49 @@ describe("auction win warnings", () => {
     await s.win(s.a, 69);
     // $131 left, 3 open spots: max bid $129.
     const data = await warningOf(s.win(s.a, 150));
-    expect(data.message).toBe("Alpha's max bid is $129. It has $131 left, so $150 would put it $19 over its budget.");
+    expect(data.warnings).toEqual([
+      "Alpha's max bid is $129. It has $131 left, so $150 would put it $19 over its budget.",
+    ]);
+    // A page still on the old app shows only the message.
+    expect(data.message).toBe(
+      "Alpha's max bid is $129. It has $131 left, so $150 would put it $19 over its budget. Reload the page to record it anyway.",
+    );
+  });
+
+  it("counts a priced keeper's spot and price", async () => {
+    const s = await setup();
+    await s.owner.mutation(api.infinidraft.draft.picks.addKeeper, {
+      seasonId: s.seasonId,
+      teamId: s.a,
+      fpid: 12,
+      price: 100,
+    });
+    // $100 left, 3 open spots: max bid $98.
+    const data = await warningOf(s.win(s.a, 99));
+    expect(data.warnings).toEqual([
+      "Alpha's max bid is $98. At $99, it couldn't fill its other 2 open spots at $1 each.",
+    ]);
+    await s.resolveBlock(s.a, 98);
+    // $2 left, 2 open spots: max bid $1, and 1 other spot.
+    expect(await warningOf(s.win(s.a, 2))).toMatchObject({
+      warnings: ["Alpha's max bid is $1. At $2, it couldn't fill its other 1 open spot at $1 each."],
+    });
+  });
+
+  it("shows a max bid below $0 as $0", async () => {
+    const s = await setup();
+    // Bravo's own budget is $50. $49 leaves $1 for 3 open spots.
+    await warningOf(s.win(s.b, 49));
+    await s.resolveBlock(s.b, 49, true);
+    let data = await warningOf(s.win(s.b, 1));
+    expect(data.warnings).toEqual([
+      "Bravo's max bid is $0. At $1, it couldn't fill its other 2 open spots at $1 each.",
+    ]);
+    await s.resolveBlock(s.b, 1, true);
+    data = await warningOf(s.win(s.b, 5));
+    expect(data.warnings).toEqual([
+      "Bravo's max bid is $0. It has no money left, so $5 would put it $5 over its budget.",
+    ]);
   });
 
   it("uses the team's own budget", async () => {

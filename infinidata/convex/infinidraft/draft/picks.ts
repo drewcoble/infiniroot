@@ -362,9 +362,12 @@ export const resolvePick = mutation({
     if (!args.overrideWarnings) {
       const warnings = await auctionWinWarnings(ctx, season, draft, team, args.price);
       if (warnings.length > 0) {
+        // The app shows `warnings` and asks. `message` is what a page
+        // still running the app from before this check shows, as an error
+        // it can't get past without the new app.
         throw new ConvexError({
           code: "auctionWinWarning",
-          message: warnings.join(" "),
+          message: `${warnings.join(" ")} Reload the page to record it anyway.`,
           warnings,
         });
       }

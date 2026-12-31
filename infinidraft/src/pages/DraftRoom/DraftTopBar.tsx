@@ -552,6 +552,7 @@ export function DraftTopBar({ seasonId, selfTeamId }: DraftTopBarProps) {
         }
         onAssignWinner={assignWinner}
         onUndo={() => runAction(() => undoNomination({ seasonId }))}
+        actionError={actionError}
         search={search}
         onSearchChange={setSearch}
         searchResults={searchResults}
