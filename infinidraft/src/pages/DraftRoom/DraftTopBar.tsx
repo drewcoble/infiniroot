@@ -374,7 +374,9 @@ export function DraftTopBar({ seasonId, selfTeamId }: DraftTopBarProps) {
   // mobile bar drops the separate "I won" button in favor of always
   // picking a team (self listed first) from one list, so this just
   // branches on whether that pick was the self team.
-  const assignWinner = (teamId: Id<"seasonTeams">) => {
+  // price: what's in the price box when the button was pressed, saved or
+  // not (story 562) - activeNomination.currentBid can still be the old bid.
+  const assignWinner = (teamId: Id<"seasonTeams">, price: number) => {
     if (!activeNomination) return;
     runAction(() => {
       if (teamId === selfTeamId) {
@@ -389,7 +391,7 @@ export function DraftTopBar({ seasonId, selfTeamId }: DraftTopBarProps) {
           seasonId,
           fpid: activeNomination.fpid,
           teamId,
-          price: activeNomination.currentBid,
+          price,
           ...(planSlotKey ? { planSlotKey } : {}),
         });
       }
@@ -397,7 +399,7 @@ export function DraftTopBar({ seasonId, selfTeamId }: DraftTopBarProps) {
         seasonId,
         fpid: activeNomination.fpid,
         teamId,
-        price: activeNomination.currentBid,
+        price,
       });
     });
   };
@@ -445,15 +447,15 @@ export function DraftTopBar({ seasonId, selfTeamId }: DraftTopBarProps) {
             onSetBid={(amount) =>
               runAction(() => setNominationBid({ seasonId, amount }))
             }
-            onLogWin={() => assignWinner(selfTeamId)}
-            onLogWinner={() =>
+            onLogWin={(price) => assignWinner(selfTeamId, price)}
+            onLogWinner={(price) =>
               runAction(async () => {
                 if (!activeNomination || !winnerTeamId) return;
                 await resolvePick({
                   seasonId,
                   fpid: activeNomination.fpid,
                   teamId: winnerTeamId as Id<"seasonTeams">,
-                  price: activeNomination.currentBid,
+                  price,
                 });
                 setWinnerTeamId(null);
               })
