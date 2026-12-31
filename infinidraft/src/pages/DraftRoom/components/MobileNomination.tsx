@@ -303,6 +303,7 @@ export function MobileNomination({
 
             {effectiveMode === "assign" && activeNomination && (
               <AssignDrawerBody
+                key={activeNomination._id}
                 activeNomination={activeNomination}
                 nominatedPlayer={nominatedPlayer}
                 nominatedValue={nominatedValue}
@@ -402,14 +403,18 @@ function AssignDrawerBody({
     useState<Id<"seasonTeams">>(selfTeamId);
   // The price box's draft, and the price Assign records: what's in the
   // box, even before it's saved (story 562).
-  const { bidDraft, setBidDraft, price, inputProps } = useBidDraft(activeNomination, onSetBid);
+  const { bidDraft, setBidDraft, price, bump, inputProps } = useBidDraft(
+    activeNomination,
+    onSetBid,
+    onBumpBid,
+  );
 
   useEffect(() => {
     setWinnerTeamId(selfTeamId);
   }, [activeNomination._id, selfTeamId]);
 
-  const decrementBidHold = useHoldRepeat(() => onBumpBid(-1));
-  const incrementBidHold = useHoldRepeat(() => onBumpBid(1));
+  const decrementBidHold = useHoldRepeat(() => bump(-1));
+  const incrementBidHold = useHoldRepeat(() => bump(1));
 
   const ConsistencyRowIcon = consistency ? CONSISTENCY_ICON[consistency] : undefined;
   const marketValue = nominatedStandardValue?.auctionValue;
@@ -514,7 +519,7 @@ function AssignDrawerBody({
             className={glass.actionButton}
             style={{ flex: "0 0 48px", height: 44, fontSize: 20 }}
             aria-label="Lower price"
-            onClick={() => onBumpBid(-1)}
+            onClick={() => bump(-1)}
             {...decrementBidHold}
           >
             −
@@ -548,7 +553,7 @@ function AssignDrawerBody({
             className={glass.actionButton}
             style={{ flex: "0 0 48px", height: 44, fontSize: 20 }}
             aria-label="Raise price"
-            onClick={() => onBumpBid(1)}
+            onClick={() => bump(1)}
             {...incrementBidHold}
           >
             +

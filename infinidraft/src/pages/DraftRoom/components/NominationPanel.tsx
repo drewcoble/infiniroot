@@ -165,6 +165,7 @@ export function NominationPanel({
 
         {activeNomination ? (
           <ActiveNominationBody
+            key={activeNomination._id}
             activeNomination={activeNomination}
             nominatedPlayer={nominatedPlayer}
             nominatedValue={nominatedValue}
@@ -233,10 +234,14 @@ function ActiveNominationBody({
 }: ActiveNominationBodyProps) {
   // The price box's draft, and the price "I won" and "Log winner" record:
   // what's in the box, even before it's saved (story 562).
-  const { bidDraft, setBidDraft, price, inputProps } = useBidDraft(activeNomination, onSetBid);
+  const { bidDraft, setBidDraft, price, bump, inputProps } = useBidDraft(
+    activeNomination,
+    onSetBid,
+    onBumpBid,
+  );
 
-  const decrementBidHold = useHoldRepeat(() => onBumpBid(-1));
-  const incrementBidHold = useHoldRepeat(() => onBumpBid(1));
+  const decrementBidHold = useHoldRepeat(() => bump(-1));
+  const incrementBidHold = useHoldRepeat(() => bump(1));
 
   // The two market-value figures read as a short dotted sentence rather
   // than competing separately-labeled tags - only ever 0-2 short fragments,
@@ -294,7 +299,7 @@ function ActiveNominationBody({
             className={glass.actionButton}
             style={{ flex: "0 0 28px", height: 30, padding: 0 }}
             aria-label="Lower price"
-            onClick={() => onBumpBid(-1)}
+            onClick={() => bump(-1)}
             {...decrementBidHold}
           >
             −
@@ -327,7 +332,7 @@ function ActiveNominationBody({
             className={glass.actionButton}
             style={{ flex: "0 0 28px", height: 30, padding: 0 }}
             aria-label="Raise price"
-            onClick={() => onBumpBid(1)}
+            onClick={() => bump(1)}
             {...incrementBidHold}
           >
             +

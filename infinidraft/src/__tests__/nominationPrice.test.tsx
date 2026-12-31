@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MantineProvider } from "@mantine/core";
 import type { Doc, Id } from "@infinidata/dataModel";
 import { NominationPanel } from "../pages/DraftRoom/components/NominationPanel";
@@ -111,9 +111,13 @@ function renderPhone(props: Partial<Parameters<typeof MobileNomination>[0]> = {}
 
 // Types into the price box. With leave, the box then loses focus, as it
 // does in a browser when a button is pressed.
-function typePrice(label: string, value: string, leave: boolean) {
+async function typePrice(label: string, value: string, leave: boolean) {
   const input = screen.getByLabelText(label);
-  fireEvent.focus(input);
+  // NumberInput reports focus a tick later (react-number-format).
+  await act(async () => {
+    input.focus();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
   fireEvent.change(input, { target: { value } });
   if (leave) fireEvent.blur(input);
 }
@@ -121,43 +125,44 @@ function typePrice(label: string, value: string, leave: boolean) {
 afterEach(cleanup);
 
 describe("typedPrice", () => {
-  it("takes a whole dollar amount of $1 or more, nothing else", () => {
+  it("takes a whole dollar amount of $1 or more, nothing else", async () => {
     expect(typedPrice(80)).toBe(80);
     expect(typedPrice("80")).toBe(80);
     expect(typedPrice("")).toBeNull();
     expect(typedPrice(0)).toBeNull();
     expect(typedPrice("abc")).toBeNull();
     expect(typedPrice(12.5)).toBeNull();
+    expect(typedPrice(1e17)).toBeNull();
   });
 });
 
 describe("desktop panel", () => {
   for (const leave of [true, false]) {
-    it(`records the typed price for "I won" pressed right away${leave ? "" : " (box still focused)"}`, () => {
+    it(`records the typed price for "I won" pressed right away${leave ? "" : " (box still focused)"}`, async () => {
       const { onLogWin } = renderPanel();
-      typePrice("Price", "40", leave);
+      await typePrice("Price", "40", leave);
       const button = screen.getByRole("button", { name: "I won @ $40" });
       fireEvent.click(button);
       expect(onLogWin).toHaveBeenCalledWith(40);
     });
   }
 
-  it('records the typed price for "Log winner"', () => {
+  it('records the typed price for "Log winner"', async () => {
     const { onLogWinner } = renderPanel({ winnerTeamId: rival._id });
-    typePrice("Price", "55", true);
+    await typePrice("Price", "55", true);
     fireEvent.click(screen.getByRole("button", { name: "Log winner" }));
     expect(onLogWinner).toHaveBeenCalledWith(55);
   });
 
-  it("saves the typed price when the box loses focus, before the pick", () => {
+  it("saves the typed price when the box loses focus, before the pick", async () => {
     const { onSetBid } = renderPanel();
-    typePrice("Price", "40", true);
+    await typePrice("Price", "40", true);
     expect(onSetBid).toHaveBeenCalledWith(40);
   });
 
-  it("can't record an empty price", () => {
+  it("can't record an empty price", async () => {
     const { onLogWin, onLogWinner } = renderPanel({ winnerTeamId: rival._id });
-    typePrice("Price", "", false);
+    await typePrice("Price", "", false);
     const button = screen.getByRole("button", { name: "Enter a price" });
     expect(button).toHaveProperty("disabled", true);
     expect(screen.getByRole("button", { name: "Log winner" })).toHaveProperty("disabled", true);
@@ -166,9 +171,9 @@ describe("desktop panel", () => {
     expect(onLogWinner).not.toHaveBeenCalled();
   });
 
-  it("starts a new player from their own bid, not the last typed price", () => {
+  it("starts a new player from their own bid, not the last typed price", async () => {
     const { view } = renderPanel();
-    typePrice("Price", "40", false);
+    await typePrice("Price", "40", false);
     view.rerender(
       <MantineProvider>
         <NominationPanel
@@ -187,36 +192,60 @@ describe("desktop panel", () => {
       </MantineProvider>,
     );
     expect(screen.getByRole("button", { name: "I won @ $3" })).toBeTruthy();
+    expect((screen.getByLabelText("Price") as HTMLInputElement).value).toBe("$3");
   });
+  // As on an iPhone, where tapping + usually leaves the price box focused.
+  // (Shown on the desktop panel: the same price box code, and jsdom can't
+  // focus inside the phone's drawer.)
+  it("works +/- from the typed price when the box keeps focus", async () => {
+    const calls: string[] = [];
+    const { onLogWin } = renderPanel({
+      onSetBid: (amount) => calls.push(`set ${amount}`),
+      onBumpBid: (delta) => calls.push(`bump ${delta}`),
+    });
+    await typePrice("Price", "50", false);
+    fireEvent.click(screen.getByRole("button", { name: "Raise price" }));
+    expect(calls).toEqual(["set 51"]);
+    fireEvent.click(screen.getByRole("button", { name: "I won @ $51" }));
+    expect(onLogWin).toHaveBeenCalledWith(51);
+  });
+
 });
 
 describe("phone drawer", () => {
   for (const leave of [true, false]) {
-    it(`records the typed price for Assign pressed right away${leave ? "" : " (box still focused)"}`, () => {
+    it(`records the typed price for Assign pressed right away${leave ? "" : " (box still focused)"}`, async () => {
       const { onAssignWinner } = renderPhone();
-      typePrice("Final price", "80", leave);
+      await typePrice("Final price", "80", leave);
       fireEvent.click(screen.getByRole("button", { name: "Assign for $80" }));
       expect(onAssignWinner).toHaveBeenCalledWith(self._id, 80);
     });
   }
 
-  it("can't assign an empty price", () => {
+  it("can't assign an empty price", async () => {
     const { onAssignWinner } = renderPhone();
-    typePrice("Final price", "", false);
+    await typePrice("Final price", "", false);
     const button = screen.getByRole("button", { name: "Enter a price" });
     expect(button).toHaveProperty("disabled", true);
     fireEvent.click(button);
     expect(onAssignWinner).not.toHaveBeenCalled();
   });
 
-  it("saves the typed price before a +/- press changes it", () => {
+  it("saves the typed price before a +/- press changes it", async () => {
     const calls: string[] = [];
     renderPhone({
       onSetBid: (amount) => calls.push(`set ${amount}`),
       onBumpBid: (delta) => calls.push(`bump ${delta}`),
     });
-    typePrice("Final price", "50", true);
+    await typePrice("Final price", "50", true);
     fireEvent.click(screen.getAllByRole("button", { name: "Raise price" })[0]!);
     expect(calls).toEqual(["set 50", "bump 1"]);
+  });
+
+  it("bumps the saved bid when nothing is being typed", async () => {
+    const calls: string[] = [];
+    renderPhone({ onBumpBid: (delta) => calls.push(`bump ${delta}`) });
+    fireEvent.click(screen.getAllByRole("button", { name: "Lower price" })[0]!);
+    expect(calls).toEqual(["bump -1"]);
   });
 });
