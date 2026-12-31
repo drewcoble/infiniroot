@@ -190,7 +190,7 @@ export function MyTeamTab({ seasonId, selfTeamId }: MyTeamTabProps) {
                     infinileague's taller roster cards (they carry a meter). */}
                 <div
                   className={`${glass.card} ${glass.wide} ${glass.wideEmpty}`}
-                  style={{ minHeight: 62 }}
+                  style={{ minHeight: "calc(58px + 2 * var(--slot-gap))" }}
                   aria-hidden
                 >
                   {isAuction && planned > 0 && (

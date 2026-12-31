@@ -44,6 +44,18 @@
   --glass-solid: rgb(30 40 35);
   /* Small tooltip / info popover panes. */
   --glass-popover-rgb: 20 24 28;
+  /* The gap between a raised glass piece and the recess it sits in: a card
+     in its roster slot, the selected option in a segmented control. */
+  --slot-gap: 3px;
+  /* Anything cut into the page - roster slots, segmented control tracks,
+     search fields: one flat floor, darker than the page, about
+     1mm down (6px on a phone). Light comes from above, so the top wall
+     casts the longest shadow and the lower lip catches the light. */
+  --recess-floor: rgb(0 0 0 / 0.22);
+  --recess-shadow:
+    inset 0 1px 2px rgb(0 0 0 / 0.6), inset 0 6px 6px -2px rgb(0 0 0 / 0.5),
+    inset 3px 0 5px -2px rgb(0 0 0 / 0.45), inset -3px 0 5px -2px rgb(0 0 0 / 0.45),
+    0 1px 0 rgb(255 255 255 / 0.13);
   /* Lights in a roster slot's floor (.slotLive / .slotAlert): the light's
      color, the lit floor's color, and how strongly it comes through the
      card. */
@@ -72,6 +84,11 @@
   --glass-surface: #f4f5f7;
   --glass-solid: #f1f3f5;
   --glass-popover-rgb: 248 249 250;
+  --recess-floor: rgb(0 0 0 / 0.07);
+  --recess-shadow:
+    inset 0 1px 2px rgb(0 0 0 / 0.2), inset 0 6px 7px -3px rgb(0 0 0 / 0.24),
+    inset 3px 0 6px -3px rgb(0 0 0 / 0.2), inset -3px 0 6px -3px rgb(0 0 0 / 0.2),
+    0 1px 0 rgb(255 255 255 / 0.9);
   --led-live-rgb: 22 190 90;
   --led-live-floor: #b2cabb;
   --led-alert-rgb: 226 48 48;

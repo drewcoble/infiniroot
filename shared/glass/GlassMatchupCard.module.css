@@ -56,7 +56,7 @@
 
 /* --- Roster slots (GlassSlot) ------------------------------------------- */
 
-/* The indent a rostered card sits in: 2px bigger than the card all round,
+/* The indent a rostered card sits in: --slot-gap bigger than the card all round,
    card flush with the page, so all that shows is a thin dark seam. The
    negative margin keeps the card the size it would be without a slot. A
    wrapper rather than a pseudo-element, since .card clips its overflow and
@@ -66,13 +66,11 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   min-width: 0;
-  margin: -2px;
-  padding: 2px;
-  border-radius: 18px;
-  background: rgb(0 0 0 / calc(0.6 * var(--glass-sink-k)));
-  box-shadow:
-    inset 0 1px 2px rgb(0 0 0 / calc(0.7 * var(--glass-shadow-k))),
-    0 1px 0 rgb(255 255 255 / calc(0.13 * var(--glass-hi-k)));
+  margin: calc(-1 * var(--slot-gap));
+  padding: var(--slot-gap);
+  border-radius: calc(16px + var(--slot-gap));
+  background: var(--recess-floor);
+  box-shadow: var(--recess-shadow);
 }
 
 /* Opaque, so the slot's dark floor doesn't show through the glass. */
@@ -162,41 +160,20 @@
   opacity: 0.45;
 }
 
-/* Empty slots: the same indent with no card in it, about 1mm deep (6px on
-   a phone). Light comes from above, so the top wall casts a long shadow on
-   the floor, the side walls about half that, and the bottom wall catches
-   the light. No sheen, since there's no glass. */
+/* Empty slots: the same indent with no card in it. No sheen, since there's
+   no glass. */
 .empty,
 .wideEmpty {
-  margin: -2px;
+  margin: calc(-1 * var(--slot-gap));
   border: 0;
-  border-radius: 18px;
-  /* A shadow barely shows on a near-black floor, so in dark mode the floor
-     itself catches light toward the bottom. */
-  background: linear-gradient(rgb(255 255 255 / 0), rgb(255 255 255 / 0.035));
-  box-shadow:
-    inset 0 1px 2px rgb(0 0 0 / 0.6),
-    inset 0 6px 6px -2px rgb(0 0 0 / 0.72),
-    inset 3px 0 5px -2px rgb(0 0 0 / 0.5),
-    inset -3px 0 5px -2px rgb(0 0 0 / 0.5),
-    inset 0 -2px 1px -1px rgb(255 255 255 / 0.07),
-    0 1px 0 rgb(255 255 255 / 0.2);
+  border-radius: calc(16px + var(--slot-gap));
+  background: var(--recess-floor);
+  box-shadow: var(--recess-shadow);
   color: rgb(var(--glass-fg-rgb) / 0.55);
 }
 
-:root[data-mantine-color-scheme="light"] :is(.empty, .wideEmpty) {
-  background: linear-gradient(rgb(0 0 0 / calc(0.38 * var(--glass-sink-k))), rgb(0 0 0 / calc(0.1 * var(--glass-sink-k))));
-  box-shadow:
-    inset 0 1px 2px rgb(0 0 0 / calc(0.5 * var(--glass-shadow-k))),
-    inset 0 6px 7px -3px rgb(0 0 0 / calc(0.7 * var(--glass-shadow-k))),
-    inset 3px 0 6px -3px rgb(0 0 0 / calc(0.5 * var(--glass-shadow-k))),
-    inset -3px 0 6px -3px rgb(0 0 0 / calc(0.5 * var(--glass-shadow-k))),
-    inset 0 -2px 1px -1px rgb(255 255 255 / calc(0.1 * var(--glass-hi-k))),
-    0 1px 0 rgb(255 255 255 / calc(0.17 * var(--glass-hi-k)));
-}
-
 .empty {
-  min-height: 96px;
+  min-height: calc(92px + 2 * var(--slot-gap));
 }
 
 .empty::before,
@@ -1354,7 +1331,7 @@
 /* Same height as a filled roster card and its slot. The recessed look is
    shared with .empty above. */
 .wideEmpty {
-  min-height: 84px;
+  min-height: calc(80px + 2 * var(--slot-gap));
   align-content: center;
 }
 
@@ -1692,22 +1669,20 @@
 .segmented {
   display: flex;
   gap: 4px;
-  padding: 4px;
+  padding: var(--slot-gap);
   border-radius: 16px;
-  background: rgb(0 0 0 / calc(0.22 * var(--glass-sink-k)));
-  border: 1px solid rgb(0 0 0 / calc(0.3 * var(--glass-sink-k)));
-  box-shadow:
-    inset 0 2px 6px rgb(0 0 0 / calc(0.45 * var(--glass-shadow-k))),
-    0 1px 0 rgb(255 255 255 / calc(0.07 * var(--glass-hi-k)));
+  background: var(--recess-floor);
+  box-shadow: var(--recess-shadow);
 }
 
 .segment {
   flex: 1;
   min-width: 0;
-  height: 32px;
+  /* 42px track, with the slot's gap around the raised segment. */
+  height: calc(42px - 2 * var(--slot-gap));
   padding: 0 12px;
   border: 1px solid transparent;
-  border-radius: 12px;
+  border-radius: calc(16px - var(--slot-gap));
   background: transparent;
   color: rgb(var(--glass-fg-rgb) / 0.62);
   font: inherit;
@@ -1919,7 +1894,7 @@
 
 /* Compact variant of the glass segmented control (Players' sort). */
 .segmentedCompact .segment {
-  height: 28px;
+  height: calc(38px - 2 * var(--slot-gap));
   font-size: 13px;
 }
 
@@ -2540,11 +2515,9 @@
   height: 42px;
   padding: 0 12px;
   border-radius: 16px;
-  background: rgb(0 0 0 / calc(0.22 * var(--glass-sink-k)));
-  border: 1px solid rgb(0 0 0 / calc(0.3 * var(--glass-sink-k)));
-  box-shadow:
-    inset 0 2px 6px rgb(0 0 0 / calc(0.45 * var(--glass-shadow-k))),
-    0 1px 0 rgb(255 255 255 / calc(0.07 * var(--glass-hi-k)));
+  background: var(--recess-floor);
+  border: 1px solid transparent;
+  box-shadow: var(--recess-shadow);
   color: rgb(var(--glass-fg-rgb) / 0.55);
 }
 
