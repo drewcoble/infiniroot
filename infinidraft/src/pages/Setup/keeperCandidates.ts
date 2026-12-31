@@ -11,6 +11,11 @@ export interface RankableCandidate {
   // Dollars saved (see PickKeepersStep's CandidateRow.surplus); null
   // without a value to judge by.
   surplus: number | null;
+  // A real saving: dollars under value (auction), or a round actually
+  // saved with real dollars behind it (snake/linear: roundKeeperValue's
+  // savingsRounds). A player kept at their own fair round can still sit
+  // above their round's average, but saves nothing, so isn't one.
+  saves: boolean;
   // This season's value, to order players with no saving.
   value: number | null;
 }
@@ -23,10 +28,10 @@ function descending(a: number | null, b: number | null): number {
   return b - a;
 }
 
-// A real bargain worth recommending: dollars saved, and not a kicker or
+// A real bargain worth recommending: a real saving, and not a kicker or
 // defense (a last-round kicker is never the keeper to make).
 export function isRecommended(row: RankableCandidate): boolean {
-  return row.surplus !== null && row.surplus > 0 && !isKdst(row.position);
+  return row.saves && row.surplus !== null && row.surplus > 0 && !isKdst(row.position);
 }
 
 // Kept players first, in the order they were added (so a row doesn't jump

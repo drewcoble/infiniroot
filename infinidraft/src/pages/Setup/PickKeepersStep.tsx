@@ -56,6 +56,8 @@ interface CandidateRow {
   // over the cost (auction) or over what the keeper's round typically gets
   // (snake/linear, roundKeeperValue). Null without a value to judge by.
   surplus: number | null;
+  // Whether it's a real saving (see keeperCandidates.ts).
+  saves: boolean;
   // This season's value, to order the players with no saving.
   value: number | null;
   isKept: boolean;
@@ -217,6 +219,7 @@ export function PickKeepersStep({ league, header, onBack, onNext }: StepProps) {
             cost,
             gain,
             surplus: gain,
+            saves: gain !== null && gain > 0,
             value: value ?? null,
             isKept: kept,
           };
@@ -251,6 +254,7 @@ export function PickKeepersStep({ league, header, onBack, onNext }: StepProps) {
           cost,
           gain: judged?.savingsRounds ?? overpaid,
           surplus: judged?.surplus ?? null,
+          saves: judged?.savingsRounds != null,
           value: value ?? null,
           isKept: kept,
         };
@@ -263,10 +267,12 @@ export function PickKeepersStep({ league, header, onBack, onNext }: StepProps) {
   // Story 551: the top of the list is the team's keepers so far, then up
   // to TOP_COUNT real bargains. Everyone else - no saving, no value, or a
   // kicker or defense - waits behind "+N more".
-  const topRows = rows.filter((row) => row.isKept || isRecommended(row));
   const visibleRows = showAll
     ? rows
-    : topRows.slice(0, Math.max(TOP_COUNT, teamKeepers.length));
+    : [
+        ...rows.filter((row) => row.isKept),
+        ...rows.filter((row) => !row.isKept && isRecommended(row)).slice(0, TOP_COUNT),
+      ];
   const hiddenCount = rows.length - visibleRows.length;
 
   const teamsDone = league.teams.filter(

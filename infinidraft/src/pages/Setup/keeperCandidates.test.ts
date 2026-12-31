@@ -25,6 +25,7 @@ type Row = {
   surplus: number | null;
   value: number | null;
   gain: number | null;
+  saves: boolean;
 };
 
 // A snake candidate the way PickKeepersStep builds it.
@@ -38,6 +39,7 @@ function snakeRow(name: string, position: Position, value: number, costRound: nu
     surplus: judged.surplus,
     value,
     gain: judged.savingsRounds,
+    saves: judged.savingsRounds !== null,
   };
 }
 
@@ -78,6 +80,31 @@ describe("snake keeper suggestions (Moon River Rock)", () => {
   });
 });
 
+describe("what counts as a real bargain", () => {
+  it("doesn't recommend a player kept at their own fair round", () => {
+    // The best player in the pool, kept in round 1: above round 1's
+    // average, but no round saved.
+    const star = snakeRow("Round 1 star", "RB", 80, 1);
+    expect(star.surplus!).toBeGreaterThan(0);
+    expect(star.gain).toBeNull();
+    expect(isRecommended(star)).toBe(false);
+  });
+
+  it("never recommends a kicker or defense, even with a real saving", () => {
+    const kicker = snakeRow("Valuable kicker", "K", 13, 12);
+    const defense = snakeRow("Valuable defense", "DST", 13, 12);
+    expect(kicker.gain).not.toBeNull();
+    expect(isRecommended(kicker)).toBe(false);
+    expect(isRecommended(defense)).toBe(false);
+    const skattebo = snakeRow("Cam Skattebo", "RB", 13, 10);
+    expect(orderKeeperCandidates([kicker, skattebo, defense], "value").map((r) => r.name)).toEqual([
+      "Cam Skattebo",
+      "Valuable kicker",
+      "Valuable defense",
+    ]);
+  });
+});
+
 describe("a team of $1 players (Staffordability)", () => {
   it("recommends nobody and shows no savings", () => {
     const rows = ["Tre Tucker", "Shedeur Sanders", "Gardner Minshew", "Quentin Johnston"].map(
@@ -106,6 +133,7 @@ describe("auction keeper suggestions", () => {
     surplus: gain,
     value: gain === null ? null : 20 + gain,
     gain,
+    saves: gain !== null && gain > 0,
   });
 
   it("still orders by dollars saved", () => {
