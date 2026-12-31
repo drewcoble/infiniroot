@@ -216,6 +216,42 @@ export function expectedValueAtRound(
   return band.reduce((sum, v) => sum + v.dollarValue, 0) / band.length;
 }
 
+// How good a deal keeping a player at a round is, for a snake/linear league
+// (story 551; shared by the setup step's Pick keepers and Settings'
+// RecommendedKeepers). Judged in dollars: the player's own value against
+// what a typical pick in the keeper's round gets (expectedValueAtRound).
+// That's what ranks keepers, because a round saved early is worth more
+// than one saved late, and it stops every replacement-level player (all
+// worth the same $1, so all "fair" in the first round of that tie) from
+// reading as a big saving at a last-round cost.
+// - surplus: dollars over the round's typical pick; null when the round is
+//   past the end of the pool (nothing to compare against).
+// - fairRound: the round the player's value implies.
+// - savingsRounds: the "+N rd" to show - only when the surplus is real
+//   (positive, with a round actually saved), null otherwise.
+export interface RoundKeeperValue {
+  surplus: number | null;
+  fairRound: number;
+  savingsRounds: number | null;
+}
+
+export function roundKeeperValue(
+  playerValue: number,
+  costRound: number,
+  sortedDescending: readonly ValueRankEntry[],
+  teamCount: number,
+): RoundKeeperValue {
+  const expected = expectedValueAtRound(costRound, sortedDescending, teamCount);
+  const surplus = expected === null ? null : playerValue - expected;
+  const fairRound = valueImpliedRound(playerValue, sortedDescending, teamCount);
+  const saved = costRound - fairRound;
+  return {
+    surplus,
+    fairRound,
+    savingsRounds: surplus !== null && surplus > 0 && saved > 0 ? saved : null,
+  };
+}
+
 // Mirrors convex/draft/picks.ts's computeKeeperStreak exactly: only the
 // immediately-prior season counts (a gap resets to 1), regardless of how far
 // back getPlayerPriceHistory's entry for this fpid actually came from. Keep
