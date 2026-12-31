@@ -16,7 +16,11 @@ import { expandRosterSlots } from "../../lib/rosterSlots";
 import { getPreviousSeason } from "./history";
 import { invalidateDraftValues } from "../../draftValues";
 import { syncDraftStatus } from "./status";
-import { assertTeamCanAfford, assertTeamHasOpenSpot } from "./settingsChecks";
+import {
+  assertTeamCanAfford,
+  assertTeamHasOpenSpot,
+  auctionWinWarnings,
+} from "./settingsChecks";
 import {
   requireDraftOwnerAndStart,
   revertFirstPickStartIfEmpty,
@@ -317,6 +321,9 @@ export const resolvePick = mutation({
     teamId: v.id("seasonTeams"),
     price: v.number(),
     planSlotKey: v.optional(v.string()),
+    // Story 569: set once the host has seen the over-budget or full-roster
+    // warning and chosen to record the win anyway.
+    overrideWarnings: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const { season, draft } = await requireDraftStarted(ctx, args.seasonId);
@@ -344,6 +351,26 @@ export const resolvePick = mutation({
       .first();
     if (alreadyDrafted) {
       throw new Error("This player has already been drafted.");
+    }
+
+    const team = await ctx.db.get(args.teamId);
+    if (!team || team.seasonId !== args.seasonId) {
+      throw new Error("Team not found in this draft.");
+    }
+    // A win over the team's max bid or onto a full roster waits for the
+    // host to confirm it (story 569). The app reads the code and asks.
+    if (!args.overrideWarnings) {
+      const warnings = await auctionWinWarnings(ctx, season, draft, team, args.price);
+      if (warnings.length > 0) {
+        // The app shows `warnings` and asks. `message` is what a page
+        // still running the app from before this check shows, as an error
+        // it can't get past without the new app.
+        throw new ConvexError({
+          code: "auctionWinWarning",
+          message: `${warnings.join(" ")} Reload the page to record it anyway.`,
+          warnings,
+        });
+      }
     }
 
     const lastPick = await ctx.db

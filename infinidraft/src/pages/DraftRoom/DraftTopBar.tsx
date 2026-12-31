@@ -31,6 +31,7 @@ import {
 import { MobileNomination } from "./components/MobileNomination";
 import { MobileStatsRow } from "./components/MobileStatsRow";
 import { NominationPanel } from "./components/NominationPanel";
+import { useAuctionWinWarning } from "./components/AuctionWinWarning";
 import { StatGroups } from "@shared/glass/StatGroups";
 import { getErrorMessage } from "@shared/errors";
 
@@ -125,6 +126,8 @@ export function DraftTopBar({ seasonId, selfTeamId }: DraftTopBarProps) {
   const bumpNominationBid = useMutation(api.infinidraft.draft.picks.bumpNominationBid);
   const setNominationBid = useMutation(api.infinidraft.draft.picks.setNominationBid);
   const resolvePick = useMutation(api.infinidraft.draft.picks.resolvePick);
+  // Over the max bid or onto a full roster, a win asks first (story 569).
+  const winWarning = useAuctionWinWarning();
   const passNomination = useMutation(api.infinidraft.draft.picks.passNomination);
   const undoNomination = useMutation(api.infinidraft.draft.picks.undoNomination);
   const setCurrentNominator = useMutation(
@@ -378,30 +381,28 @@ export function DraftTopBar({ seasonId, selfTeamId }: DraftTopBarProps) {
   // not (story 562) - activeNomination.currentBid can still be the old bid.
   const assignWinner = (teamId: Id<"seasonTeams">, price: number) => {
     if (!activeNomination) return;
-    runAction(() => {
-      if (teamId === selfTeamId) {
-        const planSlotKey = assignSlotForPick(
-          activeNomination.position,
-          settings.rosterSlots,
-          selfFilledSlotKeys,
-          settings.flexPositions,
-          settings.superflexPositions,
-        );
-        return resolvePick({
+    const planSlotKey =
+      teamId === selfTeamId
+        ? assignSlotForPick(
+            activeNomination.position,
+            settings.rosterSlots,
+            selfFilledSlotKeys,
+            settings.flexPositions,
+            settings.superflexPositions,
+          )
+        : undefined;
+    runAction(() =>
+      winWarning.recordWin((overrideWarnings) =>
+        resolvePick({
           seasonId,
           fpid: activeNomination.fpid,
           teamId,
           price,
           ...(planSlotKey ? { planSlotKey } : {}),
-        });
-      }
-      return resolvePick({
-        seasonId,
-        fpid: activeNomination.fpid,
-        teamId,
-        price,
-      });
-    });
+          ...(overrideWarnings ? { overrideWarnings } : {}),
+        }),
+      ),
+    );
   };
 
   return (
@@ -451,13 +452,16 @@ export function DraftTopBar({ seasonId, selfTeamId }: DraftTopBarProps) {
             onLogWinner={(price) =>
               runAction(async () => {
                 if (!activeNomination || !winnerTeamId) return;
-                await resolvePick({
-                  seasonId,
-                  fpid: activeNomination.fpid,
-                  teamId: winnerTeamId as Id<"seasonTeams">,
-                  price,
-                });
-                setWinnerTeamId(null);
+                const recorded = await winWarning.recordWin((overrideWarnings) =>
+                  resolvePick({
+                    seasonId,
+                    fpid: activeNomination.fpid,
+                    teamId: winnerTeamId as Id<"seasonTeams">,
+                    price,
+                    ...(overrideWarnings ? { overrideWarnings } : {}),
+                  }),
+                );
+                if (recorded) setWinnerTeamId(null);
               })
             }
             onPass={() => runAction(() => passNomination({ seasonId }))}
@@ -548,6 +552,7 @@ export function DraftTopBar({ seasonId, selfTeamId }: DraftTopBarProps) {
         }
         onAssignWinner={assignWinner}
         onUndo={() => runAction(() => undoNomination({ seasonId }))}
+        actionError={actionError}
         search={search}
         onSearchChange={setSearch}
         searchResults={searchResults}
@@ -574,6 +579,8 @@ export function DraftTopBar({ seasonId, selfTeamId }: DraftTopBarProps) {
         openSlots={stats.openSlots}
         perOpenSlot={stats.perOpenSlot}
       />
+
+      {winWarning.modal}
 
       <PlayerDetailModal
         fpid={selectedFpid}

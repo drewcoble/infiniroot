@@ -124,6 +124,46 @@ export async function assertTeamHasOpenSpot(
   }
 }
 
+// Story 569: what's off about an auction win before it's recorded: a team
+// with no open spot, or a price above the team's max bid (its money left,
+// less $1 for each of its other open spots). The app shows these as a
+// warning the host can override (story 491's warn, not lock), so this
+// returns them instead of throwing. Same math as the app's max bid
+// (teamBudget.ts computeTeamBudgetStats).
+export async function auctionWinWarnings(
+  ctx: MutationCtx,
+  season: Doc<"seasons">,
+  draft: Doc<"drafts">,
+  team: Doc<"seasonTeams">,
+  price: number,
+): Promise<string[]> {
+  const totals = await loadTeamTotals(ctx, draft._id);
+  const filled = totals.countByTeam.get(team._id) ?? 0;
+  const spent = totals.spentByTeam.get(team._id) ?? 0;
+  const spots = expandRosterSlots(season.rosterSlots).length;
+  const open = spots - filled;
+  if (open <= 0) {
+    return [`${team.name}'s roster is full, with ${filled} of ${spots} spots filled.`];
+  }
+  const remaining = (team.salaryCapOverride ?? season.salaryCap) - spent;
+  const maxBid = remaining - (open - 1);
+  if (price <= maxBid) return [];
+  // The app shows a max bid below $0 as $0.
+  const shownMax = Math.max(maxBid, 0);
+  if (price > remaining) {
+    const over = price - remaining;
+    return [
+      remaining > 0
+        ? `${team.name}'s max bid is $${shownMax}. It has $${remaining} left, so $${price} would put it $${over} over its budget.`
+        : `${team.name}'s max bid is $${shownMax}. It has no money left, so $${price} would put it $${over} over its budget.`,
+    ];
+  }
+  const others = open - 1;
+  return [
+    `${team.name}'s max bid is $${shownMax}. At $${price}, it couldn't fill its other ${others} open ${others === 1 ? "spot" : "spots"} at $1 each.`,
+  ];
+}
+
 // Roster spots can't drop below the most players any team already has, or
 // (snake/linear) below a round that has a traded or forfeited pick or a
 // keeper.

@@ -102,6 +102,7 @@ function renderPhone(props: Partial<Parameters<typeof MobileNomination>[0]> = {}
         activeConsistency={undefined}
         onCycleTag={() => {}}
         onUndo={() => {}}
+        actionError={null}
         {...props}
       />
     </MantineProvider>,
@@ -247,5 +248,11 @@ describe("phone drawer", () => {
     renderPhone({ onBumpBid: (delta) => calls.push(`bump ${delta}`) });
     fireEvent.click(screen.getAllByRole("button", { name: "Lower price" })[0]!);
     expect(calls).toEqual(["bump -1"]);
+  });
+
+  // Story 569: a win that couldn't be recorded says why on the phone too.
+  it("shows the last action's error", () => {
+    renderPhone({ actionError: "Team 1's roster is full, with 4 of 4 spots filled." });
+    expect(screen.getByText("Team 1's roster is full, with 4 of 4 spots filled.")).toBeTruthy();
   });
 });
