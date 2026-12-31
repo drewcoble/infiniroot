@@ -46,7 +46,7 @@ export interface AutopickLeague {
 export interface AutopickInput {
   league: AutopickLeague;
   // Every player in the consensus ranking, best first, drafted ones
-  // included (they still count toward "the top 24 RBs").
+  // included (they still count toward "the top 32 RBs").
   ranked: ReadonlyArray<{ fpid: number; position: Position }>;
   drafted: ReadonlySet<number>;
   // Can't play (Out or IR): never auto-drafted, queue included, and not
@@ -85,7 +85,10 @@ const NFL_TEAMS = 32;
 // QB, RB and TE per team and two WRs. Story 528: counting the league's own
 // starting slots instead (teams x slots) made supply equal demand, so a
 // position always looked one away from running out - every team took a TE
-// in round 1, each reach setting off the next team's.
+// in round 1, each reach setting off the next team's. The check stays
+// quiet only while the pool beats demand by at least one player per team,
+// so for RB, WR and TE the pool is the larger of the NFL's starters and one
+// more than the league's slots per team (see starterDepth).
 const NFL_STARTERS: Partial<Record<Position, number>> = {
   QB: NFL_TEAMS,
   RB: NFL_TEAMS,
@@ -244,18 +247,28 @@ function needsStarter(
   );
 }
 
-// Starter-level players still on the board at a position, best first: the
-// position's real NFL starters (NFL_STARTERS), whatever the league's size.
+// How many players at a position count as starters. QB: the NFL's 32
+// (superflex leagues want the QB run to show). RB, WR and TE: the NFL's
+// starters, or one more than the league's slots per team when that's more
+// (an 18-team league with 2 RB slots starts 36 RBs - a pool of 32 would
+// look short all draft and set off the same chain of reaches).
+function starterDepth(position: Position, league: AutopickLeague): number {
+  const nfl = NFL_STARTERS[position] ?? NFL_TEAMS;
+  if (position === "QB") return nfl;
+  return Math.max(nfl, league.teamCount * (league.rosterSlots[position] + 1));
+}
+
+// Starter-level players still on the board at a position, best first.
 // QB: the depth-chart starters when depth charts are loaded (in an 18-team
 // superflex league the rankings run well past the 32 real starters).
-// Others, and QB without depth charts: the top NFL_STARTERS at the position
-// by rank. Players who can't play don't count; the host's avoid tags do,
+// Others, and QB without depth charts: the top starterDepth at the
+// position by rank. Players who can't play don't count; the host's avoid tags do,
 // since other teams can still take them.
 export function startersOnBoard(position: Position, input: AutopickInput): number[] {
-  const { ranked, drafted, unavailable } = input;
+  const { league, ranked, drafted, unavailable } = input;
   const open = (fpid: number) => !drafted.has(fpid) && !unavailable.has(fpid);
   const qbStarters = position === "QB" ? input.qbStarters : null;
-  const depth = NFL_STARTERS[position] ?? NFL_TEAMS;
+  const depth = starterDepth(position, league);
   const starters: number[] = [];
   let seen = 0;
   for (const player of ranked) {

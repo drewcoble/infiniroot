@@ -347,16 +347,20 @@ describe("starter shortage", () => {
     expect(startersLeft("QB", { ...i, qbStarters: null })).toBe(3);
   });
 
-  it("counts the NFL's starters whatever the league's size (story 528)", () => {
+  it("counts the NFL's starters, or more in a big league (story 528)", () => {
+    // 40 of each position ranked.
     const deep = withDepth([]);
-    // 40 of each position ranked: 32 RBs and TEs and all 40 WRs count,
-    // in a 2-team league and an 18-team one alike.
-    for (const teamCount of [2, 18]) {
-      const i = input({ league: { ...ONE_QB, teamCount }, ranked: deep });
-      expect(startersLeft("RB", i)).toBe(32);
-      expect(startersLeft("TE", i)).toBe(32);
-      expect(startersLeft("WR", i)).toBe(40);
-    }
+    const small = input({ league: { ...ONE_QB, teamCount: 2 }, ranked: deep });
+    // A small league still counts the NFL's 32 RBs and TEs (and up to 64
+    // WRs), not its own 4 RB and 2 TE slots.
+    expect(startersLeft("RB", small)).toBe(32);
+    expect(startersLeft("TE", small)).toBe(32);
+    expect(startersLeft("WR", small)).toBe(40);
+    const big = input({ league: { ...ONE_QB, teamCount: 18 }, ranked: deep });
+    // 18 teams: RB counts 18 x (2 + 1) = 54 (all 40 ranked), TE 18 x 2 = 36.
+    expect(startersLeft("RB", big)).toBe(40);
+    expect(startersLeft("TE", big)).toBe(36);
+    expect(startersLeft("QB", { ...big, qbStarters: null })).toBe(32);
   });
 
   it("goes to the position with fewer starters left first", () => {
@@ -449,7 +453,8 @@ describe("full autopick drafts (story 528)", () => {
   function adpRanking(superflex: boolean): Array<{ fpid: number; position: Position }> {
     const te = [
       17, 20, 38, 48, 58, 66, 78, 88, 98, 108, 118, 128, 138, 146, 154, 162, 170, 178, 186, 194,
-      202, 210, 218, 226, 234, 242, 250, 258, 266, 274, 282, 290,
+      202, 210, 218, 226, 234, 242, 250, 258, 266, 274, 282, 290, 298, 306, 314, 322, 330, 338,
+      346, 354, 362, 370,
     ];
     const qb = superflex
       ? Array.from({ length: 45 }, (_, i) => Math.round(1 + i * 2.9 + (i % 3)))
@@ -538,6 +543,30 @@ describe("full autopick drafts (story 528)", () => {
         const { positionsByTeam } = draft({ ...ONE_QB, teamCount }, mode);
         expect(positionsByTeam.map((team) => team[0])).not.toContain("TE");
         for (const team of positionsByTeam) expect(team).toContain("TE");
+      });
+    }
+  }
+
+  // Bigger leagues and deeper lineups: a 32-player pool would sit below
+  // what these leagues start, and the same chain of reaches would return
+  // for RBs (or TEs). No RB, WR or TE shortage picks at all.
+  const bigLeagues: Array<[string, AutopickLeague]> = [
+    ["14-team", { ...ONE_QB, teamCount: 14 }],
+    ["16-team", { ...ONE_QB, teamCount: 16 }],
+    ["18-team", { ...ONE_QB, teamCount: 18 }],
+    ["20-team", { ...ONE_QB, teamCount: 20 }],
+    ["12-team, 3 RB", { ...ONE_QB, rosterSlots: { ...ONE_QB.rosterSlots, RB: 3 } }],
+    ["18-team, 2 TE", { ...ONE_QB, teamCount: 18, rosterSlots: { ...ONE_QB.rosterSlots, TE: 2 } }],
+    ["18-team superflex", SUPERFLEX_18],
+  ];
+  for (const [name, league] of bigLeagues) {
+    for (const mode of ["snake", "linear"] as const) {
+      it(`makes no RB, WR or TE shortage reaches in a ${name} ${mode} draft`, () => {
+        const { reasons } = draft(league, mode);
+        const reaches = reasons.filter(
+          (r) => r.reason === "shortage" && r.position !== "QB",
+        );
+        expect(reaches).toEqual([]);
       });
     }
   }
