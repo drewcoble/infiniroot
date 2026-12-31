@@ -25,9 +25,10 @@ import { expandRosterSlots } from "../../lib/rosterSlots";
 import {
   computeKeeperCostRound,
   roundFormulaForFpid,
+  roundKeeperValue,
   suggestKeeperCost,
-  valueImpliedRound,
 } from "../../lib/keeperCost";
+import { isRecommended, orderKeeperCandidates } from "./keeperCandidates";
 import { sortValuesDescending } from "../../lib/valueRank";
 import type { Position } from "../../types";
 import { SetupFooter, StepError } from "./SetupChrome";
@@ -47,9 +48,16 @@ interface CandidateRow {
   cost: number;
   pickId: Id<"draftPicks"> | null;
   sequence: number | null;
-  // This season's value: dollars over cost (auction) or rounds gained
-  // (snake/linear); null without a value.
+  // What's shown as this season's value: dollars over cost (auction) or
+  // rounds saved (snake/linear). Story 551: in snake/linear, only a real
+  // saving or a real overpay shows; null otherwise.
   gain: number | null;
+  // What ranks the row (story 551): dollars saved, for both draft types -
+  // over the cost (auction) or over what the keeper's round typically gets
+  // (snake/linear, roundKeeperValue). Null without a value to judge by.
+  surplus: number | null;
+  // This season's value, to order the players with no saving.
+  value: number | null;
   isKept: boolean;
 }
 
@@ -187,7 +195,7 @@ export function PickKeepersStep({ league, header, onBack, onNext }: StepProps) {
   const rows: CandidateRow[] = useMemo(() => {
     const team = candidates?.teams.find((t) => t.teamId === teamId);
     if (!team) return [];
-    return team.candidates
+    const mapped = team.candidates
       .map((c) => {
         const player = playerByFpid.get(c.fpid);
         const position = (player?.position ?? c.position) as Position;
@@ -199,6 +207,7 @@ export function PickKeepersStep({ league, header, onBack, onNext }: StepProps) {
             ? (keptPick?.price ?? fallbackCost)
             : (suggestKeeperCost(rules, c.fpid, position, c.priorPrice, nextKeeperNumber) ??
               fallbackCost);
+          const gain = value !== undefined ? Math.round(value - cost) : null;
           return {
             pickId: keptPick?._id ?? null,
             sequence: keptPick?.sequence ?? null,
@@ -206,7 +215,9 @@ export function PickKeepersStep({ league, header, onBack, onNext }: StepProps) {
             name: player?.name ?? `Player ${c.fpid}`,
             position,
             cost,
-            gain: value !== undefined ? Math.round(value - cost) : null,
+            gain,
+            surplus: gain,
+            value: value ?? null,
             isKept: kept,
           };
         }
@@ -217,9 +228,19 @@ export function PickKeepersStep({ league, header, onBack, onNext }: StepProps) {
               (formula ? computeKeeperCostRound(formula, c.priorRound) : null) ?? fallbackCost,
               lastRound,
             );
-        const impliedRound =
+        const judged =
           value !== undefined
-            ? valueImpliedRound(value, sortedValues, league.season.teamCount)
+            ? roundKeeperValue(value, cost, sortedValues, league.season.teamCount)
+            : null;
+        // A real overpay (worth less than the round's typical pick, and a
+        // later round than it costs) shows as "−N rd"; anything else
+        // without a real saving shows nothing.
+        const overpaid =
+          judged !== null &&
+          judged.surplus !== null &&
+          judged.surplus < 0 &&
+          judged.fairRound > cost
+            ? cost - judged.fairRound
             : null;
         return {
           pickId: keptPick?._id ?? null,
@@ -228,22 +249,24 @@ export function PickKeepersStep({ league, header, onBack, onNext }: StepProps) {
           name: player?.name ?? `Player ${c.fpid}`,
           position,
           cost,
-          gain: impliedRound !== null ? cost - impliedRound : null,
+          gain: judged?.savingsRounds ?? overpaid,
+          surplus: judged?.surplus ?? null,
+          value: value ?? null,
           isKept: kept,
         };
-      })
-      .sort((a, b) => {
-        if (a.isKept !== b.isKept) return a.isKept ? -1 : 1;
-        // Kept players stay in the order they were added (their keeper
-        // number), so a row doesn't jump while its cost is edited.
-        if (a.isKept) return (a.sequence ?? 0) - (b.sequence ?? 0);
-        return (b.gain ?? -Infinity) - (a.gain ?? -Infinity);
       });
+    return orderKeeperCandidates(mapped, isAuction ? "surplus" : "value");
     // keptFpids/teamKeepers derive from keepersByTeam + teamId.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [candidates, teamId, playerByFpid, valueByFpid, sortedValues, keepersByTeam, isAuction, rules, nextKeeperNumber, league.season.teamCount, fallbackCost]);
 
-  const visibleRows = showAll ? rows : rows.slice(0, TOP_COUNT);
+  // Story 551: the top of the list is the team's keepers so far, then up
+  // to TOP_COUNT real bargains. Everyone else - no saving, no value, or a
+  // kicker or defense - waits behind "+N more".
+  const topRows = rows.filter((row) => row.isKept || isRecommended(row));
+  const visibleRows = showAll
+    ? rows
+    : topRows.slice(0, Math.max(TOP_COUNT, teamKeepers.length));
   const hiddenCount = rows.length - visibleRows.length;
 
   const teamsDone = league.teams.filter(
@@ -363,6 +386,11 @@ export function PickKeepersStep({ league, header, onBack, onNext }: StepProps) {
       {rows.length > 0 && (
         <div className={glass.card} style={{ padding: 12, gap: 8 }}>
           <span className={glass.sectionLabel}>Top recommendations</span>
+          {!showAll && visibleRows.length === 0 && (
+            <Text size="sm" c="dimmed">
+              No clear bargains on this roster this year.
+            </Text>
+          )}
           {visibleRows.map((row) => (
             <Group key={row.fpid} justify="space-between" wrap="nowrap" gap="sm" py={6}>
               <UnstyledButton

@@ -17,11 +17,10 @@ import { RookieBadge } from "@shared/RookieBadge";
 import { useRookieFpids } from "../../../hooks/useRookieFpids";
 import {
   computeKeeperCostRound,
-  expectedValueAtRound,
   prospectiveKeeperStreak,
   roundFormulaForFpid,
+  roundKeeperValue,
   suggestKeeperCost,
-  valueImpliedRound,
   type KeeperPriceHistoryEntry,
   type KeeperRules,
 } from "../../../lib/keeperCost";
@@ -218,22 +217,13 @@ export function RecommendedKeepers({
           // same comparison, not an independent number.
           const playerValue = draftValueByFpid.get(fpid)?.dollarValue;
           if (playerValue === undefined) return null;
-          const expectedValue = expectedValueAtRound(
-            keeperCostRound,
-            sortedValues,
-            teamCount,
-          );
-          if (expectedValue === null) return null;
-          const dollarSurplus = playerValue - expectedValue;
-          if (dollarSurplus <= 0) return null;
-
-          const impliedRound = valueImpliedRound(
-            playerValue,
-            sortedValues,
-            teamCount,
-          );
-          const savingsRounds = keeperCostRound - impliedRound;
-          if (savingsRounds <= 0) return null;
+          // Shared with the setup step's Pick keepers (story 551).
+          const {
+            surplus: dollarSurplus,
+            fairRound: impliedRound,
+            savingsRounds,
+          } = roundKeeperValue(playerValue, keeperCostRound, sortedValues, teamCount);
+          if (dollarSurplus === null || savingsRounds === null) return null;
 
           return {
             player,
