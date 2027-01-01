@@ -17,6 +17,7 @@ import { pillStyle } from "./glass/pills";
 import glass from "./glass/GlassMatchupCard.module.css";
 import { PlayerHeadshot } from "./league/components/cards/PlayerHeadshot";
 import { CARD_GAP } from "@shared/glass/GlassSlot";
+import { nflSeasonYear } from "@shared/nflSeason";
 
 const POSITIONS: readonly Position[] = ["QB", "RB", "WR", "TE", "DST", "K"];
 
@@ -92,7 +93,7 @@ export function InjuryReport({
         : { scoring, teScoring: "NONE", sixPointPassTds: false },
     [settings, scoring],
   );
-  const thisSeason = settings?.year ?? String(new Date().getFullYear());
+  const thisSeason = settings?.year ?? nflSeasonYear(Date.now());
 
   // A position only matters to the selected league if it fills a dedicated
   // roster slot or is FLEX/SUPERFLEX-eligible - same rule PlayersTable.tsx

@@ -35,6 +35,7 @@ import { useAuctionWinWarning } from "./components/AuctionWinWarning";
 import { useNominationError } from "./useNominationError";
 import { StatGroups } from "@shared/glass/StatGroups";
 import { getErrorMessage } from "@shared/errors";
+import { nflSeasonYear } from "@shared/nflSeason";
 
 interface DraftTopBarProps {
   seasonId: Id<"seasons">;
@@ -60,7 +61,7 @@ export function DraftTopBar({ seasonId, selfTeamId }: DraftTopBarProps) {
   const [actionError, setActionError] = useNominationError(activeNomination?._id);
 
   const settings = settingsList?.find((s) => s._id === seasonId);
-  const thisSeason = settings?.year ?? String(new Date().getFullYear());
+  const thisSeason = settings?.year ?? nflSeasonYear(Date.now());
 
   const nominationConfig = useQuery(
     api.infinidraft.draft.nominationOrder.getNominationConfig,

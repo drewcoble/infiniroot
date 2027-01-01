@@ -42,6 +42,7 @@ import { deleteTeamRosterData } from "./rosterSync";
 import { clearSeasonJobHealth } from "./infinileague/auction/jobHealth";
 import { seasonSettingsNeedChange } from "./lib/waiverSettingsCheck";
 import { deleteDraftClock } from "./infinidraft/draft/pickClock";
+import { nflSeasonYear } from "./lib/nflSeason";
 
 // Mirrors src/constants/general.ts's WEEK - the single season-long
 // draft-prep dataset every Draft Room query reads (not a real NFL week). See
@@ -485,7 +486,7 @@ export const createLeague = mutation({
       throw new Error("You must be signed in.");
     }
     const now = Date.now();
-    const thisSeason = String(new Date().getFullYear());
+    const thisSeason = nflSeasonYear(now);
     // InfiniDraft has no paid tier (sc-496): no yearly league cap and no
     // keepers gate. The entitlement helpers in lib/entitlements.ts stay
     // for InfiniLeague's future paid tools.

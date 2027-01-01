@@ -48,6 +48,7 @@ import {
 import { AiInsightsCard } from "./components/AiInsightsCard";
 import { GlassSkeletonList } from "../../components/cards/GlassSkeletonList";
 import { CARD_GAP } from "@shared/glass/GlassSlot";
+import { nflSeasonYear } from "@shared/nflSeason";
 
 // The keeper cost/year actually entered on the Keepers tab (KeepersTab.tsx's
 // addKeeper) for a player's current-season keeper pick - not a projected
@@ -117,7 +118,7 @@ export function PlayersTable({ week, selectedLeagueId }: PlayersTableProps) {
         : { scoring, teScoring: "NONE", sixPointPassTds: false },
     [selectedSettings, scoring],
   );
-  const thisSeason = selectedSettings?.year ?? String(new Date().getFullYear());
+  const thisSeason = selectedSettings?.year ?? nflSeasonYear(Date.now());
   const lastSeason = String(Number(thisSeason) - 1);
   const valueGaps = useQuery(api.valueGaps.getAllValueGaps, {
     week,

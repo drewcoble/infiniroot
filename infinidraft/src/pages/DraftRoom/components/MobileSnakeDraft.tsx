@@ -33,6 +33,7 @@ import {
 import { POSITIONS, type DraftTierRow, type Position } from "../../../types";
 import { BottomSheet, DraftFab, TeamChipRow } from "./mobileDraftSheet";
 import { CARD_GAP } from "@shared/glass/GlassSlot";
+import { nflSeasonYear } from "@shared/nflSeason";
 
 interface MobileSnakeDraftProps {
   seasonId: Id<"seasons">;
@@ -82,7 +83,7 @@ export function MobileSnakeDraft({ seasonId, teams, selfTeamId }: MobileSnakeDra
   const settingsList = useQuery(api.leagues.listSeasons, {});
   const settings = settingsList?.find((s) => s._id === seasonId);
   const isSuperflex = (settings?.rosterSlots.SUPERFLEX ?? 0) > 0;
-  const thisSeason = settings?.year ?? String(new Date().getFullYear());
+  const thisSeason = settings?.year ?? nflSeasonYear(Date.now());
   const picks = useQuery(api.infinidraft.draft.picks.listDraftPicks, { seasonId });
   // Same authoritative on-the-clock/pick-numbering source the TV board and
   // SnakeDraftTab both read, so this sheet can never disagree with either

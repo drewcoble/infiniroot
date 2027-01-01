@@ -23,6 +23,7 @@ import {
 import type { WaiverReadings } from "../../lib/waiverSettingsCheck";
 import type { Scoring, TeScoring } from "../../scoring";
 import type { LeagueType } from "../../leagueType";
+import { nflSeasonYear } from "../../lib/nflSeason";
 
 export const listMyYahooLeagues = action({
   args: {},
@@ -946,7 +947,7 @@ export async function fetchYahooLeagueSettings(
     season:
       typeof leagueFields.season === "string"
         ? leagueFields.season
-        : String(new Date().getFullYear()),
+        : nflSeasonYear(Date.now()),
     teamCount: Number(leagueFields.num_teams) || 0,
     renew:
       typeof leagueFields.renew === "string" && leagueFields.renew

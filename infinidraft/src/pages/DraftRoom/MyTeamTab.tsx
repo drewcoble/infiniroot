@@ -23,6 +23,7 @@ import { getErrorMessage } from "@shared/errors";
 import { CarriedRoster } from "../../components/CarriedRoster";
 import { useCarriedPlayers } from "../../hooks/useCarriedPlayers";
 import { CARD_GAP } from "@shared/glass/GlassSlot";
+import { nflSeasonYear } from "@shared/nflSeason";
 
 interface MyTeamTabProps {
   seasonId: Id<"seasons">;
@@ -136,7 +137,7 @@ export function MyTeamTab({ seasonId, selfTeamId }: MyTeamTabProps) {
     pickBySlotKey.has(slot.key),
   ).length;
 
-  const thisSeason = settings?.year ?? String(new Date().getFullYear());
+  const thisSeason = settings?.year ?? nflSeasonYear(Date.now());
 
   const trackConsecutiveYears = settings?.keeperRules?.maxConsecutiveYears !== undefined;
   const planFor = (slotKey: string) => plan?.amounts[slotKey] ?? 0;

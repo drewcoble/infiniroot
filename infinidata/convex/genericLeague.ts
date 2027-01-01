@@ -2,6 +2,7 @@ import { internalMutation, MutationCtx } from "./_generated/server";
 import { Id } from "./_generated/dataModel";
 import { POSITIONS } from "./positions";
 import type { RosterSlotCounts } from "./lib/rosterSlots";
+import { nflSeasonYear } from "./lib/nflSeason";
 
 type Position = (typeof POSITIONS)[number];
 
@@ -60,7 +61,7 @@ export const ensureGenericSeason = internalMutation({
     });
     const seasonId = await ctx.db.insert("seasons", {
       leagueId,
-      year: new Date().getFullYear().toString(),
+      year: nflSeasonYear(now),
       teamCount: GENERIC_LEAGUE_SETTINGS.teamCount,
       salaryCap: GENERIC_LEAGUE_SETTINGS.salaryCap,
       scoring: GENERIC_LEAGUE_SETTINGS.scoring,
