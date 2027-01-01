@@ -15,7 +15,7 @@
     var(--mantine-color-burlywood-text) 12%,
     var(--mantine-color-body)
   );
-  border-radius: 21px;
+  border-radius: 20px;
   outline: 1px solid color-mix(in srgb, var(--mantine-color-burlywood-text) 55%, transparent);
   outline-offset: var(--slot-gap);
 }

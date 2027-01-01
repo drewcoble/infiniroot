@@ -174,8 +174,7 @@
   --right-k: 0;
   --right-floor: var(--recess-floor);
   --right-shade: 1;
-  /* The card's 20px, its border, and the gap around it. */
-  border-radius: calc(21px + var(--slot-gap));
+  border-radius: calc(20px + var(--slot-gap));
   background:
     radial-gradient(
       ellipse 75% 130% at 0% 50%,
