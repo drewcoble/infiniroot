@@ -1,5 +1,5 @@
 import type { MutationCtx } from "../../_generated/server";
-import type { Id } from "../../_generated/dataModel";
+import type { Doc, Id } from "../../_generated/dataModel";
 import type { RosterSlotCounts, SlotDescriptor } from "../../lib/rosterSlots";
 import { expandRosterSlots } from "../../lib/rosterSlots";
 
@@ -167,11 +167,15 @@ export function computeAutoAdjustedOverrides({
   return changes;
 }
 
+export type PlanAdjustment = NonNullable<Doc<"draftPicks">["planAdjustment"]>;
+
 // DB-aware wrapper resolvePick calls right after inserting a pick with a
 // planSlotKey - loads whatever computeAutoAdjustedOverrides needs, then
 // writes the result back onto draftLiveBudgetOverrides (creating the row
 // if this is the first override of the draft). No-ops for anyone but the
-// self team, since budget plans only ever exist for it.
+// self team, since budget plans only ever exist for it. Returns what it
+// changed, slot by slot, so the pick can keep it for undoPlanAdjustment
+// (story 570), or null when nothing changed.
 export async function autoAdjustLiveBudgetForPick(
   ctx: MutationCtx,
   draftId: Id<"drafts">,
@@ -179,12 +183,12 @@ export async function autoAdjustLiveBudgetForPick(
   teamId: Id<"seasonTeams">,
   planSlotKey: string,
   price: number,
-): Promise<void> {
+): Promise<PlanAdjustment | null> {
   const team = await ctx.db.get(teamId);
-  if (!team?.isSelf) return;
+  if (!team?.isSelf) return null;
 
   const season = await ctx.db.get(seasonId);
-  if (!season) return;
+  if (!season) return null;
 
   const [plan, liveOverride, picks] = await Promise.all([
     ctx.db
@@ -227,9 +231,17 @@ export async function autoAdjustLiveBudgetForPick(
     currentAmounts,
     otherOpenSlotKeys,
   });
-  if (!changes) return;
+  if (!changes) return null;
 
-  const nextOverrides = { ...(liveOverride?.overrides ?? {}), ...changes };
+  const before = liveOverride?.overrides ?? {};
+  const adjustment: PlanAdjustment = Object.entries(changes).map(([slotKey, to]) => ({
+    slotKey,
+    from: currentAmounts[slotKey] ?? 0,
+    to,
+    hadOverride: before[slotKey] !== undefined,
+  }));
+
+  const nextOverrides = { ...before, ...changes };
   if (liveOverride) {
     await ctx.db.patch(liveOverride._id, {
       overrides: nextOverrides,
@@ -242,4 +254,98 @@ export async function autoAdjustLiveBudgetForPick(
       updatedAt: Date.now(),
     });
   }
+  return adjustment;
+}
+
+// Story 570: removing or undoing a pick takes back what its auto-adjust did
+// to the live plan. A slot still at the amount the pick wrote goes back to
+// what it was (or back to mirroring the pre-draft plan). A slot changed
+// since, by hand on the Budget tab or by a later pick's auto-adjust, keeps
+// that change: only this pick's own shift comes off it. A slot that a later
+// pick or keeper has since filled keeps its price, so its share of the
+// shift goes to the open slots instead, the way the plan's Auto Adjustments
+// setting spreads money ("Handle manually" spreads it evenly). The same
+// goes for any amount the $1 floor kept a slot from giving back. That way
+// the plan's total comes back to what it was. A plan reset since the pick
+// (no live row, or the slot no longer overridden) has nothing to take back.
+// Call after the pick is deleted.
+export async function undoPlanAdjustment(
+  ctx: MutationCtx,
+  pick: Doc<"draftPicks">,
+): Promise<void> {
+  if (!pick.planAdjustment || pick.planAdjustment.length === 0) return;
+  const live = await ctx.db
+    .query("draftLiveBudgetOverrides")
+    .withIndex("by_draft", (q) => q.eq("draftId", pick.draftId))
+    .first();
+  if (!live) return;
+  const filledByOthers = new Set(
+    (
+      await ctx.db
+        .query("draftPicks")
+        .withIndex("by_draft_sequence", (q) => q.eq("draftId", pick.draftId))
+        .collect()
+    )
+      .filter((other) => other.teamId === pick.teamId && other._id !== pick._id)
+      .map((other) => other.planSlotKey)
+      .filter((key): key is string => !!key),
+  );
+
+  const overrides = { ...live.overrides };
+  let changed = false;
+  // Money the plan still has to give back (positive) or take back
+  // (negative) somewhere else.
+  let owed = 0;
+  for (const { slotKey, from, to, hadOverride } of pick.planAdjustment) {
+    const current = overrides[slotKey];
+    if (current === undefined) continue;
+    const shift = to - from;
+    if (filledByOthers.has(slotKey)) {
+      owed -= shift;
+      continue;
+    }
+    changed = true;
+    if (current === to) {
+      if (hadOverride) overrides[slotKey] = from;
+      else delete overrides[slotKey];
+    } else {
+      // Same $1 floor as the auto-adjust itself, unless the slot started
+      // lower than that.
+      const wanted = current - shift;
+      const next = Math.max(Math.min(1, from), wanted);
+      overrides[slotKey] = next;
+      owed -= next - wanted;
+    }
+  }
+
+  if (owed !== 0) {
+    const draft = await ctx.db.get(pick.draftId);
+    const season = draft ? await ctx.db.get(draft.seasonId) : null;
+    const plan = await ctx.db
+      .query("draftBudgetPlans")
+      .withIndex("by_draft", (q) => q.eq("draftId", pick.draftId))
+      .first();
+    if (season) {
+      const behavior = live.overspendBehavior ?? plan?.overspendBehavior ?? "bench";
+      const openSlots = expandRosterSlots(season.rosterSlots).filter(
+        (slot) => !filledByOthers.has(slot.key),
+      );
+      const tiers =
+        behavior === "bench"
+          ? [
+              openSlots.filter((slot) => slot.label.startsWith("BN")),
+              openSlots.filter((slot) => !slot.label.startsWith("BN")),
+            ]
+          : [openSlots];
+      const amounts = { ...(plan?.amounts ?? {}), ...overrides };
+      const spread = redistributeAcrossTiers(tiers, owed, amounts);
+      if (Object.keys(spread).length > 0) {
+        Object.assign(overrides, spread);
+        changed = true;
+      }
+    }
+  }
+
+  if (!changed) return;
+  await ctx.db.patch(live._id, { overrides, updatedAt: Date.now() });
 }

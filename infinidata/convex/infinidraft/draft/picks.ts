@@ -26,7 +26,7 @@ import {
   revertFirstPickStartIfEmpty,
 } from "./lifecycle";
 import { assertPickOpen } from "./pickClock";
-import { autoAdjustLiveBudgetForPick } from "./budgetAutoAdjust";
+import { autoAdjustLiveBudgetForPick, undoPlanAdjustment } from "./budgetAutoAdjust";
 import { resolveDraftType } from "../../draftType";
 import {
   countForfeitedByRound,
@@ -87,10 +87,16 @@ export const listDraftPicksPublic = query({
   args: { seasonId: v.id("seasons") },
   handler: async (ctx, args) => {
     const draft = await requireRealDraft(ctx, args.seasonId);
-    return await ctx.db
+    const picks = await ctx.db
       .query("draftPicks")
       .withIndex("by_draft_sequence", (q) => q.eq("draftId", draft._id))
       .collect();
+    // planAdjustment holds the host's budget plan amounts (story 570),
+    // which the board doesn't use and leaguemates shouldn't see.
+    return picks.map((pick) => {
+      const { planAdjustment: _hostPlan, ...rest } = pick;
+      return rest;
+    });
   },
 });
 
@@ -400,7 +406,7 @@ export const resolvePick = mutation({
     // No-ops entirely for a manual/no-slot pick, or for anyone but the
     // self team.
     if (args.planSlotKey !== undefined) {
-      await autoAdjustLiveBudgetForPick(
+      const planAdjustment = await autoAdjustLiveBudgetForPick(
         ctx,
         draft._id,
         args.seasonId,
@@ -408,6 +414,8 @@ export const resolvePick = mutation({
         args.planSlotKey,
         args.price,
       );
+      // Kept on the pick so removing it can put the plan back (story 570).
+      if (planAdjustment) await ctx.db.patch(pickId, { planAdjustment });
     }
 
     return pickId;
@@ -1084,6 +1092,8 @@ export const removePick = mutation({
     // round the draft has passed, which would send the clock back to it.
     if (pick.isKeeper) await assertKeeperRoundNotPassed(ctx, draft, pick.round);
     await ctx.db.delete(args.pickId);
+    // Puts back what the pick's price did to the budget plan (story 570).
+    await undoPlanAdjustment(ctx, pick);
     // Taking back an autopick means the host wants to make that pick, so
     // the team comes off autopick instead of autopicking again (story 459).
     if (pick.isAutopick) {
@@ -1124,6 +1134,7 @@ export const undoLastPick = mutation({
       throw new Error("No picks to undo since the draft started.");
     }
     await ctx.db.delete(lastPick._id);
+    await undoPlanAdjustment(ctx, lastPick);
     // Same as removePick: undoing an autopick takes the team off autopick.
     if (lastPick.isAutopick) {
       await clearTeamAutopick(ctx, draft._id, lastPick.teamId);

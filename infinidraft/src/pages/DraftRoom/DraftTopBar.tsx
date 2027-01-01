@@ -32,6 +32,7 @@ import { MobileNomination } from "./components/MobileNomination";
 import { MobileStatsRow } from "./components/MobileStatsRow";
 import { NominationPanel } from "./components/NominationPanel";
 import { useAuctionWinWarning } from "./components/AuctionWinWarning";
+import { useNominationError } from "./useNominationError";
 import { StatGroups } from "@shared/glass/StatGroups";
 import { getErrorMessage } from "@shared/errors";
 
@@ -46,7 +47,6 @@ interface DraftTopBarProps {
 export function DraftTopBar({ seasonId, selfTeamId }: DraftTopBarProps) {
   const [search, setSearch] = useState("");
   const [winnerTeamId, setWinnerTeamId] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
   const [selectedFpid, setSelectedFpid] = useState<number | null>(null);
 
   const settingsList = useQuery(api.leagues.listSeasons, {});
@@ -55,6 +55,9 @@ export function DraftTopBar({ seasonId, selfTeamId }: DraftTopBarProps) {
   const activeNomination = useQuery(api.infinidraft.draft.picks.getActiveNomination, {
     seasonId,
   });
+  // The last failed action's message, shown only while the same player is
+  // on the block (story 573).
+  const [actionError, setActionError] = useNominationError(activeNomination?._id);
 
   const settings = settingsList?.find((s) => s._id === seasonId);
   const thisSeason = settings?.year ?? String(new Date().getFullYear());
@@ -286,6 +289,7 @@ export function DraftTopBar({ seasonId, selfTeamId }: DraftTopBarProps) {
     consistencyByFpid,
     cyclePlayerTag,
     seasonId,
+    setActionError,
   ]);
 
   const nominatedValue = activeNomination
@@ -334,11 +338,14 @@ export function DraftTopBar({ seasonId, selfTeamId }: DraftTopBarProps) {
   );
 
   const runAction = async (action: () => Promise<unknown>) => {
+    // The error belongs to the player on the block when the action started,
+    // even if it fails after the next one is up.
+    const nominationId = activeNomination?._id;
     setActionError(null);
     try {
       await action();
     } catch (err) {
-      setActionError(getErrorMessage(err, "That action failed."));
+      setActionError(getErrorMessage(err, "That action failed."), nominationId);
     }
   };
 

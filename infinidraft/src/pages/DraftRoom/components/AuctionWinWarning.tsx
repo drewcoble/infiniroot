@@ -40,27 +40,38 @@ export function useAuctionWinWarning() {
     setAsk(null);
   };
 
+  // One win at a time (story 573): a second press of Assign, "I won" or
+  // "Log winner" while the first is still saving, or while its warning is
+  // open, is ignored. Without this, the second call reached the server
+  // after the player had left the block and showed an error for a win that
+  // went through.
+  const busy = useRef(false);
+
   // Runs record(false). If the server warns, asks, and on "Record anyway"
   // runs record(true). Resolves to true once the win is recorded, false
-  // when the host goes back. Any other error is thrown to the caller.
+  // when the host goes back or the press was ignored. Any other error is
+  // thrown to the caller.
   const recordWin = useCallback(
     async (record: (overrideWarnings: boolean) => Promise<unknown>): Promise<boolean> => {
+      if (busy.current) return false;
+      busy.current = true;
       try {
-        await record(false);
-        return true;
-      } catch (err) {
-        const warnings = auctionWinWarningsFrom(err);
-        if (!warnings) throw err;
-        // A second press while the question is open answers the first
-        // with "Go back", so only one win can come out of it.
-        openResolve.current?.(false);
-        const recordAnyway = await new Promise<boolean>((resolve) => {
-          openResolve.current = resolve;
-          setAsk({ warnings, resolve });
-        });
-        if (!recordAnyway) return false;
-        await record(true);
-        return true;
+        try {
+          await record(false);
+          return true;
+        } catch (err) {
+          const warnings = auctionWinWarningsFrom(err);
+          if (!warnings) throw err;
+          const recordAnyway = await new Promise<boolean>((resolve) => {
+            openResolve.current = resolve;
+            setAsk({ warnings, resolve });
+          });
+          if (!recordAnyway) return false;
+          await record(true);
+          return true;
+        }
+      } finally {
+        busy.current = false;
       }
     },
     [],
