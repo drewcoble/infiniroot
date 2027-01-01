@@ -128,3 +128,10 @@ describe("1-QB leagues", () => {
     });
   }
 });
+
+describe("2-QB leagues", () => {
+  it("funds both starting QBs above the third-QB bench spot", () => {
+    const amounts = generatePresetAmounts("balanced", TWO_QB, 200);
+    expect(amounts.QB2!).toBeGreaterThan(amounts.BN1!);
+  });
+});

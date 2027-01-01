@@ -92,8 +92,9 @@ function baseWeightForSlot(
 ) {
   const prefix = labelPrefix(slot.label);
   if (prefix === "BN" && indexWithinGroup === 0 && startsTwoQbs) return QB_DEPTH_BENCH_WEIGHT;
+  // A 2-QB league has the second starting QB to feed too.
   const base =
-    prefix === "QB" && !hasSuperflex
+    prefix === "QB" && !hasSuperflex && !startsTwoQbs
       ? QB_BASE_WEIGHT_STANDARD
       : BASE_WEIGHT[prefix] ?? 1;
   // Earlier slots within the same group (RB1 before RB2, etc.) are worth

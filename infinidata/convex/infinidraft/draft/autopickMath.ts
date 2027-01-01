@@ -23,7 +23,8 @@ import {
 //    before the rankings say).
 // 3. Superflex and 2-QB leagues (story 561; Drew: most teams want at least
 //    three quality QBs, since they're so hard to replace): a team's
-//    superflex spot waits for its second QB while NFL starters are left,
+//    superflex spot waits for its second QB while NFL starters are left
+//    (after that, only for a backup within a round of the best player),
 //    and once its lineup is full it takes a third starting QB if one is
 //    ranked within a round of the best player left. No team takes a third
 //    starting QB while that would leave another team without its second.
@@ -339,7 +340,8 @@ interface QbDepth {
   have: number;
   // NFL starting QBs still on the board.
   starters: Set<number>;
-  // Other teams still short of a QB for each starting spot.
+  // QBs the other teams still need to fill their starting spots, added
+  // up (a team with none needs two in a superflex league).
   othersShort: number;
 }
 
@@ -350,15 +352,21 @@ function qbDepth(input: AutopickInput): QbDepth | null {
     spots,
     have: qbCount(input.teamPicks),
     starters: new Set(startersOnBoard("QB", input)),
-    othersShort: input.otherTeams.filter((picks) => qbCount(picks) < spots).length,
+    othersShort: input.otherTeams.reduce(
+      (sum, picks) => sum + Math.max(spots - qbCount(picks), 0),
+      0,
+    ),
   };
 }
 
-// A team whose QB spots are full takes another starting QB only when at
-// least one would still be left for every other team that's short.
-function spareQbStarter(depth: QbDepth, fpid: number): boolean {
-  if (depth.have < depth.spots || !depth.starters.has(fpid)) return true;
-  return depth.starters.size > depth.othersShort;
+// A team whose QB spots are full takes another QB only when enough
+// starters would still be left for every QB spot the other teams have open.
+// Once the starters run short (an 18-team league), it takes no backup QB
+// either while other teams still need one to start.
+function spareQb(depth: QbDepth, fpid: number): boolean {
+  if (depth.have < depth.spots) return true;
+  if (depth.starters.has(fpid)) return depth.starters.size > depth.othersShort;
+  return depth.othersShort === 0 || depth.starters.size > depth.othersShort;
 }
 
 export function chooseAutopick(input: AutopickInput): AutopickChoice | null {
@@ -369,12 +377,21 @@ export function chooseAutopick(input: AutopickInput): AutopickChoice | null {
     (p) => !drafted.has(p.fpid) && !unavailable.has(p.fpid) && !avoid.has(p.fpid),
   );
   // The superflex spot waits for the team's second QB, so a back or
-  // receiver ranked just above doesn't take it. Once NFL starters are gone
-  // (an 18-team league starts 36), a backup QB still fills it.
+  // receiver ranked just above doesn't take it, while NFL starters are
+  // left. Once they're gone (an 18-team league starts 36), it waits only
+  // for a backup ranked within a round of the best player left, the same
+  // reach as the third-QB rule.
+  const bestRanked = available.findIndex((p) => slotFor(p.position, roster, league));
   const holdSuperflex =
     depth !== null &&
+    league.superflexPositions.includes("QB") &&
     depth.have < depth.spots &&
-    available.some((p) => p.position === "QB");
+    (depth.starters.size > 0 ||
+      available.some(
+        (p, index) =>
+          p.position === "QB" &&
+          (bestRanked < 0 || index - bestRanked <= league.teamCount),
+      ));
   const fits = (position: Position) => fitsRanked(position, roster, league, holdSuperflex);
 
   // 1. The team's own queue: its choice, so only the roster has to allow
@@ -407,7 +424,7 @@ export function chooseAutopick(input: AutopickInput): AutopickChoice | null {
 
   // Roster sense, and no starting QB another team needs more.
   const allowed = (p: { fpid: number; position: Position }) =>
-    fits(p.position) && (p.position !== "QB" || depth === null || spareQbStarter(depth, p.fpid));
+    fits(p.position) && (p.position !== "QB" || depth === null || spareQb(depth, p.fpid));
   const bestIndex = available.findIndex(allowed);
 
   // 3. Superflex: once the lineup is full, a third starting QB (one more

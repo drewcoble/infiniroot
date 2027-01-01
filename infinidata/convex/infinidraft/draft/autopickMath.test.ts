@@ -526,6 +526,7 @@ describe("full autopick drafts (story 528)", () => {
     const rosters: AutopickRosterPick[][] = Array.from({ length: teams }, () => []);
     const positionsByTeam: Position[][] = Array.from({ length: teams }, () => []);
     const reasons: Array<{ position: Position; reason: string }> = [];
+    const fpids: number[] = [];
     // Third starting QBs taken while another team still lacked a second
     // (story 561).
     const thirdQbConflicts: number[] = [];
@@ -554,15 +555,19 @@ describe("full autopick drafts (story 528)", () => {
       const qbs = (picks: AutopickRosterPick[]) => picks.filter((p) => p.position === "QB").length;
       if (position === "QB" && qbStarters.has(choice.fpid) && qbs(rosters[team]!) >= 2) {
         const leftAfter = startersLeft("QB", turn) - 1;
-        const short = rosters.filter((r, t) => t !== team && qbs(r) < 2).length;
+        const short = rosters.reduce(
+          (sum, r, t) => (t === team ? sum : sum + Math.max(2 - qbs(r), 0)),
+          0,
+        );
         if (leftAfter < short) thirdQbConflicts.push(i + 1);
       }
       drafted.add(choice.fpid);
+      fpids.push(choice.fpid);
       rosters[team]!.push({ position });
       positionsByTeam[team]!.push(position);
       reasons.push({ position, reason: choice.reason });
     });
-    return { positionsByTeam, reasons, thirdQbConflicts };
+    return { positionsByTeam, reasons, thirdQbConflicts, fpids };
   }
 
   for (const teamCount of [8, 10, 12]) {
@@ -663,6 +668,63 @@ describe("full autopick drafts (story 528)", () => {
       expect(choice).toEqual({ fpid: 1, reason: "rank" });
     });
 
+    it("counts a team with no QB as needing two", () => {
+      // Three starters left: one other team has none, one has one.
+      const ranked = [
+        { fpid: 1, position: "QB" as const },
+        { fpid: 2, position: "RB" as const },
+        { fpid: 3, position: "QB" as const },
+        { fpid: 4, position: "QB" as const },
+        ...Array.from({ length: 60 }, (_, i) => ({ fpid: 10 + i, position: (i % 2 ? "WR" : "RB") as Position })),
+      ];
+      const choice = chooseAutopick(
+        input({
+          league: SUPERFLEX_12,
+          ranked,
+          qbStarters: new Set([1, 3, 4]),
+          teamPicks: picks("QB", "QB", "RB", "RB", "WR", "WR", "TE", "RB"),
+          otherTeams: [picks("RB", "WR"), picks("QB", "WR")],
+        }),
+      );
+      expect(choice).toEqual({ fpid: 2, reason: "rank" });
+    });
+
+    it("waits past the starters only for a backup QB within a round", () => {
+      // No starters left; the best backup QB is ranked 30 picks down.
+      const ranked = [
+        ...Array.from({ length: 29 }, (_, i) => ({ fpid: i + 1, position: (i % 2 ? "WR" : "RB") as Position })),
+        { fpid: 30, position: "QB" as const },
+      ];
+      const choice = chooseAutopick(
+        input({
+          league: SUPERFLEX_12,
+          ranked,
+          qbStarters: new Set([999]),
+          drafted: new Set([999]),
+          teamPicks: picks("QB", "RB", "RB", "WR", "WR", "TE", "RB"),
+        }),
+      );
+      expect(choice?.fpid).toBe(1);
+    });
+
+    it("doesn't hold a superflex spot that QBs can't fill", () => {
+      const ranked = withDepth(rankingOf(["RB", "QB", "WR"]));
+      const choice = chooseAutopick(
+        input({
+          league: {
+            ...SUPERFLEX_12,
+            rosterSlots: { ...SUPERFLEX_12.rosterSlots, QB: 2 },
+            superflexPositions: ["RB", "WR", "TE"],
+          },
+          ranked,
+          teamPicks: picks("QB", "RB", "RB", "WR", "WR", "TE", "RB"),
+        }),
+      );
+      // The second QB slot is open, but the ranking's RB can take the
+      // superflex spot.
+      expect(choice?.fpid).toBe(1);
+    });
+
     it("leaves the last starting QBs for teams still short of a second", () => {
       // Two starters left, two other teams with one QB each.
       const ranked = [
@@ -714,11 +776,24 @@ describe("full autopick drafts (story 528)", () => {
         expect(reasons).toHaveLength(18 * rounds);
         expect(thirdQbConflicts).toEqual([]);
         expect(reasons.some((r) => r.position === "QB" && r.reason === "shortage")).toBe(true);
+        // 32 starters can't cover 36 spots: the last teams start a backup,
+        // since teams with two QBs leave the backups alone meanwhile.
         for (const team of positionsByTeam) {
           expect(team.filter((p) => p === "QB").length).toBeGreaterThanOrEqual(2);
         }
       });
     }
+
+    // Every pick of two 1-QB drafts, recorded from the code before story
+    // 561: the superflex rules must not change a single one.
+    const ONE_QB_PICKS: Record<string, string> = {
+      "12-snake": "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,51,50,53,52,55,54,56,57,58,59,60,64,61,62,66,63,72,78,65,82,68,67,70,90,88,98,108,69,97,118,71,104,73,112,128,74,75,76,77,79,80,81,83,84,85,86,87,89,91,92,93,94,95,96,99,100,101,102,103,105,106,107,109,110,111,113,114,115,116,117,119,120,121,122,123,124,125,126,127,129,130,131,132,133,134,135,136,137,138,139,140,141,142,143,144,145,146,147,148,149,150,151,152,153,154,155,156,204,205,211,217,222,223,229,235,240,241,247,252,253,264,270,259,288,294,312,265,318,324,336,271",
+      "10-linear": "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,32,31,33,34,35,36,37,38,39,40,42,41,44,43,45,46,47,48,50,49,56,51,52,53,58,54,55,59,64,61,66,78,88,98,72,108,82,90,118,97,57,60,62,63,65,67,68,69,70,71,73,74,75,76,77,79,80,81,83,84,85,86,87,89,91,92,93,94,95,96,99,100,101,102,103,104,105,106,107,109,110,111,112,113,114,115,116,117,119,120,121,122,123,124,125,126,127,128,129,130,204,205,211,217,222,223,229,235,240,241,247,252,264,270,253,288,294,312,259,318",
+    };
+    it("makes the same picks as before in 1-QB drafts", () => {
+      expect(draft({ ...ONE_QB, teamCount: 12 }, "snake").fpids.join(",")).toBe(ONE_QB_PICKS["12-snake"]);
+      expect(draft({ ...ONE_QB, teamCount: 10 }, "linear").fpids.join(",")).toBe(ONE_QB_PICKS["10-linear"]);
+    });
 
     it("leaves 1-QB drafts alone", () => {
       for (const teamCount of [10, 12]) {
