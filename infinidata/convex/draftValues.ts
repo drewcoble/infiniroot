@@ -24,6 +24,9 @@ import {
 
 type Position = (typeof POSITIONS)[number];
 
+// One starting QB per NFL team (story 565's cap on QB depth).
+const NFL_STARTING_QBS = 32;
+
 export interface DraftValueRow {
   fpid: number;
   name: string;
@@ -205,6 +208,25 @@ async function computeDraftValuesForSettings(
   // is virtually always present; if a league's settings ever demand more
   // players than exist, fall back to the last available player's points
   // rather than crashing or zeroing out the position.
+  // Story 565: in a league that starts two QBs (a superflex spot QBs can
+  // fill, or 2-QB), teams carry a third starting QB as well (Drew: most
+  // superflex teams want at least three quality QBs, since they're so hard
+  // to replace). So QB demand counts one more per team on top of the
+  // starting spots, up to the NFL's starting QBs still in the pool (kept
+  // ones are already out of it) - a 12-team league can't give every team
+  // three. Without this, every QB past two per team was worth $1.
+  const qbStartingSpots =
+    rosterSlots.QB + (superflexPositions.includes("QB") ? rosterSlots.SUPERFLEX : 0);
+  const qbStarterDemand =
+    nonFlexDemand.QB + (flexWonCount.get("QB") ?? 0) + (superflexWonCount.get("QB") ?? 0);
+  const qbDepthDemand =
+    qbStartingSpots >= 2
+      ? Math.min(
+          teamCount,
+          Math.max(NFL_STARTING_QBS - (keptCountByPos.QB ?? 0) - qbStarterDemand, 0),
+        )
+      : 0;
+
   const replacementPoints = {} as Record<Position, number>;
   const usedFallback = {} as Record<Position, boolean>;
   for (const pos of activePositions) {
@@ -213,6 +235,7 @@ async function computeDraftValuesForSettings(
       nonFlexDemand[pos] +
       (flexWonCount.get(pos) ?? 0) +
       (superflexWonCount.get(pos) ?? 0) +
+      (pos === "QB" ? qbDepthDemand : 0) +
       1;
     const replacement = sorted[rank - 1];
     const last = sorted[sorted.length - 1];

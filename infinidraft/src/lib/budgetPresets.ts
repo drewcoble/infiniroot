@@ -77,12 +77,21 @@ function labelPrefix(label: string): string {
   return label.replace(/\d+$/, "");
 }
 
+// Story 561: a league that starts two QBs (superflex or 2-QB) carries a
+// third starting QB too (Drew: most teams want at least three quality QBs,
+// since they're so hard to replace), and story 565 prices one at roughly a
+// FLEX player. So the first bench spot gets FLEX's weight, money for that
+// third QB, instead of a depth spot's. A fourth QB gets nothing extra.
+const QB_DEPTH_BENCH_WEIGHT = BASE_WEIGHT.FLEX!;
+
 function baseWeightForSlot(
   slot: SlotDescriptor,
   indexWithinGroup: number,
   hasSuperflex: boolean,
+  startsTwoQbs: boolean,
 ) {
   const prefix = labelPrefix(slot.label);
+  if (prefix === "BN" && indexWithinGroup === 0 && startsTwoQbs) return QB_DEPTH_BENCH_WEIGHT;
   const base =
     prefix === "QB" && !hasSuperflex
       ? QB_BASE_WEIGHT_STANDARD
@@ -139,13 +148,14 @@ export function generatePresetAmounts(
   salaryCap: number,
 ): Record<string, number> {
   const hasSuperflex = rosterSlots.SUPERFLEX > 0;
+  const startsTwoQbs = rosterSlots.QB + rosterSlots.SUPERFLEX >= 2;
   const groupIndex = new Map<string, number>();
   const weighted = expandRosterSlots(rosterSlots).map((slot) => {
     const prefix = labelPrefix(slot.label);
     const index = groupIndex.get(prefix) ?? 0;
     groupIndex.set(prefix, index + 1);
     const weight =
-      baseWeightForSlot(slot, index, hasSuperflex) *
+      baseWeightForSlot(slot, index, hasSuperflex, startsTwoQbs) *
       presetMultiplier(preset, slot, index);
     return { slot, weight };
   });

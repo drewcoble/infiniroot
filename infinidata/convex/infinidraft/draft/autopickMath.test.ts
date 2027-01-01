@@ -72,6 +72,7 @@ function input(
     picksBeforeNextTurn: 0,
     teamsBeforeNextTurn: [],
     qbStarters: null,
+    otherTeams: [],
     ...overrides,
   };
 }
@@ -450,14 +451,26 @@ describe("starter shortage", () => {
 describe("full autopick drafts (story 528)", () => {
   // A ranking shaped like real ADP: TEs and QBs at roughly their usual
   // overall ranks, RBs and WRs alternating around them, K and DST late.
-  function adpRanking(superflex: boolean): Array<{ fpid: number; position: Position }> {
+  // "late" spaces superflex QBs the way real superflex ranks do: ten in
+  // the first three rounds, then one every five picks, then every eight
+  // (QB24 around pick 100, as in Purdue Palz, story 565).
+  function adpRanking(
+    superflex: boolean,
+    qbShape: "even" | "late" = "even",
+  ): Array<{ fpid: number; position: Position }> {
     const te = [
       17, 20, 38, 48, 58, 66, 78, 88, 98, 108, 118, 128, 138, 146, 154, 162, 170, 178, 186, 194,
       202, 210, 218, 226, 234, 242, 250, 258, 266, 274, 282, 290, 298, 306, 314, 322, 330, 338,
       346, 354, 362, 370,
     ];
     const qb = superflex
-      ? Array.from({ length: 45 }, (_, i) => Math.round(1 + i * 2.9 + (i % 3)))
+      ? qbShape === "late"
+        ? [
+            ...Array.from({ length: 10 }, (_, i) => 1 + i * 3),
+            ...Array.from({ length: 14 }, (_, i) => 35 + i * 5),
+            ...Array.from({ length: 21 }, (_, i) => 110 + i * 8),
+          ]
+        : Array.from({ length: 45 }, (_, i) => Math.round(1 + i * 2.9 + (i % 3)))
       : [
           22, 26, 34, 44, 56, 64, 72, 82, 90, 97, 104, 112, 120, 130, 140, 150, 160, 172, 184,
           196, 206, 216, 228, 236, 246, 256, 268, 276, 284, 292, 300, 308,
@@ -490,9 +503,13 @@ describe("full autopick drafts (story 528)", () => {
 
   // Every team on autopick, start to finish. Returns each team's picks in
   // order and every pick's reason.
-  function draft(league: AutopickLeague, mode: "snake" | "linear") {
-    const superflex = league.rosterSlots.SUPERFLEX > 0;
-    const ranked = adpRanking(superflex);
+  function draft(
+    league: AutopickLeague,
+    mode: "snake" | "linear",
+    qbShape: "even" | "late" = "even",
+  ) {
+    const superflex = isSuperflexLeague(league);
+    const ranked = adpRanking(superflex, qbShape);
     const positionByFpid = new Map(ranked.map((p) => [p.fpid, p.position] as const));
     const qbStarters = new Set(
       ranked.filter((p) => p.position === "QB").slice(0, 32).map((p) => p.fpid),
@@ -509,12 +526,15 @@ describe("full autopick drafts (story 528)", () => {
     const rosters: AutopickRosterPick[][] = Array.from({ length: teams }, () => []);
     const positionsByTeam: Position[][] = Array.from({ length: teams }, () => []);
     const reasons: Array<{ position: Position; reason: string }> = [];
+    // Third starting QBs taken while another team still lacked a second
+    // (story 561).
+    const thirdQbConflicts: number[] = [];
     const drafted = new Set<number>();
     order.forEach((team, i) => {
       const next = order.indexOf(team, i + 1);
       const between = next < 0 ? [] : order.slice(i + 1, next);
       const others = [...new Set(between)].filter((t) => t !== team);
-      const choice = chooseAutopick({
+      const turn: AutopickInput = {
         league,
         ranked,
         drafted,
@@ -527,14 +547,22 @@ describe("full autopick drafts (story 528)", () => {
         picksBeforeNextTurn: between.length,
         teamsBeforeNextTurn: others.map((t) => rosters[t]!),
         qbStarters,
-      })!;
+        otherTeams: rosters.filter((_, t) => t !== team),
+      };
+      const choice = chooseAutopick(turn)!;
       const position = positionByFpid.get(choice.fpid)!;
+      const qbs = (picks: AutopickRosterPick[]) => picks.filter((p) => p.position === "QB").length;
+      if (position === "QB" && qbStarters.has(choice.fpid) && qbs(rosters[team]!) >= 2) {
+        const leftAfter = startersLeft("QB", turn) - 1;
+        const short = rosters.filter((r, t) => t !== team && qbs(r) < 2).length;
+        if (leftAfter < short) thirdQbConflicts.push(i + 1);
+      }
       drafted.add(choice.fpid);
       rosters[team]!.push({ position });
       positionsByTeam[team]!.push(position);
       reasons.push({ position, reason: choice.reason });
     });
-    return { positionsByTeam, reasons };
+    return { positionsByTeam, reasons, thirdQbConflicts };
   }
 
   for (const teamCount of [8, 10, 12]) {
@@ -578,5 +606,125 @@ describe("full autopick drafts (story 528)", () => {
     for (const team of positionsByTeam) {
       expect(team.filter((position) => position === "QB").length).toBeGreaterThanOrEqual(2);
     }
+  });
+
+  describe("superflex QB depth (story 561)", () => {
+    const SUPERFLEX_12: AutopickLeague = { ...SUPERFLEX_18, teamCount: 12 };
+
+    it("keeps the superflex spot for a second QB", () => {
+      // QB, 2 RB, 2 WR, TE and FLEX are filled: only the superflex spot is
+      // open. An RB ranked first would take it; a QB does instead.
+      const ranked = withDepth(rankingOf(["RB", "QB", "WR"]));
+      const choice = chooseAutopick(
+        input({
+          league: SUPERFLEX_12,
+          ranked,
+          teamPicks: picks("QB", "RB", "RB", "WR", "WR", "TE", "RB"),
+        }),
+      );
+      expect(choice).toEqual({ fpid: 2, reason: "rank" });
+    });
+
+    it("lets a back take the superflex spot in a 1-QB league", () => {
+      const ranked = withDepth(rankingOf(["RB", "QB", "WR"]));
+      const choice = chooseAutopick(
+        input({
+          league: { ...SUPERFLEX_12, superflexPositions: ["RB", "WR", "TE"] },
+          ranked,
+          teamPicks: picks("QB", "RB", "RB", "WR", "WR", "TE", "RB"),
+        }),
+      );
+      expect(choice?.fpid).toBe(1);
+    });
+
+    it("takes a third starting QB within a round of the best player left", () => {
+      // Lineup full (2 QBs), bench open: the QB ranked 5th beats the RB.
+      const ranked = withDepth(rankingOf(["RB", "WR", "RB", "WR", "QB"]));
+      const choice = chooseAutopick(
+        input({
+          league: SUPERFLEX_12,
+          ranked,
+          teamPicks: picks("QB", "QB", "RB", "RB", "WR", "WR", "TE", "RB"),
+        }),
+      );
+      expect(choice).toEqual({ fpid: 5, reason: "thirdQb" });
+    });
+
+    it("doesn't reach more than a round for the third QB", () => {
+      const positions: Position[] = Array.from({ length: 13 }, (_, i) => (i % 2 ? "WR" : "RB"));
+      const ranked = withDepth(rankingOf([...positions, "QB"]));
+      const choice = chooseAutopick(
+        input({
+          league: SUPERFLEX_12,
+          ranked,
+          teamPicks: picks("QB", "QB", "RB", "RB", "WR", "WR", "TE", "RB"),
+        }),
+      );
+      expect(choice).toEqual({ fpid: 1, reason: "rank" });
+    });
+
+    it("leaves the last starting QBs for teams still short of a second", () => {
+      // Two starters left, two other teams with one QB each.
+      const ranked = [
+        { fpid: 1, position: "QB" as const },
+        { fpid: 2, position: "RB" as const },
+        { fpid: 3, position: "QB" as const },
+        ...Array.from({ length: 60 }, (_, i) => ({ fpid: 10 + i, position: (i % 2 ? "WR" : "RB") as Position })),
+      ];
+      const choice = chooseAutopick(
+        input({
+          league: SUPERFLEX_12,
+          ranked,
+          qbStarters: new Set([1, 3]),
+          teamPicks: picks("QB", "QB", "RB", "RB", "WR", "WR", "TE", "RB"),
+          otherTeams: [picks("QB", "RB"), picks("QB", "WR"), picks("QB", "QB")],
+        }),
+      );
+      expect(choice).toEqual({ fpid: 2, reason: "rank" });
+    });
+
+    for (const teamCount of [10, 12]) {
+      for (const mode of ["snake", "linear"] as const) {
+        for (const qbShape of ["even", "late"] as const) {
+          it(`gives every team two QBs in a ${teamCount}-team ${mode} superflex draft (${qbShape} QB ranks)`, () => {
+            const { positionsByTeam, thirdQbConflicts } = draft(
+              { ...SUPERFLEX_18, teamCount },
+              mode,
+              qbShape,
+            );
+            for (const team of positionsByTeam) {
+              expect(team.filter((p) => p === "QB").length).toBeGreaterThanOrEqual(2);
+            }
+            expect(thirdQbConflicts).toEqual([]);
+          });
+        }
+      }
+    }
+
+    it("gets most 10-team superflex teams a third QB", () => {
+      const { positionsByTeam } = draft({ ...SUPERFLEX_18, teamCount: 10 }, "snake", "late");
+      const withThree = positionsByTeam.filter((team) => team.filter((p) => p === "QB").length >= 3);
+      expect(withThree.length).toBeGreaterThanOrEqual(8);
+    });
+
+    for (const mode of ["snake", "linear"] as const) {
+      it(`finishes an 18-team ${mode} superflex draft with no third QB taken from a team that's short`, () => {
+        const { positionsByTeam, reasons, thirdQbConflicts } = draft(SUPERFLEX_18, mode, "late");
+        const rounds = 16;
+        expect(reasons).toHaveLength(18 * rounds);
+        expect(thirdQbConflicts).toEqual([]);
+        expect(reasons.some((r) => r.position === "QB" && r.reason === "shortage")).toBe(true);
+        for (const team of positionsByTeam) {
+          expect(team.filter((p) => p === "QB").length).toBeGreaterThanOrEqual(2);
+        }
+      });
+    }
+
+    it("leaves 1-QB drafts alone", () => {
+      for (const teamCount of [10, 12]) {
+        const { reasons } = draft({ ...ONE_QB, teamCount }, "snake");
+        expect(reasons.some((r) => r.reason === "thirdQb")).toBe(false);
+      }
+    });
   });
 });
