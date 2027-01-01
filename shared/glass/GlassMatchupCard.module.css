@@ -174,7 +174,8 @@
   --right-k: 0;
   --right-floor: var(--recess-floor);
   --right-shade: 1;
-  border-radius: calc(20px + var(--slot-gap));
+  /* The card's 20px, its border, and the gap around it. */
+  border-radius: calc(21px + var(--slot-gap));
   background:
     radial-gradient(
       ellipse 75% 130% at 0% 50%,
@@ -237,6 +238,8 @@
 
 .headerSlot > .card {
   background-color: var(--header-surface, var(--mantine-color-body));
+  /* Or the far end's light repeats under this end's border. */
+  background-origin: border-box;
   background-image:
     var(--glass-grain),
     radial-gradient(
@@ -262,7 +265,8 @@
   content: "";
   position: absolute;
   inset: 0;
-  border-radius: inherit;
+  /* Inside the card's 1px border, so 1px tighter than its 20px. */
+  border-radius: 19px;
   pointer-events: none;
   box-shadow:
     inset 1px 0 1px rgb(var(--left-rgb) / calc(0.3 * var(--left-k))),
