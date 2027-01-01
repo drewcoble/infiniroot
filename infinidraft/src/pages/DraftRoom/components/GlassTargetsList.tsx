@@ -5,6 +5,7 @@ import classes from "@shared/glass/GlassMatchupCard.module.css";
 import { draftCardData, draftCardStats, type DraftCardContext } from "../../../components/cards/draftCardData";
 import { GlassDraftPlayerRow } from "../../../components/cards/GlassDraftPlayerRow";
 import type { DraftTierRow } from "../../../types";
+import { CARD_GAP } from "@shared/glass/GlassSlot";
 
 export interface TargetRow {
   tag: Doc<"draftPlayerTags">;
@@ -31,7 +32,7 @@ export function GlassTargetsList({
   onSelect: (fpid: number) => void;
 }) {
   return (
-    <Stack gap={8}>
+    <Stack gap={CARD_GAP}>
       <span className={classes.sectionLabel}>Targets</span>
       {rows.length === 0 ? (
         <Text size="sm" c="dimmed">

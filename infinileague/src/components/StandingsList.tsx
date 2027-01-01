@@ -1,6 +1,7 @@
 import { Stack } from "@mantine/core";
 import { GlassTeamCard } from "./cards/GlassTeamCard";
 import type { StandingsRow, TeamPositionRanks } from "@shared/league/types/season";
+import { CARD_GAP } from "@shared/glass/GlassSlot";
 
 interface StandingsListProps {
   leagueId: string;
@@ -23,7 +24,7 @@ function seasonPpg(row: StandingsRow): number | null {
 // league uses InfiniFaab), so the label is derived per-row rather than once.
 export function StandingsList({ leagueId, rows, positionRanksByTeam }: StandingsListProps) {
   return (
-    <Stack gap={8}>
+    <Stack gap={CARD_GAP}>
       {rows.map((row) => {
         const ppg = seasonPpg(row);
         const waiver =

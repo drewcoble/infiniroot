@@ -31,6 +31,8 @@ import {
 import { MobileNomination } from "./components/MobileNomination";
 import { MobileStatsRow } from "./components/MobileStatsRow";
 import { NominationPanel } from "./components/NominationPanel";
+import { useAuctionWinWarning } from "./components/AuctionWinWarning";
+import { useNominationError } from "./useNominationError";
 import { StatGroups } from "@shared/glass/StatGroups";
 import { getErrorMessage } from "@shared/errors";
 import { nflSeasonYear } from "@shared/nflSeason";
@@ -46,7 +48,6 @@ interface DraftTopBarProps {
 export function DraftTopBar({ seasonId, selfTeamId }: DraftTopBarProps) {
   const [search, setSearch] = useState("");
   const [winnerTeamId, setWinnerTeamId] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
   const [selectedFpid, setSelectedFpid] = useState<number | null>(null);
 
   const settingsList = useQuery(api.leagues.listSeasons, {});
@@ -55,6 +56,9 @@ export function DraftTopBar({ seasonId, selfTeamId }: DraftTopBarProps) {
   const activeNomination = useQuery(api.infinidraft.draft.picks.getActiveNomination, {
     seasonId,
   });
+  // The last failed action's message, shown only while the same player is
+  // on the block (story 573).
+  const [actionError, setActionError] = useNominationError(activeNomination?._id);
 
   const settings = settingsList?.find((s) => s._id === seasonId);
   const thisSeason = settings?.year ?? nflSeasonYear(Date.now());
@@ -126,6 +130,8 @@ export function DraftTopBar({ seasonId, selfTeamId }: DraftTopBarProps) {
   const bumpNominationBid = useMutation(api.infinidraft.draft.picks.bumpNominationBid);
   const setNominationBid = useMutation(api.infinidraft.draft.picks.setNominationBid);
   const resolvePick = useMutation(api.infinidraft.draft.picks.resolvePick);
+  // Over the max bid or onto a full roster, a win asks first (story 569).
+  const winWarning = useAuctionWinWarning();
   const passNomination = useMutation(api.infinidraft.draft.picks.passNomination);
   const undoNomination = useMutation(api.infinidraft.draft.picks.undoNomination);
   const setCurrentNominator = useMutation(
@@ -284,6 +290,7 @@ export function DraftTopBar({ seasonId, selfTeamId }: DraftTopBarProps) {
     consistencyByFpid,
     cyclePlayerTag,
     seasonId,
+    setActionError,
   ]);
 
   const nominatedValue = activeNomination
@@ -332,11 +339,14 @@ export function DraftTopBar({ seasonId, selfTeamId }: DraftTopBarProps) {
   );
 
   const runAction = async (action: () => Promise<unknown>) => {
+    // The error belongs to the player on the block when the action started,
+    // even if it fails after the next one is up.
+    const nominationId = activeNomination?._id;
     setActionError(null);
     try {
       await action();
     } catch (err) {
-      setActionError(getErrorMessage(err, "That action failed."));
+      setActionError(getErrorMessage(err, "That action failed."), nominationId);
     }
   };
 
@@ -375,32 +385,32 @@ export function DraftTopBar({ seasonId, selfTeamId }: DraftTopBarProps) {
   // mobile bar drops the separate "I won" button in favor of always
   // picking a team (self listed first) from one list, so this just
   // branches on whether that pick was the self team.
-  const assignWinner = (teamId: Id<"seasonTeams">) => {
+  // price: what's in the price box when the button was pressed, saved or
+  // not (story 562) - activeNomination.currentBid can still be the old bid.
+  const assignWinner = (teamId: Id<"seasonTeams">, price: number) => {
     if (!activeNomination) return;
-    runAction(() => {
-      if (teamId === selfTeamId) {
-        const planSlotKey = assignSlotForPick(
-          activeNomination.position,
-          settings.rosterSlots,
-          selfFilledSlotKeys,
-          settings.flexPositions,
-          settings.superflexPositions,
-        );
-        return resolvePick({
+    const planSlotKey =
+      teamId === selfTeamId
+        ? assignSlotForPick(
+            activeNomination.position,
+            settings.rosterSlots,
+            selfFilledSlotKeys,
+            settings.flexPositions,
+            settings.superflexPositions,
+          )
+        : undefined;
+    runAction(() =>
+      winWarning.recordWin((overrideWarnings) =>
+        resolvePick({
           seasonId,
           fpid: activeNomination.fpid,
           teamId,
-          price: activeNomination.currentBid,
+          price,
           ...(planSlotKey ? { planSlotKey } : {}),
-        });
-      }
-      return resolvePick({
-        seasonId,
-        fpid: activeNomination.fpid,
-        teamId,
-        price: activeNomination.currentBid,
-      });
-    });
+          ...(overrideWarnings ? { overrideWarnings } : {}),
+        }),
+      ),
+    );
   };
 
   return (
@@ -446,17 +456,20 @@ export function DraftTopBar({ seasonId, selfTeamId }: DraftTopBarProps) {
             onSetBid={(amount) =>
               runAction(() => setNominationBid({ seasonId, amount }))
             }
-            onLogWin={() => assignWinner(selfTeamId)}
-            onLogWinner={() =>
+            onLogWin={(price) => assignWinner(selfTeamId, price)}
+            onLogWinner={(price) =>
               runAction(async () => {
                 if (!activeNomination || !winnerTeamId) return;
-                await resolvePick({
-                  seasonId,
-                  fpid: activeNomination.fpid,
-                  teamId: winnerTeamId as Id<"seasonTeams">,
-                  price: activeNomination.currentBid,
-                });
-                setWinnerTeamId(null);
+                const recorded = await winWarning.recordWin((overrideWarnings) =>
+                  resolvePick({
+                    seasonId,
+                    fpid: activeNomination.fpid,
+                    teamId: winnerTeamId as Id<"seasonTeams">,
+                    price,
+                    ...(overrideWarnings ? { overrideWarnings } : {}),
+                  }),
+                );
+                if (recorded) setWinnerTeamId(null);
               })
             }
             onPass={() => runAction(() => passNomination({ seasonId }))}
@@ -547,6 +560,7 @@ export function DraftTopBar({ seasonId, selfTeamId }: DraftTopBarProps) {
         }
         onAssignWinner={assignWinner}
         onUndo={() => runAction(() => undoNomination({ seasonId }))}
+        actionError={actionError}
         search={search}
         onSearchChange={setSearch}
         searchResults={searchResults}
@@ -573,6 +587,8 @@ export function DraftTopBar({ seasonId, selfTeamId }: DraftTopBarProps) {
         openSlots={stats.openSlots}
         perOpenSlot={stats.perOpenSlot}
       />
+
+      {winWarning.modal}
 
       <PlayerDetailModal
         fpid={selectedFpid}

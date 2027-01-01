@@ -287,10 +287,10 @@ export const darkSurfaces = [
   "#5C5F66",
   "#373A40",
   "#2C2E33",
-  "#121B17", // soft - borders, hover surfaces
-  "#0C1310", // body background
-  "#090F0D",
-  "#060A08",
+  "#1C2823", // soft - borders, hover surfaces
+  "#16201B", // body background
+  "#101814",
+  "#0B110E",
 ] as const;
 
 // Paper (#F5F4EF) is the light-mode surface; ink (#12161C) rides along as

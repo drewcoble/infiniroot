@@ -25,6 +25,7 @@ import {
   type AllowedTier,
   type DstScoring,
 } from "../../lib/dstScoring";
+import { emptyLineupSlots } from "../../lib/emptyLineupSlots";
 
 // How long a Yahoo league's DST scoring (from its settings) is reused - see
 // infinidraft/yahoo/cache.ts.
@@ -204,13 +205,14 @@ export async function loadTeamRosterForWeek(
   // playerId) - so the team page always shows every slot Sleeper's own
   // roster view would, not just however many players happen to be
   // rostered right now. Only ever populated on the Sleeper-linked path;
-  // the Yahoo/fallback paths below have no such fixed-slot-count source,
-  // so they only ever show slots for players actually rostered.
+  // Yahoo and ESPN only list rostered players, so their open starting
+  // and bench spots are added from the season's own slot counts at the end
+  // instead.
   let assignments: { slot: SlotLabel; playerId: string | null }[] = [];
   let fpids: number[] = [];
   // Yahoo/ESPN counterpart to `assignments` above - keyed by fpid instead
   // of Sleeper's native player id, and only ever has entries for players
-  // actually rostered (no empty-slot placeholders, see above).
+  // actually rostered (open spots are added at the end, see above).
   let slotByFpid: Map<number, SlotLabel> | undefined;
   // Yahoo counterpart to actualPointsBySleeperId below - keyed by fpid
   // (resolved from Yahoo's player_key the same way slotByFpid is)
@@ -309,7 +311,7 @@ export async function loadTeamRosterForWeek(
     // games the same way the scoreboard's team_points does. NOT confirmed
     // against a live response - see YAHOO.md. No fixed-slot-count source
     // exists here (unlike Sleeper's roster_positions), so this only ever
-    // produces rows for players actually rostered this week.
+    // yields players actually rostered this week.
     const yahooLeagueKey = season.yahooLeagueKey;
     const [rosterJson, yahooDstScoring] = await withYahooToken(ctx, league.ownerId, (accessToken) =>
       Promise.all([
@@ -561,6 +563,10 @@ export async function loadTeamRosterForWeek(
           buildFilledRow(fpid, slotByFpid?.get(fpid), actualPointsByFpid?.get(fpid)),
         )
         .filter((row): row is TeamRosterRow => row !== null);
+  if (!isSleeperLinked) {
+    const filledSlots = rows.map((row) => row.slot);
+    rows.push(...emptyLineupSlots(filledSlots, season.rosterSlots).map((slot) => ({ slot })));
+  }
 
   // Same canonical order as infinidraft's My Team tab - see SLOT_ORDER_RANK.
   // Stable sort keeps each slot bucket's own construction order (filled

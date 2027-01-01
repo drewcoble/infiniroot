@@ -14,6 +14,7 @@ import { ResultsDesktop, type ResultsRun } from "../../../components/desktop/Res
 import { useIsDesktop } from "../../../lib/desktop";
 import { formatRunDate, runLabel, sortResults } from "../../../lib/auctionRuns";
 import { seasonPlace } from "../../../lib/leagueSeasons";
+import { CARD_GAP } from "@shared/glass/GlassSlot";
 
 export const Route = createFileRoute("/league/$leagueId/results")({
   component: ResultsTab,
@@ -142,7 +143,7 @@ function ResultsTab() {
         const { cycleId, closesAt, rows } = run;
         const report = reportByCycle.get(cycleId);
         return (
-          <Stack key={cycleId} gap={8}>
+          <Stack key={cycleId} gap={CARD_GAP}>
             <span className={glass.sectionLabel}>
               {runLabel(rows[0]?.cycleType ?? "weekly")} · closed {formatRunDate(closesAt)}
             </span>

@@ -22,6 +22,7 @@ import {
 import { getErrorMessage } from "@shared/errors";
 import { CarriedRoster } from "../../components/CarriedRoster";
 import { useCarriedPlayers } from "../../hooks/useCarriedPlayers";
+import { CARD_GAP } from "@shared/glass/GlassSlot";
 import { nflSeasonYear } from "@shared/nflSeason";
 
 interface MyTeamTabProps {
@@ -172,7 +173,7 @@ export function MyTeamTab({ seasonId, selfTeamId }: MyTeamTabProps) {
         </Text>
       )}
 
-      <Stack gap={8}>
+      <Stack gap={CARD_GAP}>
         <span className={glass.sectionLabel}>Roster</span>
         {slots.map((slot) => {
           const pick = pickBySlotKey.get(slot.key);
@@ -190,14 +191,14 @@ export function MyTeamTab({ seasonId, selfTeamId }: MyTeamTabProps) {
                     infinileague's taller roster cards (they carry a meter). */}
                 <div
                   className={`${glass.card} ${glass.wide} ${glass.wideEmpty}`}
-                  style={{ minHeight: 58, alignContent: "center" }}
+                  style={{ minHeight: "calc(58px + 2 * var(--slot-gap))" }}
                   aria-hidden
                 >
-                  <div className={glass.wideInfo}>
-                    <span className={glass.wideEmptyText}>
-                      {isAuction && planned > 0 ? `Empty · plan $${planned}` : "Empty"}
-                    </span>
-                  </div>
+                  {isAuction && planned > 0 && (
+                    <div className={glass.wideInfo}>
+                      <span className={glass.wideEmptyText}>Plan ${planned}</span>
+                    </div>
+                  )}
                 </div>
               </div>
             );

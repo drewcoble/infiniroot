@@ -63,7 +63,7 @@
       <article class="wrap legal">
         <p class="eyebrow">Legal</p>
         <h1>Privacy Policy</h1>
-        <p class="muted">Last updated December 10, 2026</p>
+        <p class="muted">Last updated December 29, 2026</p>
 
         <p>
           This policy explains what information the infinifantasy apps collect, why we collect it,
@@ -92,10 +92,11 @@
         <h2 id="collect">What we collect</h2>
         <h3>Your account</h3>
         <p>
-          When you create an account, we store your email address, the name you enter and your
-          password. Passwords are stored as a secure one-way hash, so we can never see the password
-          itself. If you view a public league without signing in, we create a temporary anonymous
-          session that isn't tied to your name or email.
+          When you create an account, we store your email address and the name you enter. There's
+          no password: each time you sign in, we email you a one-time code. If you choose to sign
+          in with Google or Apple, they confirm your email address and name for us, and we never
+          see your Google or Apple password. If you view a public league without signing in, we
+          create a temporary anonymous session that isn't tied to your name or email.
         </p>
         <h3>Your leagues</h3>
         <p>
@@ -122,7 +123,7 @@
           <li>show your leagues and keep them in sync with your fantasy platform;</li>
           <li>calculate player values, projections, recommendations and results for your league;</li>
           <li>run league features you take part in, like auctions, drafts and playoff brackets;</li>
-          <li>send account emails you ask for, such as password reset links;</li>
+          <li>send account emails, such as sign-in codes and a welcome email when you join;</li>
           <li>manage your Pro subscription;</li>
           <li>understand which pages are used so we can improve the apps.</li>
         </ul>
@@ -163,8 +164,16 @@
         <ul>
           <li><strong>Convex</strong> hosts our database and servers.</li>
           <li><strong>Vercel</strong> hosts the websites and provides our page analytics.</li>
+          <li>
+            <strong>Clerk</strong> handles sign-in. It stores your email address and name, sends
+            your sign-in codes, and keeps you signed in across the apps.
+          </li>
+          <li>
+            <strong>Google and Apple</strong> confirm who you are if you choose to sign in with
+            them.
+          </li>
           <li><strong>Stripe</strong> processes Pro subscription payments.</li>
-          <li><strong>Resend</strong> delivers account emails such as password resets.</li>
+          <li><strong>Resend</strong> delivers our welcome email.</li>
           <li>
             <strong>Google Gemini</strong> writes the draft recap in infinidraft's Report Card. It
             receives league draft results, such as team names and picks, but not your email or
@@ -192,8 +201,9 @@
 
         <h2 id="cookies">Cookies, storage and analytics</h2>
         <p>
-          The apps save your sign-in session and a few preferences, like Nerd Mode and your theme,
-          in your browser's local storage. We don't use advertising or tracking cookies.
+          Clerk sets a sign-in cookie so you stay signed in across the infinifantasy apps. The apps
+          also save a few preferences, like Nerd Mode and your theme, in your browser's local
+          storage. We don't use advertising or tracking cookies.
         </p>
         <p>
           We use Vercel Web Analytics to count page views. It doesn't use cookies and doesn't
@@ -223,9 +233,10 @@
 
         <h2 id="security">Security</h2>
         <p>
-          We use encrypted connections everywhere, store passwords as one-way hashes, and keep
-          platform tokens only on our servers. No system is perfectly secure, but if we learn of a
-          breach that affects your information, we'll let you know.
+          We use encrypted connections everywhere, never ask you for a password, and keep platform
+          tokens only on our servers. Sign-in codes work once and expire after a few minutes. No
+          system is perfectly secure, but if we learn of a breach that affects your information,
+          we'll let you know.
         </p>
 
         <h2 id="children">Children</h2>

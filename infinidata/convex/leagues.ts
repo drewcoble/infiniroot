@@ -666,11 +666,12 @@ export const importPreviousSeasonHistory = mutation({
     // so this doesn't affect keeper suggestions themselves).
     selfOwnerId: v.optional(v.string()),
     // The linked provider league's OWN previous-season draft format
-    // (SNAKE_DRAFT.md §6/§8) - only Sleeper detects this today (see
-    // convex/sleeper/league.ts's fetchPreviousSeasonPreview); absent for
-    // Yahoo, or when Sleeper couldn't find a prior draft at all, in which
-    // case every inserted pick falls back to the existing $-placeholder
-    // behavior (see the round/price branch below).
+    // (SNAKE_DRAFT.md §6/§8) - Sleeper reads it from the prior draft
+    // (convex/sleeper/league.ts's fetchPreviousSeasonPreview), Yahoo from
+    // whether its picks had a cost (convex/infinidraft/yahoo/league.ts).
+    // Absent when neither could tell, in which case every inserted pick
+    // falls back to the existing $-placeholder behavior (see the
+    // round/price branch below).
     previousDraftType: v.optional(draftTypeValidator),
     teams: v.array(
       v.object({

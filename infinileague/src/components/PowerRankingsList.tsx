@@ -5,6 +5,7 @@ import { GlassTeamCard } from "./cards/GlassTeamCard";
 import { GlassRosterSkeletonCard } from "./cards/GlassRosterCard";
 import classes from "@shared/glass/GlassMatchupCard.module.css";
 import type { PowerRankingRow, TeamPositionRanks } from "@shared/league/types/season";
+import { CARD_GAP } from "@shared/glass/GlassSlot";
 
 interface PowerRankingsListProps {
   leagueId: string;
@@ -53,7 +54,7 @@ function rankChangeText(rankChange: number | undefined): string {
 export function PowerRankingsList({ leagueId, rows, positionRanksByTeam }: PowerRankingsListProps) {
   if (rows === undefined) {
     return (
-      <Stack gap={8}>
+      <Stack gap={CARD_GAP}>
         {Array.from({ length: 8 }, (_, index) => (
           <GlassRosterSkeletonCard key={index} />
         ))}
@@ -62,7 +63,7 @@ export function PowerRankingsList({ leagueId, rows, positionRanksByTeam }: Power
   }
 
   return (
-    <Stack gap={8}>
+    <Stack gap={CARD_GAP}>
       {rows.map((row, index) => (
         <GlassTeamCard
           key={row.teamId}

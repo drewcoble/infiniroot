@@ -16,13 +16,17 @@ import { expandRosterSlots } from "../../lib/rosterSlots";
 import { getPreviousSeason } from "./history";
 import { invalidateDraftValues } from "../../draftValues";
 import { syncDraftStatus } from "./status";
-import { assertTeamCanAfford, assertTeamHasOpenSpot } from "./settingsChecks";
+import {
+  assertTeamCanAfford,
+  assertTeamHasOpenSpot,
+  auctionWinWarnings,
+} from "./settingsChecks";
 import {
   requireDraftOwnerAndStart,
   revertFirstPickStartIfEmpty,
 } from "./lifecycle";
 import { assertPickOpen } from "./pickClock";
-import { autoAdjustLiveBudgetForPick } from "./budgetAutoAdjust";
+import { autoAdjustLiveBudgetForPick, undoPlanAdjustment } from "./budgetAutoAdjust";
 import { resolveDraftType } from "../../draftType";
 import {
   countForfeitedByRound,
@@ -39,6 +43,17 @@ import {
 function assertNotEnded(draft: { endedAt?: number }, what = "change picks"): void {
   if (draft.endedAt !== undefined) {
     throw new Error(`The draft has ended. Reopen it to ${what}.`);
+  }
+}
+
+// The nomination and bidding mutations are auction-only. Nothing in the app
+// calls them for a snake or linear draft, but this keeps a stray call from
+// writing a price into one (story 455 closed this gap from AUCTION.md).
+function assertAuction(season: Doc<"seasons">, draft: Doc<"drafts">): void {
+  if (resolveDraftType(season, draft) !== "auction") {
+    throw new Error(
+      "This is a snake or linear draft - players are drafted in turn, not nominated.",
+    );
   }
 }
 
@@ -72,10 +87,16 @@ export const listDraftPicksPublic = query({
   args: { seasonId: v.id("seasons") },
   handler: async (ctx, args) => {
     const draft = await requireRealDraft(ctx, args.seasonId);
-    return await ctx.db
+    const picks = await ctx.db
       .query("draftPicks")
       .withIndex("by_draft_sequence", (q) => q.eq("draftId", draft._id))
       .collect();
+    // planAdjustment holds the host's budget plan amounts (story 570),
+    // which the board doesn't use and leaguemates shouldn't see.
+    return picks.map((pick) => {
+      const { planAdjustment: _hostPlan, ...rest } = pick;
+      return rest;
+    });
   },
 });
 
@@ -98,6 +119,10 @@ export const nominate = mutation({
     openingBid: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
+    // Checked before the start below, so a stray call can't start a snake
+    // or linear draft.
+    const owned = await requireDraftOwner(ctx, args.seasonId);
+    assertAuction(owned.season, owned.draft);
     // The first nomination starts an auction that hasn't started yet
     // (story 490).
     const { season, draft } = await requireDraftOwnerAndStart(
@@ -194,7 +219,8 @@ export const nominate = mutation({
 export const bumpNominationBid = mutation({
   args: { seasonId: v.id("seasons"), delta: v.number() },
   handler: async (ctx, args) => {
-    const { draft } = await requireDraftStarted(ctx, args.seasonId);
+    const { season, draft } = await requireDraftStarted(ctx, args.seasonId);
+    assertAuction(season, draft);
     const nomination = await ctx.db
       .query("draftNominations")
       .withIndex("by_draft", (q) => q.eq("draftId", draft._id))
@@ -214,7 +240,8 @@ export const bumpNominationBid = mutation({
 export const setNominationBid = mutation({
   args: { seasonId: v.id("seasons"), amount: v.number() },
   handler: async (ctx, args) => {
-    const { draft } = await requireDraftStarted(ctx, args.seasonId);
+    const { season, draft } = await requireDraftStarted(ctx, args.seasonId);
+    assertAuction(season, draft);
     const nomination = await ctx.db
       .query("draftNominations")
       .withIndex("by_draft", (q) => q.eq("draftId", draft._id))
@@ -231,7 +258,8 @@ export const setNominationBid = mutation({
 export const passNomination = mutation({
   args: { seasonId: v.id("seasons") },
   handler: async (ctx, args) => {
-    const { draft } = await requireDraftStarted(ctx, args.seasonId);
+    const { season, draft } = await requireDraftStarted(ctx, args.seasonId);
+    assertAuction(season, draft);
     const nomination = await ctx.db
       .query("draftNominations")
       .withIndex("by_draft", (q) => q.eq("draftId", draft._id))
@@ -258,7 +286,8 @@ export const passNomination = mutation({
 export const undoNomination = mutation({
   args: { seasonId: v.id("seasons") },
   handler: async (ctx, args) => {
-    const { draft } = await requireDraftStarted(ctx, args.seasonId);
+    const { season, draft } = await requireDraftStarted(ctx, args.seasonId);
+    assertAuction(season, draft);
     const nomination = await ctx.db
       .query("draftNominations")
       .withIndex("by_draft", (q) => q.eq("draftId", draft._id))
@@ -298,9 +327,18 @@ export const resolvePick = mutation({
     teamId: v.id("seasonTeams"),
     price: v.number(),
     planSlotKey: v.optional(v.string()),
+    // Story 569: set once the host has seen the over-budget or full-roster
+    // warning and chosen to record the win anyway.
+    overrideWarnings: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
-    const { draft } = await requireDraftStarted(ctx, args.seasonId);
+    const { season, draft } = await requireDraftStarted(ctx, args.seasonId);
+    assertAuction(season, draft);
+    // The price comes straight from the price box now (story 562), so it's
+    // checked here too.
+    if (!Number.isSafeInteger(args.price) || args.price < 1) {
+      throw new Error("The price must be a whole dollar amount of $1 or more.");
+    }
 
     const nomination = await ctx.db
       .query("draftNominations")
@@ -319,6 +357,26 @@ export const resolvePick = mutation({
       .first();
     if (alreadyDrafted) {
       throw new Error("This player has already been drafted.");
+    }
+
+    const team = await ctx.db.get(args.teamId);
+    if (!team || team.seasonId !== args.seasonId) {
+      throw new Error("Team not found in this draft.");
+    }
+    // A win over the team's max bid or onto a full roster waits for the
+    // host to confirm it (story 569). The app reads the code and asks.
+    if (!args.overrideWarnings) {
+      const warnings = await auctionWinWarnings(ctx, season, draft, team, args.price);
+      if (warnings.length > 0) {
+        // The app shows `warnings` and asks. `message` is what a page
+        // still running the app from before this check shows, as an error
+        // it can't get past without the new app.
+        throw new ConvexError({
+          code: "auctionWinWarning",
+          message: `${warnings.join(" ")} Reload the page to record it anyway.`,
+          warnings,
+        });
+      }
     }
 
     const lastPick = await ctx.db
@@ -348,7 +406,7 @@ export const resolvePick = mutation({
     // No-ops entirely for a manual/no-slot pick, or for anyone but the
     // self team.
     if (args.planSlotKey !== undefined) {
-      await autoAdjustLiveBudgetForPick(
+      const planAdjustment = await autoAdjustLiveBudgetForPick(
         ctx,
         draft._id,
         args.seasonId,
@@ -356,6 +414,8 @@ export const resolvePick = mutation({
         args.planSlotKey,
         args.price,
       );
+      // Kept on the pick so removing it can put the plan back (story 570).
+      if (planAdjustment) await ctx.db.patch(pickId, { planAdjustment });
     }
 
     return pickId;
@@ -843,12 +903,15 @@ export const setKeeperPrice = mutation({
     if (!pick.isKeeper) {
       throw new Error("This pick isn't a keeper.");
     }
+    const season = await ctx.db.get(draft.seasonId);
+    // A snake or linear keeper costs a round, not dollars (setKeeperRound
+    // below) - story 455 closed this gap from AUCTION.md.
+    if (season && resolveDraftType(season, draft) !== "auction") {
+      throw new Error("Keepers in a snake or linear draft cost a round - set the round instead.");
+    }
     // After the start a higher price still has to fit the team's budget.
-    if (draft.startedAt !== undefined) {
-      const season = await ctx.db.get(draft.seasonId);
-      if (season) {
-        await assertTeamCanAfford(ctx, season, draft, pick.teamId, price - (pick.price ?? 0));
-      }
+    if (draft.startedAt !== undefined && season) {
+      await assertTeamCanAfford(ctx, season, draft, pick.teamId, price - (pick.price ?? 0));
     }
     await ctx.db.patch(args.pickId, { price });
     await invalidateDraftValues(ctx, pick.draftId);
@@ -1029,6 +1092,8 @@ export const removePick = mutation({
     // round the draft has passed, which would send the clock back to it.
     if (pick.isKeeper) await assertKeeperRoundNotPassed(ctx, draft, pick.round);
     await ctx.db.delete(args.pickId);
+    // Puts back what the pick's price did to the budget plan (story 570).
+    await undoPlanAdjustment(ctx, pick);
     // Taking back an autopick means the host wants to make that pick, so
     // the team comes off autopick instead of autopicking again (story 459).
     if (pick.isAutopick) {
@@ -1069,6 +1134,7 @@ export const undoLastPick = mutation({
       throw new Error("No picks to undo since the draft started.");
     }
     await ctx.db.delete(lastPick._id);
+    await undoPlanAdjustment(ctx, lastPick);
     // Same as removePick: undoing an autopick takes the team off autopick.
     if (lastPick.isAutopick) {
       await clearTeamAutopick(ctx, draft._id, lastPick.teamId);

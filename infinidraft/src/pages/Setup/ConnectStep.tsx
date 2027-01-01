@@ -88,6 +88,9 @@ function useAfterConnect() {
           newSeasonId: seasonId,
           season: preview.previousSeason.season,
           yahooLeagueKey: season.yahooLeagueKey,
+          ...(preview.previousSeason.draftType !== undefined
+            ? { previousDraftType: preview.previousSeason.draftType }
+            : {}),
           ...(selfOwnerId ? { selfOwnerId } : {}),
           teams: preview.previousSeason.teams.map((t) => ({
             ownerId: t.ownerId,
@@ -95,6 +98,7 @@ function useAfterConnect() {
             players: t.players.map((p) => ({
               fpid: p.fpid,
               ...(p.price !== undefined ? { price: p.price } : {}),
+              ...(p.round !== undefined ? { round: p.round } : {}),
             })),
           })),
         });

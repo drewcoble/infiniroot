@@ -1100,12 +1100,17 @@ export async function fetchYahooPlayersByKeys(
 export interface PreviousYahooSeasonTeamPreview {
   ownerId: string;
   teamName: string;
-  players: Array<{ fpid: number; price: number | undefined }>;
+  // round is set for a snake draft (no prices), price for an auction.
+  players: Array<{ fpid: number; price: number | undefined; round: number | undefined }>;
 }
 
 export interface PreviousYahooSeasonPreview {
   season: string;
-  isAuction: boolean;
+  // Story 455: Yahoo's draft results only say auction (a cost on a pick)
+  // or not, and Yahoo's non-auction draft is snake, so this is enough for
+  // round-based keeper history (leagues.ts's importPreviousSeasonHistory).
+  // Absent when the prior season has no draft results to tell from.
+  draftType?: "auction" | "snake";
   teams: PreviousYahooSeasonTeamPreview[];
 }
 
@@ -1157,12 +1162,23 @@ async function fetchPreviousYahooSeasonPreview(
         .map((pick) => {
           const fpid = fpidByPlayerKey.get(pick.playerKey);
           if (fpid === undefined) return null;
-          return { fpid, price: pick.cost };
+          return {
+            fpid,
+            price: isAuction ? pick.cost : undefined,
+            round: isAuction ? undefined : pick.round,
+          };
         })
-        .filter((p): p is { fpid: number; price: number | undefined } => p !== null),
+        .filter(
+          (p): p is { fpid: number; price: number | undefined; round: number | undefined } =>
+            p !== null,
+        ),
     }));
 
-    return { season: priorSettings.season, isAuction, teams };
+    return {
+      season: priorSettings.season,
+      ...(draftPicks.length > 0 ? { draftType: isAuction ? "auction" : "snake" } : {}),
+      teams,
+    };
   } catch {
     return undefined;
   }

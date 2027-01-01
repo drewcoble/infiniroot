@@ -32,6 +32,7 @@ import {
 } from "../../../lib/valueRank";
 import { POSITIONS, type DraftTierRow, type Position } from "../../../types";
 import { BottomSheet, DraftFab, TeamChipRow } from "./mobileDraftSheet";
+import { CARD_GAP } from "@shared/glass/GlassSlot";
 import { nflSeasonYear } from "@shared/nflSeason";
 
 interface MobileSnakeDraftProps {
@@ -382,7 +383,7 @@ export function MobileSnakeDraft({ seasonId, teams, selfTeamId }: MobileSnakeDra
             sticky={false}
           />
 
-          <Stack gap={8}>
+          <Stack gap={CARD_GAP}>
             {availableRows.map((row) => (
               <GlassDraftPlayerRow
                 key={row.fpid}

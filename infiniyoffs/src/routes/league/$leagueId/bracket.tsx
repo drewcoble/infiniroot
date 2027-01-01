@@ -16,6 +16,7 @@ import { TeamRow } from "../../../components/TeamRow";
 import { ifEndedTodayInput, stageTournament, stageWeeks } from "../../../lib/bracketView";
 import { currentInput } from "../../../lib/engineInput";
 import { useSeasonData, type SeasonData } from "../../../lib/seasonData";
+import { CARD_GAP } from "@shared/glass/GlassSlot";
 
 export const Route = createFileRoute("/league/$leagueId/bracket")({
   component: BracketPage,
@@ -152,7 +153,7 @@ function StageView({
   }
   if (stage.kind === "points") {
     return (
-      <Stack gap={8}>
+      <Stack gap={CARD_GAP}>
         {(result.table ?? []).map((row, index) => {
           const team = teams.get(row.teamId);
           return (

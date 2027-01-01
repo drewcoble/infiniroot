@@ -2509,6 +2509,22 @@ export default defineSchema({
     // src/lib/slotAssignment.ts's optimalAssignPicksToSlots), for every team,
     // with no manual override.
     planSlotKey: v.optional(v.string()),
+    // What this pick's budget auto-adjust (budgetAutoAdjust.ts) changed in
+    // draftLiveBudgetOverrides, so removing or undoing the pick can put the
+    // plan back (story 570). One entry per slot: `from` is the slot's
+    // amount before (`hadOverride` false means it was mirroring the
+    // pre-draft plan), `to` is what the pick wrote. Only on self-team
+    // auction picks that changed the plan.
+    planAdjustment: v.optional(
+      v.array(
+        v.object({
+          slotKey: v.string(),
+          from: v.number(),
+          to: v.number(),
+          hadOverride: v.boolean(),
+        }),
+      ),
+    ),
     // True for a pre-draft keeper assignment (see convex/infinidraft/draft/picks.ts's
     // addKeeper), absent/false for a normal auction result. Optional rather
     // than required so existing rows need no backfill - `eq("isKeeper",

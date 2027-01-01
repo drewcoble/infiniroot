@@ -13,6 +13,7 @@ import { GlassRosterSkeletonCard } from "../../../components/cards/GlassRosterCa
 import { GlassSegmented } from "@shared/glass/GlassSegmented";
 import classes from "@shared/glass/GlassMatchupCard.module.css";
 import type { RosVorRow } from "@shared/league/types/season";
+import { CARD_GAP } from "@shared/glass/GlassSlot";
 
 export const Route = createFileRoute("/league/$leagueId/players")({
   component: PlayersPage,
@@ -26,9 +27,9 @@ interface NflState {
 
 
 // Starting estimate for a glass player row (~64px) + the gap below it
-// (8px) - the virtualizer then measures each rendered row (measureElement),
+// (CARD_GAP) - the virtualizer then measures each rendered row (measureElement),
 // so a long name or larger text size never knocks the offsets out of line.
-const PLAYER_ROW_ESTIMATE = 72;
+const PLAYER_ROW_ESTIMATE = 76;
 
 // "rank" is each view's own VOR ranking (weekRank/rosRank) - the default.
 // "actual"/"projected"/"usage" map to a different raw stat per view (see
@@ -246,7 +247,7 @@ function PlayersPage() {
       <Stack gap="md">
         <Title order={3}>Players</Title>
         <span className={classes.skeletonBar} style={{ height: 42 }} />
-        <Stack gap={8}>
+        <Stack gap={CARD_GAP}>
           {Array.from({ length: 8 }, (_, index) => (
             <GlassRosterSkeletonCard key={index} />
           ))}
@@ -358,7 +359,7 @@ function PlayersPage() {
                 top: 0,
                 left: 0,
                 right: 0,
-                paddingBottom: 8,
+                paddingBottom: CARD_GAP,
                 transform: `translateY(${item.start - virtualizer.options.scrollMargin}px)`,
               }}
             >

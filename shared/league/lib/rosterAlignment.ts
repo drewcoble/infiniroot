@@ -7,10 +7,9 @@ const LINEUP_SLOTS: SlotLabel[] = ["QB", "SUPERFLEX", "RB", "WR", "FLEX", "TE", 
 // Matchup tabs. Lined up slot by slot - each team's first RB against the
 // other's first RB, and so on - then IR, then TAXI (Sleeper's empty taxi
 // spots included). Matched by slot rather than by position in the list:
-// Yahoo/ESPN rosters only have rows for rostered players, so a team with an
-// unfilled starting spot (an empty QB slot) would otherwise shift every
-// player below it up against the wrong slot. A side short on any slot
-// (that empty QB, fewer bench or IR rows) just gets empty cells there.
+// teams can differ in how many bench and IR rows they have, which would
+// otherwise shift every row below up against the wrong slot. A side short on
+// any slot just gets empty cells.
 export function alignRosterRows(
   teamARows: TeamRosterRow[],
   teamBRows: TeamRosterRow[] | undefined,

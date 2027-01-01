@@ -48,6 +48,7 @@ import { useOpenAuctionCycleNow } from "@shared-core/useOpenAuctionCycleNow";
 import { useRookieFpids } from "@shared-core/useRookieFpids";
 import { useStartManualAuctionCycle } from "@shared-core/useStartManualAuctionCycle";
 import { useWaiverEligiblePlayers, type WaiverPlayerRow } from "@shared-core/useWaiverEligiblePlayers";
+import { CARD_GAP } from "@shared/glass/GlassSlot";
 
 export const Route = createFileRoute("/league/$leagueId/players")({
   component: PlayersTab,
@@ -92,7 +93,7 @@ function betweenRunsNote(settings: AuctionSettingsWithCalendar): string {
 // viewport are ever mounted. Cards come in several heights (a note line,
 // an invalid-bid warning under the card), so this measures each rendered
 // card's real height (measureElement) instead of trusting one estimate.
-const ESTIMATED_ROW_HEIGHT = 84;
+const ESTIMATED_ROW_HEIGHT = 88;
 
 function boardKey(cycleId: string, fpid: number): string {
   return `${cycleId}:${fpid}`;
@@ -487,7 +488,7 @@ function PlayersTab() {
                   top: 0,
                   left: 0,
                   right: 0,
-                  paddingBottom: 8,
+                  paddingBottom: CARD_GAP,
                   transform: `translateY(${item.start - virtualizer.options.scrollMargin}px)`,
                 }}
               >

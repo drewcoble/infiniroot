@@ -6,6 +6,7 @@ import type { Position } from "@shared/positionColors";
 import type { DraftTierRow } from "../../types";
 import { draftCardData, draftCardStats, type DraftCardContext } from "./draftCardData";
 import { GlassDraftPlayerRow } from "./GlassDraftPlayerRow";
+import { CARD_GAP } from "@shared/glass/GlassSlot";
 
 // "3.07" for a snake/linear pick (round.pick), "#28" otherwise.
 function pickLabel(pick: Doc<"draftPicks">): string {
@@ -39,7 +40,7 @@ export function GlassPickList({
   onRemove?: ((pickId: Id<"draftPicks">) => void) | undefined;
 }) {
   return (
-    <Stack gap={8}>
+    <Stack gap={CARD_GAP}>
       <span className={classes.sectionLabel}>Recent picks</span>
       {picks.length === 0 ? (
         <Text size="sm" c="dimmed">

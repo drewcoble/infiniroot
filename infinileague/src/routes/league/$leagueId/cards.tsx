@@ -18,6 +18,7 @@ import { EmptyGlassRosterCard, GlassRosterCard } from "../../../components/cards
 import { meterScaleMax } from "@shared/league/components/cards/meterScale";
 import { ROSTER_SECTION_LABEL, rosterSection } from "@shared/league/components/cards/cardShared";
 import { buildShortNames } from "@shared/league/lib/shortPlayerName";
+import { CARD_GAP } from "@shared/glass/GlassSlot";
 
 export const Route = createFileRoute("/league/$leagueId/cards")({
   component: CardsPage,
@@ -170,6 +171,7 @@ const SAMPLE_ROWS: {
       team: "MIN",
       matchup: "BYE",
       gameState: "bye",
+      cantPlay: true,
     },
   },
   {
@@ -225,6 +227,26 @@ const SAMPLE_ROSTER: { slot: string; data: GlassMatchupCardData | null }[] = [
   { slot: "WR", data: samplePlayer("Marvin Harrison Jr.") },
   { slot: "WR", data: samplePlayer("Justin Jefferson") },
   { slot: "TE", data: samplePlayer("Travis Kelce") },
+  {
+    slot: "TE",
+    data: {
+      name: "Trey McBride",
+      position: "TE",
+      positionRank: 1,
+      team: "ARI",
+      matchup: "vs. SEA",
+      status: "Sun 4:05 PM",
+      gameState: "pre",
+      projectedPoints: 14.3,
+      actualPoints: 0,
+      injury: { status: "Out", statusShort: "O" },
+      cantPlay: true,
+      seasonPpg: 15.1,
+      rosPpg: 14.8,
+      weekPositionRank: 1,
+      byeWeek: 8,
+    },
+  },
   { slot: "FLEX", data: null },
   {
     slot: "K",
@@ -266,6 +288,7 @@ const SAMPLE_ROSTER: { slot: string; data: GlassMatchupCardData | null }[] = [
     },
   },
   { slot: "BN", data: samplePlayer("Jahmyr Gibbs") },
+  { slot: "BN", data: { ...samplePlayer("Brian Robinson Jr."), benched: true } },
   {
     slot: "BN",
     data: {
@@ -370,7 +393,7 @@ function CardsPage() {
 
       <Text fw={600}>Matchup: base card</Text>
 
-      <Stack gap={10}>
+      <Stack gap={CARD_GAP}>
         {SAMPLE_ROWS.map((row, index) => (
           <Group key={index} wrap="nowrap" gap="xs" align="stretch">
             <Box style={{ flex: 1, minWidth: 0, display: "grid" }}>
@@ -402,7 +425,7 @@ function CardsPage() {
 
       <Text fw={600}>My Team: full-width card</Text>
 
-      <Stack gap={8}>
+      <Stack gap={CARD_GAP}>
         {SAMPLE_ROSTER.map((entry, index) => {
           const section = rosterSection(entry.slot);
           const startsSection =

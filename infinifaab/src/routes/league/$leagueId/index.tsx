@@ -12,6 +12,7 @@ import { AuctionJobsNotice } from "../../../components/AuctionJobsNotice";
 import { HowInfiniFaabWorksModal, WelcomeCard } from "../../../components/HowInfiniFaabWorks";
 import { LeagueFaabTable } from "../../../components/desktop/LeagueFaabTable";
 import { useIsDesktop } from "../../../lib/desktop";
+import { CARD_GAP } from "@shared/glass/GlassSlot";
 
 // ?welcome=1 is set by the invite page (routes/join/$token.tsx) on a
 // manager's first join, so the Dashboard opens with the how-it-works card.
@@ -78,7 +79,7 @@ function DashboardTab() {
       {isDesktop ? (
         <LeagueFaabTable seasonId={seasonId} rows={rows} />
       ) : (
-        <Stack gap={8}>
+        <Stack gap={CARD_GAP}>
           {rows.map((row, index) => (
             <div key={row.teamId} className={glass.rosterRow}>
               <span

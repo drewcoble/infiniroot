@@ -47,6 +47,7 @@ import {
 } from "../../types";
 import { AiInsightsCard } from "./components/AiInsightsCard";
 import { GlassSkeletonList } from "../../components/cards/GlassSkeletonList";
+import { CARD_GAP } from "@shared/glass/GlassSlot";
 import { nflSeasonYear } from "@shared/nflSeason";
 
 // The keeper cost/year actually entered on the Keepers tab (KeepersTab.tsx's
@@ -86,7 +87,7 @@ function defaultSortDirFor(key: SortKey, isAuction: boolean): SortDir {
 
 // Starting estimate for a glass player row (~58px) + the gap below it -
 // the virtualizer measures each rendered row after that.
-const PLAYER_ROW_ESTIMATE = 66;
+const PLAYER_ROW_ESTIMATE = 70;
 
 export function PlayersTable({ week, selectedLeagueId }: PlayersTableProps) {
   const [selectedPositions, setSelectedPositions] = useState<Position[]>([
@@ -616,7 +617,7 @@ export function PlayersTable({ week, selectedLeagueId }: PlayersTableProps) {
                   top: 0,
                   left: 0,
                   right: 0,
-                  paddingBottom: 8,
+                  paddingBottom: CARD_GAP,
                   transform: `translateY(${item.start - virtualizer.options.scrollMargin}px)`,
                 }}
               >

@@ -55,6 +55,7 @@ import {
 import { PlayerBar } from "./components/PlayerBar";
 import { getErrorMessage } from "@shared/errors";
 import { GlassSkeletonList } from "../../components/cards/GlassSkeletonList";
+import { CARD_GAP } from "@shared/glass/GlassSlot";
 import { nflSeasonYear } from "@shared/nflSeason";
 
 type BoardView = "bar" | "table";
@@ -66,7 +67,7 @@ const PLAYERS_VIEW_STORAGE_KEY = "infinidraft:playersView";
 
 // Starting estimate for a glass player row + the gap below it - the
 // virtualizer measures each rendered row after that.
-const PLAYER_ROW_ESTIMATE = 66;
+const PLAYER_ROW_ESTIMATE = 70;
 
 function getStoredView(): BoardView {
   return localStorage.getItem(PLAYERS_VIEW_STORAGE_KEY) === "table"
@@ -865,7 +866,7 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
                   top: 0,
                   left: 0,
                   right: 0,
-                  paddingBottom: 8,
+                  paddingBottom: CARD_GAP,
                   transform: `translateY(${item.start - virtualizer.options.scrollMargin}px)`,
                 }}
               >

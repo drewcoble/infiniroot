@@ -28,6 +28,7 @@ import type {
   TeamPositionRanks,
 } from "@shared/league/types/season";
 import { ErrorMessage } from "@shared/league/components/ErrorMessage";
+import { CARD_GAP } from "@shared/glass/GlassSlot";
 
 export const Route = createFileRoute("/league/$leagueId/")({
   component: LeaguePage,
@@ -389,7 +390,7 @@ function LeaguePage() {
       <Stack gap="md">
         <span className={classes.skeletonBar} style={{ width: "55%", height: 22 }} />
         <span className={classes.skeletonBar} style={{ height: 42 }} />
-        <Stack gap={8}>
+        <Stack gap={CARD_GAP}>
           {Array.from({ length: 8 }, (_, index) => (
             <GlassRosterSkeletonCard key={index} />
           ))}
@@ -523,7 +524,7 @@ function LeaguePage() {
               {error ? (
                 <Alert color="red"><ErrorMessage message={error} /></Alert>
               ) : shown === undefined || standings === undefined ? (
-                <Stack gap={8}>
+                <Stack gap={CARD_GAP}>
                   {Array.from({ length: 6 }, (_, index) => (
                     <GlassRosterSkeletonCard key={index} />
                   ))}
@@ -536,7 +537,7 @@ function LeaguePage() {
         })()
       ) : tableView === "standings" ? (
         standings === undefined ? (
-          <Stack gap={8}>
+          <Stack gap={CARD_GAP}>
             {Array.from({ length: 8 }, (_, index) => (
               <GlassRosterSkeletonCard key={index} />
             ))}

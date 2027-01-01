@@ -58,6 +58,7 @@ import {
   weekPairings,
 } from "../../../lib/weekPairings";
 import { useWeekLineups } from "../../../hooks/useWeekLineups";
+import { CARD_GAP } from "@shared/glass/GlassSlot";
 
 const LAST_NFL_WEEK = 18;
 
@@ -321,7 +322,7 @@ function MatchupPage() {
       <Stack gap="md">
         <Title order={3}>Matchup</Title>
         <GlassMatchupHeader teamA="loading" teamB="loading" winProbA={null} />
-        <Stack gap={10}>
+        <Stack gap={CARD_GAP}>
           <MatchupRosterSkeleton />
         </Stack>
       </Stack>
@@ -479,7 +480,7 @@ function MatchupPage() {
             />
           </div>
           {rumbleRanks && (
-            <Stack gap={8}>
+            <Stack gap={CARD_GAP}>
               {rumbleRanks.map((entry, index) => {
                 const standing = standings.find((row) => row.teamId === entry.teamId);
                 return (
@@ -512,7 +513,7 @@ function MatchupPage() {
             </Group>
           )}
 
-          <Stack gap={10}>
+          <Stack gap={CARD_GAP}>
             {teamARoster.rows === undefined ? (
               <MatchupRosterSkeleton />
             ) : (

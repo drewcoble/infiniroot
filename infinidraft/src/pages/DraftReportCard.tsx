@@ -40,6 +40,7 @@ import { InfiniLeagueCard } from "../components/InfiniLeagueCard";
 import { YourGradeCard } from "../components/YourGradeCard";
 import { ReportRecap } from "../components/ReportRecap";
 import { Share2 } from "lucide-react";
+import { CARD_GAP } from "@shared/glass/GlassSlot";
 
 interface DraftReportCardProps {
   seasonId: Id<"seasons">;
@@ -337,6 +338,7 @@ export function DraftReportCard({ seasonId, inApp = false }: DraftReportCardProp
       <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
         <PickCallouts
           title="Biggest Steals"
+          emptyText={data.hasCalloutData ? "No steals in this draft." : NO_CALLOUT_DATA}
           picks={data.leagueSteals}
           onSelectPlayer={setSelectedFpid}
           isAuction={isAuction}
@@ -344,6 +346,7 @@ export function DraftReportCard({ seasonId, inApp = false }: DraftReportCardProp
         />
         <PickCallouts
           title="Biggest Reaches"
+          emptyText={data.hasCalloutData ? "No reaches in this draft." : NO_CALLOUT_DATA}
           picks={data.leagueReaches}
           onSelectPlayer={setSelectedFpid}
           isAuction={isAuction}
@@ -356,6 +359,7 @@ export function DraftReportCard({ seasonId, inApp = false }: DraftReportCardProp
         <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md">
           <PickCallouts
             title="Best Keeper Value"
+            emptyText={data.hasCalloutData ? "No keeper beat their cost." : NO_CALLOUT_DATA}
             picks={data.leagueBestKeepers}
             onSelectPlayer={setSelectedFpid}
             isAuction={isAuction}
@@ -365,6 +369,7 @@ export function DraftReportCard({ seasonId, inApp = false }: DraftReportCardProp
           />
           <PickCallouts
             title="Worst Keeper Value"
+            emptyText={data.hasCalloutData ? "No keeper cost more than their value." : NO_CALLOUT_DATA}
             picks={data.leagueWorstKeepers}
             onSelectPlayer={setSelectedFpid}
             isAuction={isAuction}
@@ -419,8 +424,12 @@ export function DraftReportCard({ seasonId, inApp = false }: DraftReportCardProp
   );
 }
 
+// A finished draft with no ADP or value data to judge picks by (story 530).
+const NO_CALLOUT_DATA = "Not enough data yet.";
+
 function PickCallouts({
   title,
+  emptyText,
   picks,
   onSelectPlayer,
   isAuction,
@@ -429,6 +438,9 @@ function PickCallouts({
   rookieFpids,
 }: {
   title: string;
+  // Story 530: steals only list plus picks and reaches minus ones, so a
+  // section can be empty in a finished draft.
+  emptyText: string;
   picks: PickRow[];
   onSelectPlayer: (fpid: number) => void;
   isAuction: boolean;
@@ -449,11 +461,11 @@ function PickCallouts({
     getSurplus ?? ((pick) => (isAuction ? pick.surplus : pick.adpSurplus));
   return (
     <Card padding="md">
-      <Stack gap={8}>
+      <Stack gap={CARD_GAP}>
         <span className={glass.sectionLabel}>{title}</span>
         {picks.length === 0 && (
           <Text size="sm" c="dimmed">
-            Not enough data yet.
+            {emptyText}
           </Text>
         )}
         {picks.map((pick) => (
@@ -662,7 +674,7 @@ function TeamReportCard({
         )}
 
         {expanded && (
-          <Stack gap={8} mt="xs" onClick={(e) => e.stopPropagation()}>
+          <Stack gap={CARD_GAP} mt="xs" onClick={(e) => e.stopPropagation()}>
             {[...team.picks]
               .sort((a, b) => a.sequence - b.sequence)
               .map((pick) => {

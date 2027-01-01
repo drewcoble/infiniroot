@@ -43,6 +43,11 @@ interface PresetShape {
   // Target round for each QB starter, first QB first. A superflex spot
   // counts as a second QB. More QBs than listed follow the last one.
   qbRounds: number[];
+  // Target round for one QB past the starters, in leagues that start two
+  // (story 561). Drew, Dec 30: most superflex teams want at least three
+  // quality QBs, since they're so hard to replace, and a fourth is only
+  // trade leverage, so no preset plans one.
+  depthQbRound: number;
   // Target round for each TE starter.
   teRounds: number[];
   // RB/WR order for every other round, repeated.
@@ -50,23 +55,26 @@ interface PresetShape {
 }
 
 const SHAPES: Record<SnakePreset, PresetShape> = {
-  balanced: { qbRounds: [6, 8], teRounds: [7], rbWr: ["RB", "WR"] },
+  balanced: { qbRounds: [6, 8], depthQbRound: 10, teRounds: [7], rbWr: ["RB", "WR"] },
   heroRb: {
     qbRounds: [7, 9],
+    depthQbRound: 11,
     teRounds: [8],
     rbWr: ["RB", "WR", "WR", "WR", "RB", "WR", "RB", "RB", "WR", "RB"],
   },
   zeroRb: {
     qbRounds: [3, 7],
+    depthQbRound: 9,
     teRounds: [5],
     rbWr: ["WR", "WR", "WR", "RB", "RB", "RB", "WR", "RB", "RB", "WR"],
   },
   onesies: {
     qbRounds: [3, 9],
+    depthQbRound: 11,
     teRounds: [2],
     rbWr: ["RB", "WR", "WR", "RB", "RB", "WR", "WR", "RB", "RB", "WR", "RB"],
   },
-  superflexHeavy: { qbRounds: [1, 3], teRounds: [8], rbWr: ["RB", "WR"] },
+  superflexHeavy: { qbRounds: [1, 3], depthQbRound: 6, teRounds: [8], rbWr: ["RB", "WR"] },
 };
 
 // The position each round leans toward, round 1 first. Length is always
@@ -87,8 +95,18 @@ export function snakePresetRounds(
   for (let i = 0; i < slots.DST && last >= 0; i++) rounds[last--] = "DST";
 
   // Puts a position in the free round nearest its target, later first.
-  const place = (position: LeanPosition, target: number) => {
+  // With noLater, the target is as late as it may go: the nearest free
+  // round at or before it, and a later one only if none is free.
+  const place = (position: LeanPosition, target: number, noLater = false) => {
     const start = Math.min(Math.max(target - 1, 0), total - 1);
+    if (noLater) {
+      for (let index = start; index >= 0; index--) {
+        if (rounds[index] === null) {
+          rounds[index] = position;
+          return;
+        }
+      }
+    }
     for (let offset = 0; offset < total; offset++) {
       for (const index of [start + offset, start - offset]) {
         if (index >= 0 && index < total && rounds[index] === null) {
@@ -109,13 +127,17 @@ export function snakePresetRounds(
   placeAll("QB", qbStarters, shape.qbRounds);
   placeAll("TE", slots.TE, shape.teRounds);
   // No backup QB or TE just to have one. A league that starts two QBs
-  // carries a third late, since a bye or injury there costs a starter.
-  // Otherwise a deeper bench gets one late upside swing at QB or TE, except
-  // Onesies, whose QB and TE are already elite.
+  // takes a third in the middle rounds (story 561): starting QBs are gone
+  // long before the last rounds, and a bye or injury there costs a starter.
+  // Middle means no later than about two thirds of the way through, in a
+  // short draft too. Otherwise a deeper bench gets one late upside swing at
+  // QB or TE, except Onesies, whose QB and TE are already elite.
   const lastPick = total - slots.K - slots.DST;
-  if (slots.BENCH >= 4 && lastPick > 0) {
-    if (qbStarters >= 2) place("QB", lastPick - 2);
-    else if (preset !== "onesies" && (qbStarters > 0 || slots.TE > 0)) place("UPSIDE", lastPick);
+  if (qbStarters >= 2) {
+    const latest = Math.ceil(total * 0.65);
+    if (slots.BENCH >= 2) place("QB", Math.min(shape.depthQbRound, latest), shape.depthQbRound >= latest);
+  } else if (slots.BENCH >= 4 && lastPick > 0) {
+    if (preset !== "onesies" && (qbStarters > 0 || slots.TE > 0)) place("UPSIDE", lastPick);
   }
 
   // RB and WR take every other round, skipping either one the league

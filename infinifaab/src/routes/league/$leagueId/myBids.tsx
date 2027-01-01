@@ -18,6 +18,7 @@ import { useMyDropList } from "@shared-core/useBidSheet";
 import { useBidsBoard, type BidBoardRow } from "@shared-core/useBidsBoard";
 import { useMyParticipation } from "@shared-core/useMyParticipation";
 import { useRookieFpids } from "@shared-core/useRookieFpids";
+import { CARD_GAP } from "@shared/glass/GlassSlot";
 
 // `player` opens that player's bid sheet - where an outbid or invalid-bid
 // alert takes you (story 106). It's cleared once the sheet opens.
@@ -185,7 +186,7 @@ function BidsTab() {
                 const sectionRows = run.rows.filter((row) => row.category === category);
                 if (sectionRows.length === 0) return null;
                 return (
-                  <Stack key={category} gap={8}>
+                  <Stack key={category} gap={CARD_GAP}>
                     <span className={glass.sectionLabel} {...(color ? { style: { color } } : {})}>
                       {title}
                     </span>

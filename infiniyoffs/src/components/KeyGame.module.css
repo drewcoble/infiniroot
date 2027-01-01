@@ -7,12 +7,17 @@
   background: color-mix(in srgb, var(--mantine-color-burlywood-text) 12%, transparent);
 }
 
-/* Behind a Matchup tab card: its glass is see-through, so the tint shows
-   through it - the header's 20px corners, with a burlywood edge. */
+/* Around a Matchup tab card: tints its glass (GlassMatchupCard.module.css's
+   .headerSlot), with a burlywood edge around the slot it sits in. */
 .card {
+  --header-surface: color-mix(
+    in srgb,
+    var(--mantine-color-burlywood-text) 12%,
+    var(--mantine-color-body)
+  );
   border-radius: 20px;
-  background: color-mix(in srgb, var(--mantine-color-burlywood-text) 12%, transparent);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--mantine-color-burlywood-text) 55%, transparent);
+  outline: 1px solid color-mix(in srgb, var(--mantine-color-burlywood-text) 55%, transparent);
+  outline-offset: var(--slot-gap);
 }
 
 .legend {

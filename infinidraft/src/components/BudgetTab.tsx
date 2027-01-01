@@ -44,6 +44,7 @@ import { CategoryBreakdown } from "./BudgetTab/CategoryBreakdown";
 import { BudgetSidePanel } from "./BudgetTab/BudgetSidePanel";
 import { UnallocatedBar } from "./BudgetTab/UnallocatedBar";
 import { getErrorMessage } from "@shared/errors";
+import { CARD_GAP } from "@shared/glass/GlassSlot";
 
 // Bench spots are almost never used to stash a kicker or defense - excluded
 // here so BENCH's "closest priced players" popover only ever suggests
@@ -542,7 +543,7 @@ export function BudgetTab({ seasonId, mode }: BudgetTabProps) {
                     salaryCap={effectiveSalaryCap}
                   />
                 </div>
-                <Stack gap={8}>
+                <Stack gap={CARD_GAP}>
                   {slots.map((slot) => (
                     <SlotRow
                       key={slot.key}

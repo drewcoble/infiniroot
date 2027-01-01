@@ -1,5 +1,7 @@
 import type { GameState, GlassMatchupCardData } from "../components/cards/cardShared";
 import type { RosVorRow, SlotLabel, TeamRosterRow } from "../types/season";
+import { cannotPlay } from "@shared/injuryColor";
+import { isStarter } from "./matchupSummary";
 import { matchupGradeFor, type MatchupGrades } from "./matchupDifficulty";
 import {
   formatGameStatus,
@@ -45,6 +47,9 @@ export function toMatchupCardData(
   };
 
   const gameState = rowGameState(row, gamesByTeam, now);
+  const ruledOut = gameState === "pre" && !!row.injury && cannotPlay(row.injury.status);
+  if (!isStarter(row)) base = { ...base, benched: true };
+  else if (gameState === "bye" || ruledOut) base = { ...base, cantPlay: true };
   if (!gamesByTeam || gamesByTeam.size === 0 || !row.team) {
     return { ...base, matchup: row.team ?? "", gameState };
   }
