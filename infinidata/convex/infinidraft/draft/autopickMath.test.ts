@@ -453,7 +453,7 @@ describe("full autopick drafts (story 528)", () => {
   // overall ranks, RBs and WRs alternating around them, K and DST late.
   // "late" spaces superflex QBs the way real superflex ranks do: ten in
   // the first three rounds, then one every five picks, then every eight
-  // (QB24 around pick 100, as in Purdue Palz, story 565).
+  // (QB24 around pick 100, as in the Purdue Palz league on dev).
   function adpRanking(
     superflex: boolean,
     qbShape: "even" | "late" = "even",

@@ -79,9 +79,9 @@ function labelPrefix(label: string): string {
 
 // Story 561: a league that starts two QBs (superflex or 2-QB) carries a
 // third starting QB too (Drew: most teams want at least three quality QBs,
-// since they're so hard to replace), and story 565 prices one at roughly a
-// FLEX player. So the first bench spot gets FLEX's weight, money for that
-// third QB, instead of a depth spot's. A fourth QB gets nothing extra.
+// since they're so hard to replace). So the first bench spot gets FLEX's
+// weight, money for that third QB, instead of a depth spot's. A fourth QB
+// gets nothing extra.
 const QB_DEPTH_BENCH_WEIGHT = BASE_WEIGHT.FLEX!;
 
 function baseWeightForSlot(
