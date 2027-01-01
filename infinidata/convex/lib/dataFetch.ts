@@ -1,6 +1,7 @@
 import { api } from "../_generated/api";
 import { ActionCtx } from "../_generated/server";
 import { processEnv } from "./env";
+import { nflSeasonYear } from "./nflSeason";
 
 // Shared by every provider's admin-triggered data-fetch action (convex/
 // espn/, convex/sleeper/, convex/fetchAllData.ts, convex/projectionBlending.ts)
@@ -22,8 +23,8 @@ export async function requireSuperAdmin(ctx: ActionCtx) {
 
 // Default "season" argument for the same admin data-fetch actions above -
 // same shared-utility story as requireSuperAdmin. Set NFL_SEASON as a manual
-// override (e.g. backfilling a prior season); otherwise falls back to the
-// system clock's year.
+// override (e.g. backfilling a prior season); otherwise the NFL season
+// for today's date, which in January and February is last year's.
 export function currentSeason() {
-  return processEnv?.NFL_SEASON ?? String(new Date().getFullYear());
+  return processEnv?.NFL_SEASON ?? nflSeasonYear(Date.now());
 }

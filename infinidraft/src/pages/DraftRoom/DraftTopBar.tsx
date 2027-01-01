@@ -33,6 +33,7 @@ import { MobileStatsRow } from "./components/MobileStatsRow";
 import { NominationPanel } from "./components/NominationPanel";
 import { StatGroups } from "@shared/glass/StatGroups";
 import { getErrorMessage } from "@shared/errors";
+import { nflSeasonYear } from "@shared/nflSeason";
 
 interface DraftTopBarProps {
   seasonId: Id<"seasons">;
@@ -56,7 +57,7 @@ export function DraftTopBar({ seasonId, selfTeamId }: DraftTopBarProps) {
   });
 
   const settings = settingsList?.find((s) => s._id === seasonId);
-  const thisSeason = settings?.year ?? String(new Date().getFullYear());
+  const thisSeason = settings?.year ?? nflSeasonYear(Date.now());
 
   const nominationConfig = useQuery(
     api.infinidraft.draft.nominationOrder.getNominationConfig,

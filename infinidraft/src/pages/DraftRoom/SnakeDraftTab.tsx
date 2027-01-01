@@ -28,6 +28,7 @@ import { buildBlendedAdpByFpid, buildOurRankByFpid } from "../../lib/valueRank";
 import { useSleeperDraftScheduleRefresh } from "../../hooks/useSleeperDraftScheduleRefresh";
 import { WEEK } from "../../constants/general";
 import { POSITIONS, type DraftTierRow, type PlayerTag, type Position, type ValueGap } from "../../types";
+import { nflSeasonYear } from "@shared/nflSeason";
 
 // Available-players sort - "Rank" (this app's own cross-position rank, see
 // buildOurRankByFpid) is the default rather than raw points, since points
@@ -81,7 +82,7 @@ export function SnakeDraftTab({ seasonId, teams }: SnakeDraftTabProps) {
     settings?.sleeperLeagueId,
     settings?.draftStatus === "pre_draft",
   );
-  const thisSeason = settings?.year ?? String(new Date().getFullYear());
+  const thisSeason = settings?.year ?? nflSeasonYear(Date.now());
   const picks = useQuery(api.infinidraft.draft.picks.listDraftPicks, { seasonId });
   // Same authoritative on-the-clock resolution the TV board uses
   // (findNextOpenSlot, keeper-aware) - draftNominationTurns' turn pointer

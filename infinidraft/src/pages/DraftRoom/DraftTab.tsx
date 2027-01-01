@@ -23,6 +23,7 @@ import { GlassRecommendedNominations } from "./components/GlassRecommendedNomina
 import { getErrorMessage } from "@shared/errors";
 import { useSleeperDraftScheduleRefresh } from "../../hooks/useSleeperDraftScheduleRefresh";
 import { formatSleeperDraftSchedule } from "../../lib/sleeperDraftSchedule";
+import { nflSeasonYear } from "@shared/nflSeason";
 
 interface DraftTabProps {
   seasonId: Id<"seasons">;
@@ -52,7 +53,7 @@ export function DraftTab({ seasonId, teams }: DraftTabProps) {
     settings?.sleeperLeagueId,
     settings?.draftStatus === "pre_draft",
   );
-  const thisSeason = settings?.year ?? String(new Date().getFullYear());
+  const thisSeason = settings?.year ?? nflSeasonYear(Date.now());
   const picks = useQuery(api.infinidraft.draft.picks.listDraftPicks, { seasonId });
   const playerTags = useQuery(api.infinidraft.draft.tags.listPlayerTags, {
     seasonId,

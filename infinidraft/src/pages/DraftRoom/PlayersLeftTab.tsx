@@ -55,6 +55,7 @@ import {
 import { PlayerBar } from "./components/PlayerBar";
 import { getErrorMessage } from "@shared/errors";
 import { GlassSkeletonList } from "../../components/cards/GlassSkeletonList";
+import { nflSeasonYear } from "@shared/nflSeason";
 
 type BoardView = "bar" | "table";
 
@@ -192,11 +193,11 @@ export function PlayersLeftTab({ seasonId, selfTeamId }: PlayersLeftTabProps) {
   // mid-draft, so this is its own subscription rather than folded into
   // getDraftBoard. `season` is only set on leagues advanced through
   // cloneDraftSettings, so leagues created directly fall back to the
-  // system clock's year - the same thing convex/lib/dataFetch.ts's
+  // current NFL season - the same thing convex/lib/dataFetch.ts's
   // currentSeason() does server-side (fine here since this is frontend
   // code, not a Convex query - queries can't read the wall clock, but
   // components aren't restricted that way).
-  const thisSeason = settings?.year ?? String(new Date().getFullYear());
+  const thisSeason = settings?.year ?? nflSeasonYear(Date.now());
   const standardValues = useQuery(api.standardValues.getStandardValues, {
     season: thisSeason,
   });
