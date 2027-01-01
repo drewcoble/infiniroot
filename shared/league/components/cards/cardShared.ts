@@ -33,6 +33,9 @@ export interface GlassMatchupCardData {
   // In the starting lineup but on a bye, or ruled out of a game that hasn't
   // kicked off - lights his slot red.
   cantPlay?: boolean;
+  // On the bench, IR or taxi - his points don't count, so a finished game
+  // fades the card rather than lighting its slot.
+  benched?: boolean;
   // Detail-card only.
   isRookie?: boolean;
   byeWeek?: number;
@@ -69,15 +72,21 @@ export function positionBadge(data: GlassMatchupCardData): string {
   return `${data.position}${badgeRank(data) ?? ""}`;
 }
 
+// A finished non-starter's card fades (see FINAL_CARD_OPACITY).
+export function fadesWhenFinal(data: GlassMatchupCardData): boolean {
+  return data.gameState === "final" && !!data.benched;
+}
+
 // The light in this player's roster slot, if any.
 export function slotLight(data: GlassMatchupCardData): SlotLight | undefined {
   if (data.gameState === "live") return "live";
+  if (data.gameState === "final") return data.benched ? undefined : "final";
   return data.cantPlay ? "alert" : undefined;
 }
 
-// Card fades: finished players a little (they're settled), bye/IR players
-// more (they won't score) - the latter also being the Matchup tab's "Live
-// only" fade for non-live players. Mirrored in GlassMatchupCard.module.css's
+// Card fades: finished non-starters a little, bye/IR players more (they
+// won't score) - the latter also being the Matchup tab's "Live only" fade
+// for non-live players. Mirrored in GlassMatchupCard.module.css's
 // .finalCard / .muted.
 export const FINAL_CARD_OPACITY = 0.65;
 export const MUTED_CARD_OPACITY = 0.45;

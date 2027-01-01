@@ -56,13 +56,14 @@
     inset 0 1px 2px rgb(0 0 0 / 0.6), inset 0 6px 6px -2px rgb(0 0 0 / 0.5),
     inset 3px 0 5px -2px rgb(0 0 0 / 0.45), inset -3px 0 5px -2px rgb(0 0 0 / 0.45),
     0 1px 0 rgb(255 255 255 / 0.13);
-  /* Lights in a roster slot's floor (.slotLive / .slotAlert): the light's
+  /* Lights in a roster slot's floor (.slotLive / .slotAlert / .slotFinal): the light's
      color, the lit floor's color, and how strongly it comes through the
      card. */
   --led-live-rgb: 74 222 128;
   --led-live-floor: #06120b;
   --led-alert-rgb: 248 72 72;
   --led-alert-floor: #160707;
+  --led-final-rgb: 255 196 130;
   --led-k: 1;
   /* Fine frosted-glass grain. */
   --glass-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 .1 0 0 0 -.03'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)'/%3E%3C/svg%3E");
@@ -93,6 +94,7 @@
   --led-live-floor: #b2cabb;
   --led-alert-rgb: 226 48 48;
   --led-alert-floor: #d6b8b8;
+  --led-final-rgb: 240 160 70;
   --led-k: 1.15;
 }
 

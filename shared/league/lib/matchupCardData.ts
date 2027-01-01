@@ -48,7 +48,8 @@ export function toMatchupCardData(
 
   const gameState = rowGameState(row, gamesByTeam, now);
   const ruledOut = gameState === "pre" && !!row.injury && cannotPlay(row.injury.status);
-  if (isStarter(row) && (gameState === "bye" || ruledOut)) base = { ...base, cantPlay: true };
+  if (!isStarter(row)) base = { ...base, benched: true };
+  else if (gameState === "bye" || ruledOut) base = { ...base, cantPlay: true };
   if (!gamesByTeam || gamesByTeam.size === 0 || !row.team) {
     return { ...base, matchup: row.team ?? "", gameState };
   }

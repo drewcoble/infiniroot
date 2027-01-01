@@ -288,6 +288,7 @@ const SAMPLE_ROSTER: { slot: string; data: GlassMatchupCardData | null }[] = [
     },
   },
   { slot: "BN", data: samplePlayer("Jahmyr Gibbs") },
+  { slot: "BN", data: { ...samplePlayer("Brian Robinson Jr."), benched: true } },
   {
     slot: "BN",
     data: {

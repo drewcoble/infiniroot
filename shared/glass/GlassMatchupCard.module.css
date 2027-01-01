@@ -80,45 +80,61 @@
 }
 
 /* A light in the slot's floor, under the frosted card: green for a live
-   player, red for a starter who can't play. Three parts - raw light in the
+   player, red for a starter who can't play, dim and warm once a
+   starter's game is final. Three parts - raw light in the
    seam, a soft hotspot through the card, and the card's edges picking it
    up - plus a faint spill onto the page. */
 .slotLive {
+  --led-dim: 0.75;
   --led-rgb: var(--led-live-rgb);
-  --led-floor: var(--led-live-floor);
+  --led-floor: color-mix(
+    in srgb,
+    var(--led-live-floor) 75%,
+    rgb(0 0 0 / calc(0.6 * var(--glass-sink-k)))
+  );
 }
 
 .slotAlert {
+  --led-dim: 0.75;
   --led-rgb: var(--led-alert-rgb);
-  --led-floor: var(--led-alert-floor);
+  --led-floor: color-mix(
+    in srgb,
+    var(--led-alert-floor) 75%,
+    rgb(0 0 0 / calc(0.6 * var(--glass-sink-k)))
+  );
 }
 
-.slotLive,
-.slotAlert {
+/* Finished starter: the light turned down to a warm glow, over the slot's own
+   unlit floor. */
+.slotFinal {
+  --led-dim: 0.5;
+  --led-rgb: var(--led-final-rgb);
+  --led-floor: var(--recess-floor);
+}
+
+.slotLit {
   background:
     radial-gradient(
       ellipse 62% 100% at 50% 100%,
-      rgb(var(--led-rgb) / 0.48),
-      rgb(var(--led-rgb) / 0.255) 55%,
-      rgb(var(--led-rgb) / 0.11)
+      rgb(var(--led-rgb) / calc(0.64 * var(--led-dim))),
+      rgb(var(--led-rgb) / calc(0.34 * var(--led-dim))) 55%,
+      rgb(var(--led-rgb) / calc(0.15 * var(--led-dim)))
     ),
-    color-mix(in srgb, var(--led-floor) 75%, rgb(0 0 0 / calc(0.6 * var(--glass-sink-k))));
+    var(--led-floor);
   box-shadow:
     inset 0 1px 2px rgb(0 0 0 / calc(0.6 * var(--glass-shadow-k))),
-    0 1px 0 rgb(var(--led-rgb) / 0.17),
-    0 1px 8px rgb(var(--led-rgb) / 0.07);
+    0 1px 0 rgb(var(--led-rgb) / calc(0.23 * var(--led-dim))),
+    0 1px 8px rgb(var(--led-rgb) / calc(0.09 * var(--led-dim)));
 }
 
-.slotLive > .card,
-.slotAlert > .card {
-  border-color: rgb(var(--led-rgb) / 0.195);
+.slotLit > .card {
   background-image:
     var(--glass-grain),
     radial-gradient(
       ellipse 58% 95% at 50% 88%,
-      rgb(var(--led-rgb) / calc(0.18 * var(--led-k))),
-      rgb(var(--led-rgb) / calc(0.0975 * var(--led-k))) 50%,
-      rgb(var(--led-rgb) / calc(0.041 * var(--led-k)))
+      rgb(var(--led-rgb) / calc(0.24 * var(--led-k) * var(--led-dim))),
+      rgb(var(--led-rgb) / calc(0.13 * var(--led-k) * var(--led-dim))) 50%,
+      rgb(var(--led-rgb) / calc(0.055 * var(--led-k) * var(--led-dim)))
     ),
     linear-gradient(
       150deg,
@@ -127,16 +143,21 @@
     );
 }
 
-.slotLive > .card::after,
-.slotAlert > .card::after {
+/* Bright enough to color the card's edge; the finished glow isn't. */
+.slotLive > .card,
+.slotAlert > .card {
+  border-color: rgb(var(--led-rgb) / calc(0.26 * var(--led-dim)));
+}
+
+.slotLit > .card::after {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: inherit;
   pointer-events: none;
   box-shadow:
-    inset 0 0 12px rgb(var(--led-rgb) / 0.11),
-    inset 0 -5px 10px -4px rgb(var(--led-rgb) / 0.2);
+    inset 0 0 12px rgb(var(--led-rgb) / calc(0.15 * var(--led-dim))),
+    inset 0 -5px 10px -4px rgb(var(--led-rgb) / calc(0.27 * var(--led-dim)));
 }
 
 /* Live game's detail popover: green-tinted glass. */
@@ -149,9 +170,9 @@
 }
 
 /* Card fades (cardShared.ts's FINAL_CARD_OPACITY / MUTED_CARD_OPACITY):
-   finished players a little, bye / IR players more - the latter the same
-   level the Matchup tab's "Live only" mode fades non-live players to. The
-   contents fade, not the glass, so the dark slot doesn't show through. */
+   finished non-starters a little, bye / IR players more - the latter the
+   same level the Matchup tab's "Live only" mode fades non-live players to.
+   The contents fade, not the glass, so the dark slot doesn't show through. */
 .finalCard > * {
   opacity: 0.65;
 }

@@ -8,6 +8,7 @@ import {
   FINAL_CARD_OPACITY,
   MUTED_CARD_OPACITY,
   ROSTER_SECTION_LABEL,
+  fadesWhenFinal,
   rosterSection,
   type GlassMatchupCardData,
 } from "./cards/cardShared";
@@ -107,15 +108,17 @@ export function MatchupRosterMatchup(props: MatchupRosterMatchupProps) {
   const isLiveStarter = (row: TeamRosterRow | undefined) =>
     row !== undefined && isStarter(row) && dataOf(row)?.gameState === "live";
   // Live only fades a non-live player to the bye/IR level (45%) overall,
-  // accounting for the fade its card already has: none more for bye/IR
-  // (a starter's bye card isn't faded, so it gets the full fade), just the
-  // difference for a finished card (already at 65%).
+  // accounting for the fade its card already has: none more for bye/IR (a
+  // starter's bye card isn't faded, so it gets the full fade), just the
+  // difference for a finished non-starter.
   const dimFor = (row: TeamRosterRow | undefined): number | undefined => {
     if (!props.liveOnly) return undefined;
     const data = dataOf(row);
     const state = data?.gameState;
     if (state === "live" || (state === "bye" && !data?.cantPlay)) return undefined;
-    return state === "final" ? MUTED_CARD_OPACITY / FINAL_CARD_OPACITY : MUTED_CARD_OPACITY;
+    return data && fadesWhenFinal(data)
+      ? MUTED_CARD_OPACITY / FINAL_CARD_OPACITY
+      : MUTED_CARD_OPACITY;
   };
   const rows = alignRosterRows(props.teamARows, props.teamBRows).filter(
     (row) => !props.liveOnly || isLiveStarter(row.a) || isLiveStarter(row.b),

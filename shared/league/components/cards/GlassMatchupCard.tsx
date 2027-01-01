@@ -2,6 +2,7 @@ import { injuryColor } from "@shared/injuryColor";
 import { positionColorOrDefault } from "@shared/positionColors";
 import {
   ariaSummary,
+  fadesWhenFinal,
   formatPoints,
   formatProj,
   pillStyle,
@@ -55,7 +56,7 @@ export function GlassMatchupCard({
             classes.card,
             classes.pressable,
             isBye && !data.cantPlay && classes.muted,
-            data.gameState === "final" && classes.finalCard,
+            fadesWhenFinal(data) && classes.finalCard,
             pressing && classes.pressing,
             expanded && classes.hidden,
           ]

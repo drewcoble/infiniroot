@@ -2,6 +2,7 @@ import { injuryColor } from "@shared/injuryColor";
 import { positionColorOrDefault } from "@shared/positionColors";
 import {
   ariaSummary,
+  fadesWhenFinal,
   formatPoints,
   formatProj,
   pillStyle,
@@ -60,7 +61,7 @@ export function GlassRosterCard({
             classes.pressable,
             isBye && classes.wideBye,
             isBye && !data.cantPlay && classes.muted,
-            data.gameState === "final" && classes.finalCard,
+            fadesWhenFinal(data) && classes.finalCard,
             pressing && classes.pressing,
             expanded && classes.hidden,
           ]
