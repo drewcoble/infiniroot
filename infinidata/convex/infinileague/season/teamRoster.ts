@@ -25,7 +25,7 @@ import {
   type AllowedTier,
   type DstScoring,
 } from "../../lib/dstScoring";
-import { emptyStarterSlots } from "../../lib/emptyStarterSlots";
+import { emptyLineupSlots } from "../../lib/emptyLineupSlots";
 
 // How long a Yahoo league's DST scoring (from its settings) is reused - see
 // infinidraft/yahoo/cache.ts.
@@ -206,12 +206,13 @@ export async function loadTeamRosterForWeek(
   // roster view would, not just however many players happen to be
   // rostered right now. Only ever populated on the Sleeper-linked path;
   // Yahoo and ESPN only list rostered players, so their open starting
-  // spots are added from the season's own slot counts at the end instead.
+  // and bench spots are added from the season's own slot counts at the end
+  // instead.
   let assignments: { slot: SlotLabel; playerId: string | null }[] = [];
   let fpids: number[] = [];
   // Yahoo/ESPN counterpart to `assignments` above - keyed by fpid instead
   // of Sleeper's native player id, and only ever has entries for players
-  // actually rostered (open starting spots are added at the end, see above).
+  // actually rostered (open spots are added at the end, see above).
   let slotByFpid: Map<number, SlotLabel> | undefined;
   // Yahoo counterpart to actualPointsBySleeperId below - keyed by fpid
   // (resolved from Yahoo's player_key the same way slotByFpid is)
@@ -564,7 +565,7 @@ export async function loadTeamRosterForWeek(
         .filter((row): row is TeamRosterRow => row !== null);
   if (!isSleeperLinked) {
     const filledSlots = rows.map((row) => row.slot);
-    rows.push(...emptyStarterSlots(filledSlots, season.rosterSlots).map((slot) => ({ slot })));
+    rows.push(...emptyLineupSlots(filledSlots, season.rosterSlots).map((slot) => ({ slot })));
   }
 
   // Same canonical order as infinidraft's My Team tab - see SLOT_ORDER_RANK.
