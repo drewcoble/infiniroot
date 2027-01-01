@@ -115,7 +115,7 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .cardLink:focus-visible > * {
+  .cardLink:focus-visible > * > * {
     box-shadow:
       0 0 0 2px rgb(255 255 255 / calc(0.9 * var(--glass-hi-k))),
       0 0 0 5px rgba(96, 165, 250, 0.9),

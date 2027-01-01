@@ -119,6 +119,18 @@ function isAllFinal(team: MatchupHeaderTeam): boolean {
   return team.liveCount === 0 && team.toPlayCount === 0;
 }
 
+// A side's light in the card's slot: green while it has anyone live, the
+// dim warm one once all its starters are final. None with starters still to
+// play and nobody live, or while loading.
+function sideLight(team: MatchupHeaderTeam | "loading" | null): "live" | "final" | undefined {
+  if (team === null || team === "loading") return undefined;
+  if (team.liveCount > 0) return "live";
+  return isAllFinal(team) ? "final" : undefined;
+}
+
+const LEFT_LIGHT = { live: classes.leftLive, final: classes.leftFinal };
+const RIGHT_LIGHT = { live: classes.rightLive, final: classes.rightFinal };
+
 function shownProjection(team: MatchupHeaderTeam, bothFinal: boolean): number {
   return bothFinal ? (team.pregameProjectedPoints ?? team.projectedPoints) : team.projectedPoints;
 }
@@ -152,6 +164,9 @@ function TeamSideSkeleton({ align }: { align: "left" | "right" }) {
 // right side shows a dimmed placeholder, no win bar. `winProbA` null =
 // both teams known but a roster's still loading - the bar holds at a
 // dimmed 50/50 rather than showing a wrong number that then jumps.
+//
+// The card sits in a slot like the player cards, lit from each team's own
+// end rather than from below (see sideLight).
 //
 // `result` (e.g. "Final · Gridiron Gurus won by 13.74") replaces the win
 // bar once every game of the week is over - a "97%" after the fact reads
@@ -193,7 +208,9 @@ export function GlassMatchupHeader({
             : winProbA !== null
               ? `; win probability ${pctA}% to ${pctB}%`
               : "");
-  return (
+  const lightA = sideLight(teamA);
+  const lightB = sideLight(teamB);
+  const card = (
     <div
       className={`${classes.card} ${classes.header}`}
       role="group"
@@ -247,6 +264,21 @@ export function GlassMatchupHeader({
           <span>{loaded && winProbA !== null ? `${pctB}%` : "–"}</span>
         </div>
       )}
+    </div>
+  );
+
+  return (
+    <div
+      className={[
+        classes.slot,
+        classes.headerSlot,
+        lightA && LEFT_LIGHT[lightA],
+        lightB && RIGHT_LIGHT[lightB],
+      ]
+        .filter(Boolean)
+        .join(" ")}
+    >
+      {card}
     </div>
   );
 }
