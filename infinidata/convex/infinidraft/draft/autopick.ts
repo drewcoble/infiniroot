@@ -365,6 +365,10 @@ async function loadAutopickTurn(
         .filter((id) => id !== teamId)
         .map((id) => picksByTeam.get(id) ?? []),
       qbStarters,
+      // Every other team in the draft, picks or not (story 561).
+      otherTeams: [...new Set(draftOrder)]
+        .filter((id) => id !== teamId)
+        .map((id) => picksByTeam.get(id) ?? []),
     },
   };
 }
